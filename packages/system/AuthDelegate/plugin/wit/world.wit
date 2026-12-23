@@ -1,0 +1,26 @@
+package auth-delegate:plugin;
+
+interface api {
+    use host:types/types.{error};
+
+    /// Set the owner of the sender account
+    ///
+    /// Whenever a sender using this auth service submits a transaction, authorization
+    /// for the owned account will check authorization for the owner instead.
+    set-owner: func(owner: string) -> result<_, error>;
+
+    /// Create a new account with the specified name, owned by the specified `owner` account.
+    new-account: func(name: string, owner: string) -> result<_, error>;
+}
+
+interface queries {
+    use host:types/types.{error};
+
+    /// Gets the owner of the specified account, or none if it has no owner.
+    get-owner: func(account: string) -> result<option<string>, error>;
+}
+
+world imports {
+    import api;
+    import queries;
+}

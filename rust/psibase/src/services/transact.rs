@@ -1,0 +1,383 @@
+use crate::{self as psibase, AccountNumber, Pack, ToSchema, Unpack};
+use serde::{Deserialize, Serialize};
+
+/// Identify a service and method
+///
+/// An empty `service` or `method` indicates a wildcard.
+pub use crate::ServiceMethod;
+
+type CallbackType = u32;
+
+#[derive(Debug, Clone, Serialize, Deserialize, Pack, Unpack, ToSchema)]
+struct AuthTarget {
+    sender: AccountNumber,
+    action: Option<ServiceMethod>,
+}
+
+/// Authenticate actions
+///
+/// [transact](crate::services::transact::Actions)
+/// calls into auth services using `auth_interface` to authenticate
+/// senders of top-level actions and uses of
+/// [runAs](crate::services::transact::Actions::runAs).
+/// Any service may become an auth service by implementing
+/// `auth_interface`. Any account may select any service to be
+/// its authenticator. Be careful; this allows that service to
+/// act on the account's behalf and that service to authorize
+/// other accounts and services to act on the account's behalf.
+/// It can also can lock out that account. See `AuthSig` (C++)
+/// for a canonical example of implementing `auth_interface`.
+///
+/// This interface can't authenticate non-top-level actions other
+/// than [runAs](crate::services::transact::Actions::runAs)
+/// actions. Most services shouldn't call or implement
+/// `auth_interface`; use `get_sender()` TODO: link.
+///
+/// Services implement `auth_interface` by defining actions with
+/// identical signatures; there is no trait.
+#[crate::service(
+    name = "i-auth",
+    actions = "AuthActions",
+    wrapper = "AuthWrapper",
+    structs = "auth_action_structs",
+    dispatch = false,
+    pub_constant = false,
+    psibase_mod = "crate"
+)]
+#[allow(non_snake_case, unused_variables)]
+pub mod auth_interface {
+    use crate::services::transact::ServiceMethod;
+
+    /// The database is in read-only mode.
+    ///
+    /// Auth services shouldn't try writing to the database if
+    /// readOnly is set. If they do, the transaction will abort.
+    /// Auth services shouldn't skip their check based on the
+    /// value of the read-only flag. If they do, they'll hurt
+    /// their users, either by allowing charging where it
+    /// shouldn't be allowed, or by letting actions execute
+    /// using the user's auth when they shouldn't.
+    pub const READ_ONLY_FLAG: u32 = 0x8000_0000;
+
+    /// Transaction's first authorizer.
+    ///
+    /// This flag is set when checking the authorization of the
+    /// sender of the first action of a transaction.
+    pub const FIRST_AUTH_FLAG: u32 = 0x4000_0000;
+
+    /// Authenticate a top-level action or a `runAs` action
+    ///
+    /// * `flags`:          0 or more of the flag constants or'ed
+    ///                     together.
+    /// * `sender`:         The sender being requested for the action
+    /// * `action`:         Action to authenticate
+    /// * `claims`:         Claims in transaction (e.g. public keys)
+    #[action]
+    fn checkAuthSys(
+        flags: u32,
+        sender: crate::AccountNumber,
+        action: crate::ServiceMethod,
+        claims: Vec<crate::Claim>,
+    ) -> bool {
+        unimplemented!()
+    }
+
+    /// Verify that a particular user is allowed to use a
+    /// particular auth service. Allows auth services to use user
+    /// whitelists.
+    ///
+    /// Called by Accounts.
+    ///
+    /// * `user`:  The user being checked
+    #[action]
+    fn canAuthUserSys(user: crate::AccountNumber) {
+        unimplemented!()
+    }
+
+    /// Get the accounts this auth service delegates authority to for a sender.
+    #[action]
+    fn getDlgsSys(
+        sender: crate::AccountNumber,
+        method: Option<ServiceMethod>,
+    ) -> Vec<crate::AccountNumber> {
+        unimplemented!()
+    }
+
+    /// Check whether a specified set of authorizer accounts are sufficient to authorize sending a
+    /// transaction from a specified sender.
+    ///
+    /// * `sender`: The sender account for the transaction potentially being authorized.
+    /// * `authorizers`: The set of accounts that have already authorized the execution of the transaction.
+    /// * `method`: The service and method being called.
+    ///
+    /// Returns:
+    /// * `true`: The authorizers are sufficient to authorize a transaction from the sender.
+    /// * `false`: The authorizers are not sufficient to authorize a transaction from the sender.
+    #[action]
+    fn isAuthSys(
+        sender: crate::AccountNumber,
+        authorizers: Vec<crate::AccountNumber>,
+        method: Option<ServiceMethod>,
+    ) -> bool {
+        unimplemented!()
+    }
+
+    /// Check whether a specified set of rejecter accounts are sufficient to reject (cancel) a
+    /// transaction from a specified sender.
+    ///
+    /// * `sender`: The sender account for the transaction potentially being rejected.
+    /// * `rejecters`: The set of accounts that have already authorized the rejection of the transaction.
+    /// * `method`: The service and method being called.
+    ///
+    /// Returns:
+    /// * `true`: The rejecters are sufficient to reject a transaction from the sender.
+    /// * `false`: The rejecters are not sufficient to reject a transaction from the sender.
+    #[action]
+    fn isRejectSys(
+        sender: crate::AccountNumber,
+        rejecters: Vec<crate::AccountNumber>,
+        method: Option<ServiceMethod>,
+    ) -> bool {
+        unimplemented!()
+    }
+}
+
+/// All transactions enter the chain through this service
+///
+/// This privileged service dispatches top-level actions to other
+/// services, checks TAPoS, detects duplicate transactions, and
+/// checks authorizations using
+/// [auth_interface](crate::services::transact::auth_interface).
+///
+/// Other services use it to get information about the chain,
+/// current block, and head block. They also use it to call actions
+/// using other accounts' authorities via
+/// [runAs](crate::services::transact::Actions::runAs).
+// TODO: tables
+// TODO: service flags
+#[crate::service(name = "transact", dispatch = false, psibase_mod = "crate")]
+#[allow(non_snake_case, unused_variables)]
+mod service {
+    use super::{AuthTarget, CallbackType};
+    use crate::{AccountNumber, Action, Checksum256, Hex, Transaction};
+    use fracpack::Nested;
+
+    /// Only called once, immediately after the boot transaction.
+    ///
+    /// The subsequent transactions listed must be pushed in order, and no
+    /// other transactions will be accepted until finishBoot is run.
+    #[action]
+    fn startBoot(bootTransactions: Vec<crate::Checksum256>) {
+        unimplemented!();
+    }
+
+    /// Only called once during chain initialization
+    ///
+    /// This enables the auth checking system. Before this point, `transact`
+    /// allows all transactions to execute without auth checks. After this point,
+    /// `transact` uses
+    /// [checkAuthSys](crate::services::transact::AuthActions::checkAuthSys)
+    /// to authenticate top-level actions and
+    /// [isAuthSys](crate::services::transact::AuthActions::isAuthSys)
+    /// to authenticate uses of [runAs](Self::runAs).
+    #[action]
+    fn finishBoot() {
+        unimplemented!()
+    }
+
+    /// Called by native code at the beginning of each block
+    #[action]
+    fn startBlock() {
+        unimplemented!()
+    }
+
+    /// Called by RTransact to execute a transaction speculatively
+    #[action]
+    fn execTrx(trx: Nested<Transaction>, speculative: bool) {
+        unimplemented!()
+    }
+
+    /// Called by native code on objective writes to the database
+    #[action]
+    fn kvNotify(
+        service: crate::AccountNumber,
+        db: crate::DbId,
+        keyLen: u32,
+        oldValueLen: u32,
+        newValueLen: u32,
+    ) {
+        unimplemented!()
+    }
+
+    /// Sets the time between snapshots
+    ///
+    /// A value of 0 will disable snapshots. This is a chain-wide
+    /// setting because snapshots are signed by the block producers.
+    #[action]
+    fn setSnapTime(seconds: u32) {
+        unimplemented!()
+    }
+
+    /// Adds a callback that will be run whenever the trigger happens.
+    /// - onTransaction is run at the end of every transaction
+    /// - onBlock runs at the end of every block
+    ///
+    /// Objective callbacks are run by the transaction service and
+    /// must have this service as the sender. If an objective callback
+    /// fails, it will abort the block or transaction.
+    ///
+    /// Subjective callbacks are run by native and must have no sender.
+    ///
+    /// Callbacks are unique. `addCallback` will have no effect if an
+    /// identical callback is already registered.
+    ///
+    /// The order in which callbacks are executed is unspecified.
+    #[action]
+    fn addCallback(type_: CallbackType, objective: bool, act: Action) {
+        unimplemented!()
+    }
+    /// Removes an existing callback
+    #[action]
+    fn removeCallback(type_: CallbackType, objective: bool, act: Action) {
+        unimplemented!()
+    }
+
+    /// Registers an event index service
+    #[action]
+    fn regEvIdx(service: crate::AccountNumber) {
+        unimplemented!()
+    }
+
+    /// Run `action` using `action.sender's` authority
+    ///
+    /// Also adds `allowedActions` to the list of actions that `action.service`
+    /// may perform on `action.sender's` behalf, for as long as this call to
+    /// `runAs` is in the call stack. Use `""` for `service` in
+    /// `allowedActions` to allow use of any service (danger!). Use `""` for
+    /// `method` to allow any method. The caller must be able to authorize
+    /// all actions in `allowedActions`.
+    ///
+    /// Returns the action's return value, if any.
+    ///
+    /// This will succeed if any of the following are true:
+    /// * `get_sender() == action.sender's authService`
+    /// * `action.sender` is `get_sender()` or a subaccount of `get_sender()`
+    /// * The auth service of `action.sender` allows `get_sender()` to authorize the action
+    /// * An existing `runAs` is currently on the call stack, `get_sender()` matches
+    ///   `action.service` on that earlier call, and `action` matches
+    ///   `allowedActions` from that same earlier call.
+    #[action]
+    fn runAs(
+        action: crate::Action,
+        allowedActions: Vec<crate::services::transact::ServiceMethod>,
+    ) -> Hex<Vec<u8>> {
+        unimplemented!()
+    }
+
+    /// Returns true if all the actions can be authorized by authorizers.
+    /// This does not include any of the special rules of `runAs`.
+    #[action]
+    fn isAuth(actions: Vec<AuthTarget>, authorizers: Vec<AccountNumber>) -> bool {
+        unimplemented!()
+    }
+
+    /// Checks authorization for the sender of the first action
+    #[action]
+    fn checkFirstAuth(id: Checksum256, transaction: Transaction) -> bool {
+        unimplemented!()
+    }
+
+    /// Enable/disable resource monitoring
+    #[action]
+    fn resMonitoring(enable: bool) {
+        unimplemented!()
+    }
+
+    /// Returns true if resource monitoring is enabled
+    #[action]
+    fn isResMonitoring() -> bool {
+        unimplemented!()
+    }
+
+    /// The next `numWrites` db writes will not be billed.
+    ///
+    /// This may only be called by privileged services, and must be paired
+    /// with a call to `endSkipBilling` when the specified number of writes
+    /// have been performed.
+    #[action]
+    fn skipBilling(numWrites: u32) {
+        unimplemented!()
+    }
+
+    /// Asserts that all writes promised by [skipBilling](Self::skipBilling) were consumed.
+    #[action]
+    fn endSkipBilling() {
+        unimplemented!()
+    }
+
+    /// Attribute subsequent disk writes to the system account until `numBytes`
+    /// bytes have been written or the transaction ends. `numBytes = 0` clears
+    ///  the override. Callable only by the VirtualServer service.
+    #[action]
+    fn systemWrite(numBytes: u64) {
+        unimplemented!()
+    }
+
+    /// Indicates whether the caller has outstanding work
+    ///
+    /// All outstanding work must be completed by the end of the
+    /// transaction or the transaction will fail. This is useful
+    /// for implementing paired actions that need to run in
+    /// the same transaction.
+    #[action]
+    fn setWork(work: bool) {
+        unimplemented!()
+    }
+
+    /// Get the currently executing transaction
+    #[action]
+    fn getTransaction() -> crate::Transaction {
+        unimplemented!()
+    }
+
+    /// Returns true if executing a transaction
+    #[action]
+    fn isTransaction() -> bool {
+        unimplemented!()
+    }
+
+    /// Get the current block header
+    #[action]
+    fn currentBlock() -> crate::BlockHeader {
+        unimplemented!()
+    }
+
+    /// Get the head block header
+    ///
+    /// This is *not* the currently executing block.
+    /// See [currentBlock](Self::currentBlock).
+    #[action]
+    fn headBlock() -> crate::BlockHeader {
+        unimplemented!()
+    }
+
+    /// Returns the tapos `refBlockIndex` and `refBlockSuffix`
+    /// for the head block.
+    #[action]
+    fn headTapos() -> (u8, u32) {
+        unimplemented!();
+    }
+
+    /// Emitted at the start of each block
+    #[event(history, public)]
+    fn blockStart(blockNum: crate::BlockNum, blockTime: crate::BlockTime) {
+        unimplemented!()
+    }
+}
+
+// TODO: inline functions in Transact.hpp
+
+#[test]
+fn verify_schema() {
+    crate::assert_schema_matches_package::<Wrapper>();
+}

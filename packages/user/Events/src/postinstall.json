@@ -1,0 +1,46 @@
+[
+  {
+    "sender": "transact",
+    "service": "transact",
+    "method": "addcallback",
+    "data": {
+      "type": 0,
+      "objective": true,
+      "action": {
+        "sender": "transact",
+        "service": "events",
+        "method": "sync",
+        "data": {}
+      }
+    }
+  },
+  {
+    "sender": "transact",
+    "service": "transact",
+    "method": "addcallback",
+    "data": {
+      "type": 1,
+      "objective": false,
+      "action": {
+        "sender": "",
+        "service": "events+2",
+        "method": "onBlock",
+        "data": {}
+      }
+    }
+  },
+  {
+    "sender": "transact",
+    "service": "transact",
+    "method": "regevidx",
+    "data": {
+      "service": "events"
+    }
+  },
+  {
+    "sender": "events",
+    "service": "events",
+    "method": "init",
+    "data": {}
+  }
+]

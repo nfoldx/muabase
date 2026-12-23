@@ -1,0 +1,28 @@
+[package]
+name = "waqf-pkg"
+description = "Perpetual corpus-locked Waqf endowment with immutable shurut period caps and board-quorum disbursements"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[package.metadata.psibase]
+package-name = "Waqf"
+services = ["waqf"]
+
+[package.metadata.psibase.dependencies]
+Credentials = "0.29.0"
+Events = "0.29.0"
+HttpServer = "0.29.0"
+Transact = "0.29.0"
+
+[lib]
+path = "src/lib.rs"
+crate-type = ["rlib"]
+
+[dependencies]
+psibase.workspace = true
+waqf = { path = "service", version = "0.29.0" }
+psibase-user-workspace-hack.workspace = true

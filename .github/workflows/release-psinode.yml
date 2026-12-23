@@ -1,0 +1,114 @@
+name: Release Prebuilt Muabase Binaries & Container
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag label (e.g. v1.0.0-rc1)"
+        required: false
+        default: "dev"
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  package-native-tools:
+    name: Build & Package Native Tools (linux-x86_64)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout pinned nfoldx/veritrie
+        uses: actions/checkout@v4
+        with:
+          repository: nfoldx/veritrie
+          ref: 63d8f9ef2bb70628d8ff1bfe5ffabe5778064350
+          path: libraries/veritrie
+
+      - name: Install native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build g++ libssl-dev libsqlite3-dev
+
+      - name: Build VeriTrie native tools & run BDD suites
+        run: |
+          cmake -G Ninja -S libraries/veritrie -B build-native \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DVERITRIE_BUILD_BENCH=ON
+          cmake --build build-native -j
+          ctest --test-dir build-native --output-on-failure
+
+      - name: Create release tarball & SHA256SUMS
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          mkdir -p dist/muabase-${RELEASE_TAG}-linux-x86_64/bin
+          cp build-native/veritrie-proof-tool \
+             build-native/veritrie_bench \
+             build-native/realtime_fanout_bench \
+             dist/muabase-${RELEASE_TAG}-linux-x86_64/bin/
+          tar -C dist -czf dist/muabase-${RELEASE_TAG}-linux-x86_64.tar.gz muabase-${RELEASE_TAG}-linux-x86_64
+          (cd dist && sha256sum muabase-${RELEASE_TAG}-linux-x86_64.tar.gz > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+
+      - name: Upload native release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: muabase-native-linux-x86_64
+          path: |
+            dist/*.tar.gz
+            dist/SHA256SUMS.txt
+
+  build-container:
+    name: Build & Push Muabase Container Image
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build container image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.psinode
+          push: ${{ startsWith(github.ref, 'refs/tags/v') }}
+          tags: ghcr.io/${{ github.repository }}-psinode:${{ github.ref_name }}
+
+  draft-release:
+    name: Draft GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs:
+      - package-native-tools
+      - build-container
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download native release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: muabase-native-linux-x86_64
+          path: dist
+
+      - name: Create draft GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/*.tar.gz
+            dist/SHA256SUMS.txt

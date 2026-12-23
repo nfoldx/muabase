@@ -1,0 +1,37 @@
+{
+  "name": "muabase",
+  "version": "1.0.0",
+  "description": "Official Muabase plugin for AI coding agents — bundles the zero-dependency Muabase MCP server and Agent Skills for Triedent Wasm services, commercial invariants, Headless SDK, and Muabase Studio.",
+  "author": {
+    "name": "Muabase Systems & Protocol Engineering"
+  },
+  "license": "Apache-2.0",
+  "keywords": [
+    "muabase",
+    "psibase",
+    "triedent",
+    "wasm",
+    "mcp",
+    "graphql",
+    "headless-sdk"
+  ],
+  "skills": [
+    "./.agents/skills/muabase",
+    "./.agents/skills/muabase-studio",
+    "./.agents/skills/muabase-humanitarian-waqf"
+  ],
+  "mcpServers": {
+    "muabase": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/tools/muabase-mcp/bin/muabase-mcp.mjs"
+      ],
+      "env": {
+        "MUABASE_ENDPOINT": "http://localhost:8080",
+        "MUABASE_TRANSPORT": "gateway",
+        "MUABASE_ACCOUNT": "alice",
+        "MUABASE_LOCALE": "institutional"
+      }
+    }
+  }
+}

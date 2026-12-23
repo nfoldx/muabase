@@ -1,0 +1,43 @@
+# Normalize line endings across platforms
+* text=auto eol=lf
+
+# Explicitly mark shell scripts and source files as LF text
+*.sh text eol=lf
+*.bash text eol=lf
+*.rs text eol=lf
+*.cpp text eol=lf
+*.hpp text eol=lf
+*.ts text eol=lf
+*.tsx text eol=lf
+*.mjs text eol=lf
+*.cjs text eol=lf
+*.cmake text eol=lf
+CMakeLists.txt text eol=lf
+
+# Binary files
+*.wasm binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.pdf binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.zip binary
+*.tar.gz binary
+*.gz binary
+*.psi binary
+
+# Collapse generated/lock files in GitHub diffs and language statistics
+Cargo.lock linguist-generated=true
+yarn.lock linguist-generated=true
+flake.lock linguist-generated=true
+packages/.pnp.cjs linguist-generated=true
+packages/.pnp.loader.mjs linguist-generated=true
+packages/plugin-workspace-hack/** linguist-generated=true
+packages/system/system-workspace-hack/** linguist-generated=true
+packages/user/user-workspace-hack/** linguist-generated=true
+rust/rust-workspace-hack/** linguist-generated=true

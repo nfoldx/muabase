@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "muabase": {
+      "command": "node",
+      "args": [
+        "tools/muabase-mcp/bin/muabase-mcp.mjs"
+      ],
+      "env": {
+        "MUABASE_ENDPOINT": "http://localhost:8080",
+        "MUABASE_TRANSPORT": "gateway",
+        "MUABASE_ACCOUNT": "alice",
+        "MUABASE_LOCALE": "institutional"
+      }
+    }
+  }
+}

@@ -1,0 +1,9 @@
+package producers:plugin;
+
+world impl {
+    include transact:plugin/imports;
+    include host:client/imports;
+    include host:http/imports;
+    export api;
+    export authorized;
+}

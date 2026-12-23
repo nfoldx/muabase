@@ -1,0 +1,656 @@
+{
+  "version": "muabase.protocol_manifest.v2",
+  "services": [
+    {
+      "slug": "tokens",
+      "category": "Assets",
+      "canonicalKeys": ["asset_pool", "tangible_floor", "priority_window"],
+      "tables": ["AssetPoolTable"],
+      "actions": ["configureAssetPool", "getAssetPool", "credit", "debit"],
+      "graphqlQueries": [
+        "config",
+        "token",
+        "userSettings",
+        "userPending",
+        "userBalances",
+        "userTokensWithActivity",
+        "userBalance",
+        "userTokens",
+        "userSubaccounts",
+        "subaccountBalance",
+        "subaccountBalances",
+        "configurations",
+        "supplyChanges",
+        "balChanges"
+      ],
+      "description": "RWA asset pool creation, par-value floor (>= 5100 bps tangible backing), accredited rwa-appraiser attestation, optional required_domain_badge holder gating, and 24h co-owner ROFR configuration."
+    },
+    {
+      "slug": "lease",
+      "category": "Commerce",
+      "canonicalKeys": ["lease", "equity_lease", "charity_sink"],
+      "tables": ["LeaseTable"],
+      "actions": [
+        "createLease",
+        "settleLeasePayment",
+        "confirmCleanReturn",
+        "processLateReturn"
+      ],
+      "graphqlQueries": ["getLease", "leasesByLessee", "leasesByLessor"],
+      "description": "Usufruct leases (P2P rentals, supper clubs, progressive equity buyouts) with governed protocol_saas_fee_bps <= 500, explicit intent_hash, bilateral/triage restitution, and zero-riba late-return charity sink routing."
+    },
+    {
+      "slug": "staged-tx",
+      "category": "Verification",
+      "canonicalKeys": ["evidence_gate", "asnaf_gate", "remittance", "intent_preview"],
+      "tables": ["EvidenceAttestationTable", "AttestationReceiptTable"],
+      "actions": [
+        "propose",
+        "proposeExplicit",
+        "proposeRicardian",
+        "proposeChainedRicardian",
+        "attestWitness",
+        "accept",
+        "reject",
+        "execute",
+        "proposeEvidenceAttestation",
+        "attestEvidence",
+        "verifyEvidenceQuorum",
+        "getAttestationReceipt",
+        "proposeRemittanceAttestation",
+        "attestBeneficiaryCommitment",
+        "confirmQabdReceipt",
+        "verifyRemittanceQuorum",
+        "verifyQabdConfirmed",
+        "getRemittanceAttestation"
+      ],
+      "graphqlQueries": [
+        "witnessAttestations",
+        "executedAttestations",
+        "evidenceAttestation",
+        "evidenceAttestations",
+        "attestationReceipt",
+        "remittanceAttestation"
+      ],
+      "description": "Tenant-isolated 2-witness Bayyinah evidence attestations (AttestationReceipt), explicit pre-flight intent_hash proposals, and zero-PII humanitarian beneficiary + Qabd commitment verification (witness_quorum >= 2)."
+    },
+    {
+      "slug": "evals",
+      "category": "Governance",
+      "canonicalKeys": ["evals"],
+      "tables": ["RankingRoundTable", "RankingReceiptTable"],
+      "actions": [
+        "createRankingRound",
+        "recordPairwiseVote",
+        "finalizeRankingRound",
+        "anchorOffchainRankingReceipt",
+        "getRankingReceipt"
+      ],
+      "graphqlQueries": ["rankingRound", "rankingReceipt", "rankingRounds"],
+      "description": "Tenant-isolated Schulze Condorcet pairwise ranking rounds over 32-byte artifact digests and off-chain tally receipt anchoring emitting immutable RankingReceipts. People are NEVER ranked."
+    },
+    {
+      "slug": "claims",
+      "category": "Protection",
+      "canonicalKeys": ["claim_council"],
+      "tables": ["TriageCaseTable", "TriageReceiptTable"],
+      "actions": ["submitTriageCase", "voteTriageCase", "getTriageReceipt"],
+      "graphqlQueries": ["getTriageCase", "getTriageReceipt"],
+      "description": "Tenant-isolated k-of-n bounded peer triage emitting immutable pull-based TriageReceipts (voter recusal + conservative min within cap)."
+    },
+    {
+      "slug": "riskpool",
+      "category": "Protection",
+      "canonicalKeys": ["risk_pool"],
+      "tables": ["RiskPoolTable"],
+      "actions": [
+        "contribute",
+        "disbursePayout",
+        "disburseTriagedPayout",
+        "distributeSurplus"
+      ],
+      "graphqlQueries": ["getPool", "getPayout"],
+      "description": "Member-owned mutual risk pool operating on cooperative loss-sharing funded by the 4% commercial split with verified TriageReceipt payouts and epoch surplus rebates."
+    },
+    {
+      "slug": "payrails",
+      "category": "Settlement",
+      "canonicalKeys": ["payrails", "zakat_tamlik", "sadaqah_tip"],
+      "tables": [
+        "SplitIntentTable",
+        "ZakatRemittanceIntentTable",
+        "BountyPayoutIntentTable"
+      ],
+      "actions": [
+        "generateSplitIntent",
+        "confirmSettlement",
+        "createZakatRemittanceSplit",
+        "confirmRemittanceSettlement",
+        "createBountyPayoutSplit"
+      ],
+      "graphqlQueries": [
+        "getVaultConfig",
+        "getSplitIntent",
+        "getRemittanceIntent",
+        "getBountyPayoutIntent",
+        "remittanceIntentTable",
+        "corridorReceipt",
+        "corridorConservation"
+      ],
+      "description": "0-key multi-party payouts (governed COMMERCIAL_93_4_3 with <= 500 bps SaaS cap, ZAKAT_TAMLIK_100 with verified Qabd, settlement_track, intent_hash, and quorum-gated bounty payouts)."
+    },
+    {
+      "slug": "netting",
+      "category": "Clearing",
+      "canonicalKeys": ["netting", "liquidity_bridge", "fx_bridge"],
+      "tables": [
+        "InvoiceNettingTable",
+        "BridgeCorridorTable",
+        "WajahahCreditLimitTable"
+      ],
+      "actions": [
+        "registerInvoice",
+        "computeWajahahLimit",
+        "executeBilateralNetting",
+        "registerBridgeLiquidityDesk",
+        "updateBridgeCorridorSpread"
+      ],
+      "graphqlQueries": [
+        "listBridgeCorridors",
+        "getInvoice",
+        "getCreditLimit"
+      ],
+      "description": "Zero-fee multilateral B2B invoice clearing, Wajahah credit limits backed by clearing audit hashes and Waqf reserves, and licensed non-custodial bridge corridor discovery."
+    },
+    {
+      "slug": "yields",
+      "category": "Yield",
+      "canonicalKeys": ["principal_lock"],
+      "tables": ["StreamTable"],
+      "actions": [
+        "create",
+        "deposit",
+        "claim",
+        "delete",
+        "get_stream"
+      ],
+      "graphqlQueries": ["stream", "streams", "created", "updates"],
+      "description": "Continuous u128 fixed-point half-life vesting yield streams (zero f64) with NFT-redeemed claim rights."
+    },
+    {
+      "slug": "auth-delg",
+      "category": "Endowment",
+      "canonicalKeys": ["principal_lock"],
+      "tables": ["EndowmentPolicyTable", "EndowmentMigrationTable", "PasskeyTable"],
+      "actions": [
+        "setEndowmentPolicy",
+        "proposeTargetMigration",
+        "executeTargetMigration",
+        "registerPasskey",
+        "revokePasskey"
+      ],
+      "graphqlQueries": ["endowmentPolicy", "endowmentMigration", "passkeys"],
+      "description": "Immutable Hifz Asl al-Waqf principal preservation policy lock with intent_hash, timelocked scholar-attested target migration, and scoped WebAuthn P-256 passkey registry."
+    },
+    {
+      "slug": "creds",
+      "category": "Identity",
+      "canonicalKeys": ["domain_badge"],
+      "tables": [
+        "CredentialTable",
+        "DomainBadgeTable",
+        "AuthorizedIssuerTable",
+        "AuthorizedIssuerCircleTable",
+        "SponsorPolicyTable",
+        "SponsorUsageTable"
+      ],
+      "actions": [
+        "authorizeIssuer",
+        "authorizeIssuerCircle",
+        "revokeIssuer",
+        "isAuthorizedIssuer",
+        "issueDomainBadge",
+        "revokeDomainBadge",
+        "revokeDomainBadgeByRecall",
+        "hasDomainBadge",
+        "configureSponsorPolicy",
+        "authorizeSponsoredAction"
+      ],
+      "description": "Circle-governed accredited domain competence badges (Ikhtisas), evidence-backed badge recall, and anti-Sybil sponsored onboarding quotas (zero global numeric person-scoring)."
+    },
+    {
+      "slug": "waqf",
+      "category": "Endowment",
+      "canonicalKeys": ["waqf"],
+      "tables": [
+        "EndowmentTable",
+        "PeriodPolicyTable",
+        "YieldAttestationTable",
+        "PeriodLedgerTable"
+      ],
+      "actions": [
+        "createEndowment",
+        "recordYieldInflow",
+        "proposeDisbursement",
+        "approveDisbursement",
+        "proposeKeyRecovery",
+        "approveKeyRecovery",
+        "configurePeriodPolicy",
+        "proposeYieldAttestation",
+        "approveYieldAttestation",
+        "attestYieldAsAuditor",
+        "releasePeriodTranche"
+      ],
+      "graphqlQueries": [
+        "endowment",
+        "endowments",
+        "disbursement",
+        "disbursements",
+        "keyRecovery",
+        "periodPolicy",
+        "yieldAttestations",
+        "periodLedgers",
+        "aggregateTreasury"
+      ],
+      "description": "Perpetual corpus-locked endowment with shurut period caps, explicit intent_hash, quorum/auditor yield attestation, and 2-of-3 board quorum."
+    },
+    {
+      "slug": "escrow",
+      "category": "Escrow",
+      "canonicalKeys": ["escrow"],
+      "tables": [
+        "TemplateTable",
+        "ContractTable",
+        "MilestoneTable",
+        "DisputeTable"
+      ],
+      "actions": [
+        "registerTemplate",
+        "createContract",
+        "fundEscrow",
+        "releaseMilestone",
+        "raiseDispute",
+        "castTahkimVote"
+      ],
+      "graphqlQueries": [
+        "template",
+        "templates",
+        "contract",
+        "contracts",
+        "milestone",
+        "milestones",
+        "dispute"
+      ],
+      "description": "Scholar-attested Istisna' / Mudarabah milestone escrow backed by tokens or custody compartments, explicit intent_hash, and 2-of-3 Tahkim arbitration."
+    },
+    {
+      "slug": "custody",
+      "category": "Custody",
+      "canonicalKeys": [
+        "amanah_custody",
+        "shura_cocustody",
+        "solvency_proof",
+        "tathir_purification",
+        "mirath_recovery"
+      ],
+      "tables": [
+        "CustodianTable",
+        "CompartmentTable",
+        "AccountBalanceTable",
+        "EscrowLockTable",
+        "ReserveAttestationTable",
+        "CustodyPolicyTable",
+        "RecoveryRequestTable",
+        "PurificationLedgerTable"
+      ],
+      "actions": [
+        "registerCustodian",
+        "openCompartment",
+        "deposit",
+        "withdraw",
+        "transferCompartment",
+        "lockEscrowBalance",
+        "releaseEscrowBalance",
+        "assertCompartmentSolvent",
+        "attestReserve",
+        "purifyFloatInterest",
+        "setCustodyPolicy",
+        "proposeRecovery",
+        "approveRecovery",
+        "executeRecovery"
+      ],
+      "graphqlQueries": [
+        "custodian",
+        "custodians",
+        "compartment",
+        "compartments",
+        "accountBalance",
+        "custodyPolicy",
+        "recoveryRequest",
+        "prudentialSnapshot"
+      ],
+      "description": "Verifiable full-reserve Amanah custody with 7 anti-commingling compartments, continuous CPA Merkle Proof of Solvency, shortfall/stale inflow circuit breakers keeping user exits open, Tathir float purification to 'charity', and 2-of-3 Shura/Mirath recovery."
+    },
+    {
+      "slug": "groups",
+      "category": "Governance",
+      "canonicalKeys": ["group", "circle"],
+      "tables": [
+        "GroupTable",
+        "GroupMemberTable",
+        "CircleTable",
+        "AuthPolicyBindingTable",
+        "RecallCaseTable",
+        "DelegateSelectionTable"
+      ],
+      "actions": [
+        "createGroup",
+        "addGroupMember",
+        "removeGroupMember",
+        "createCircle",
+        "addCircleMember",
+        "partitionGroupIntoCircles",
+        "closeCircle",
+        "bindAuthPolicy",
+        "get_policy",
+        "has_policy",
+        "proposeRecall",
+        "voteRecall",
+        "openDelegateSelection",
+        "optInCandidate",
+        "voteDelegate"
+      ],
+      "graphqlQueries": [
+        "group",
+        "groupMembers",
+        "circle",
+        "authPolicy",
+        "recallCase",
+        "delegateSelection"
+      ],
+      "description": "Fractal concentric Groups and bounded 3–7 peer Circles with action-scoped auth-dyn policies, evidence-gated recall, and opt-in Shura delegation (no people-ranking)."
+    }
+  ],
+  "terminology": [
+    {
+      "key": "asset_pool",
+      "institutional": "RWA Asset Series / Series LLC",
+      "muamalat": "Sukuk al-Qirad / Musharakah",
+      "service": "tokens",
+      "description": "Fractional co-ownership of real physical assets with shared revenue and par-value floor (>= 51%)."
+    },
+    {
+      "key": "lease",
+      "institutional": "Fixed Lease / P2P Rental",
+      "muamalat": "Ijarah al-A‘yan wa al-Manafi‘",
+      "service": "lease",
+      "description": "Separation of permanent asset ownership from temporary right-of-use with governed commercial splits."
+    },
+    {
+      "key": "equity_lease",
+      "institutional": "Progressive Lease-to-Own / Equity Lease",
+      "muamalat": "Musharakah Mutanaqisah",
+      "service": "lease",
+      "description": "Gradual transfer of fractional asset equity alongside decreasing rental installments."
+    },
+    {
+      "key": "risk_pool",
+      "institutional": "Mutual Risk Pool",
+      "muamalat": "Takaful (Tabarru‘ & Ta‘awun)",
+      "service": "riskpool",
+      "description": "Member-owned mutual risk pool (4% split) operating on cooperative loss-sharing with pro-rata underwriting surplus rebates."
+    },
+    {
+      "key": "claim_council",
+      "institutional": "Peer Triage Committee",
+      "muamalat": "Majlis al-Tahkim & Shura",
+      "service": "claims",
+      "description": "3-peer rapid damage arbitration committee verifying cryptographic evidence digests."
+    },
+    {
+      "key": "evals",
+      "institutional": "Objective Bounty & Claim Ranking",
+      "muamalat": "Ju‘alah Halaqa",
+      "service": "evals",
+      "description": "Wasm Schulze Condorcet pairwise tournaments for verified work, restaurants, and claims (never people)."
+    },
+    {
+      "key": "principal_lock",
+      "institutional": "Trust Principal Preservation Lock",
+      "muamalat": "Hifz Asl al-Waqf",
+      "service": "auth-delg",
+      "description": "Strict mathematical lock preventing outward capital consumption transfers from principal accounts."
+    },
+    {
+      "key": "priority_window",
+      "institutional": "Co-Owner Right of First Refusal",
+      "muamalat": "Haqq al-Shuf‘ah",
+      "service": "tokens",
+      "description": "Mandatory 24-hour exclusive pre-emption window for existing fractional co-owners."
+    },
+    {
+      "key": "charity_sink",
+      "institutional": "Public Endowment Charity Sink",
+      "muamalat": "Masraf al-Sadaqah",
+      "service": "lease",
+      "description": "100% of punitive late penalties, cancellation surcharges, and purified float interest route to 'charity'."
+    },
+    {
+      "key": "netting",
+      "institutional": "Multilateral Invoice Netting",
+      "muamalat": "Muqassah",
+      "service": "netting",
+      "description": "Zero-fee algorithmic B2B debt set-off between reciprocal trading partners."
+    },
+    {
+      "key": "liquidity_bridge",
+      "institutional": "Earned-Respect Liquidity Bridge",
+      "muamalat": "Wajahah & Hawalah",
+      "service": "netting",
+      "description": "Debt novation and liquidity routing backed by verified 90-day settled commercial volume, clearing audit hashes, and locked Waqf reserves."
+    },
+    {
+      "key": "domain_badge",
+      "institutional": "Domain Competence Credential",
+      "muamalat": "Ikhtisas (Domain Specialization)",
+      "service": "creds",
+      "description": "Circle-governed soulbound specialization credential (\"humanitarian-verifier\", \"cpa-auditor\", \"shariah-reviewer\", \"rwa-appraiser\", \"amanah-custodian\")."
+    },
+    {
+      "key": "tangible_floor",
+      "institutional": "Tangible Asset Backing Floor (>= 51%)",
+      "muamalat": "Nisbat al-‘Ayn al-Haqiqiyyah",
+      "service": "tokens",
+      "description": "Hardcoded >= 5100 bps tangible physical asset backing floor barring naked debt speculation."
+    },
+    {
+      "key": "evidence_gate",
+      "institutional": "Dual-Witness Evidentiary Gate",
+      "muamalat": "Bayyinah (Dual Proof / Attestation)",
+      "service": "staged-tx",
+      "description": "2-witness quorum verification of SHA-256 Ricardian photo/receipt digests (H(M))."
+    },
+    {
+      "key": "payrails",
+      "institutional": "Non-Custodial Multi-Chain Splits",
+      "muamalat": "Amanah Ghayr Hiyaziyyah (Trustee Escrow)",
+      "service": "payrails",
+      "description": "0-key client-side execution via Stripe Connect, Bitcoin Taproot Miniscript, and EVM Safe."
+    },
+    {
+      "key": "group",
+      "institutional": "Group / Trade Guild & Cooperative",
+      "muamalat": "Jama'ah / Niqabah (Sharikah)",
+      "service": "groups",
+      "description": "Recursive standing community, trade guild, chapter, or time-bounded cohort bounded by MAX_CONCENTRIC_DEPTH = 8."
+    },
+    {
+      "key": "circle",
+      "institutional": "Decision Circle / Roundtable & Review Panel",
+      "muamalat": "Halaqat al-Shura / Majlis",
+      "service": "groups",
+      "description": "Bounded multi-call deliberation unit (default 3–7 peers, flexible 1–64) executing quorum governance, evidence-gated recall, and opt-in Shura delegation."
+    },
+    {
+      "key": "zakat_tamlik",
+      "institutional": "Zero-Fee Direct Principal Vault (100% Beneficiary Delivery)",
+      "muamalat": "Zakat Tamlik Vault (Tamlik al-Asnaf 100%)",
+      "service": "payrails",
+      "description": "100% principal delivery to verified beneficiaries with confirmed Qabd (protocolFeeDeduction MUST be 0)."
+    },
+    {
+      "key": "asnaf_gate",
+      "institutional": "Zero-PII Dual-Witness Beneficiary Eligibility Gate",
+      "muamalat": "Asnaf Verification Gate (Bayyinat Istihqaq al-Zakat)",
+      "service": "staged-tx",
+      "description": "Salted SHA-256 beneficiary commitment verified by >= 2 accredited humanitarian-verifier witnesses with confirmed Qabd receipt."
+    },
+    {
+      "key": "fx_bridge",
+      "institutional": "Licensed Non-Custodial Bridge Liquidity Desk",
+      "muamalat": "Bridge Liquidity Desk (Maktab al-Sarf wa al-Hawalah)",
+      "service": "netting",
+      "description": "Transparent ISO-3166-1 alpha-2 bridge corridor discovery with capped FX spreads."
+    },
+    {
+      "key": "sadaqah_tip",
+      "institutional": "Optional Donor Infrastructure & FX Subsidy Split",
+      "muamalat": "Tabarru‘ / Sadaqah Nafilah Infrastructure Split",
+      "service": "payrails",
+      "description": "Separate voluntary donor tip funding gas, node ops, and corridor FX spreads without touching Zakat principal."
+    },
+    {
+      "key": "remittance",
+      "institutional": "Non-Commercial P2P Personal Remittance Attestation",
+      "muamalat": "Hawalah Shakhsiyyah & Iqrar Ghayr Tijari",
+      "service": "staged-tx",
+      "description": "Zero-PII non-commercial personal remittance declaration digest."
+    },
+    {
+      "key": "waqf",
+      "institutional": "Perpetual Endowment & Corpus Lock",
+      "muamalat": "Waqf Endowment (Hifz Asl al-Waqf)",
+      "service": "waqf",
+      "description": "Immutable locked-corpus endowment with shurut periodic tranche caps, quorum/auditor yield attestation, and board key recovery."
+    },
+    {
+      "key": "escrow",
+      "institutional": "Commercial Milestone Escrow & 2-of-3 Arbitration",
+      "muamalat": "Commercial Muamalat & Native Tahkim Arbitration",
+      "service": "escrow",
+      "description": "Scholar-attested Istisna' / Mudarabah milestone escrow with 2-of-3 Tahkim dispute resolution."
+    },
+    {
+      "key": "amanah_custody",
+      "institutional": "Full-Reserve Segregated Custody",
+      "muamalat": "Wadi‘ah Yad Amanah & Bayt al-Mal",
+      "service": "custody",
+      "description": "Full-reserve 7-compartment custodial ledger prohibiting commingling (khalt), rehypothecation, or shadow credit."
+    },
+    {
+      "key": "shura_cocustody",
+      "institutional": "2-of-3 Co-Custody & Exit Protection",
+      "muamalat": "Shura Co-Custody (Amin + Guardian)",
+      "service": "custody",
+      "description": "2-of-3 co-custody between User, Amin Custodian, and Guardian Circle ensuring unilateral user exit without custodian lock-in."
+    },
+    {
+      "key": "solvency_proof",
+      "institutional": "Continuous Merkle Proof of Solvency",
+      "muamalat": "Bayyinat al-Mala’ah (100% Reserve Proof)",
+      "service": "custody",
+      "description": "Real-time CPA-attested verified_reserve >= total_liabilities with automatic shortfall/stale inflow & fee circuit breakers."
+    },
+    {
+      "key": "tathir_purification",
+      "institutional": "Automated Float & Penalty Purification",
+      "muamalat": "Tathir al-Mal (100% Charity Sink)",
+      "service": "custody",
+      "description": "Deterministic routing of 100% of unavoidable legacy banking float interest and punitive penalties to 'charity'."
+    },
+    {
+      "key": "mirath_recovery",
+      "institutional": "Estate & Account Recovery Policy",
+      "muamalat": "Mirath & Hifz al-Mal (Fara’id Recovery)",
+      "service": "custody",
+      "description": "Timelocked 2-of-3 lost-key and estate inheritance migration governed by pre-registered mirath_directive_hash."
+    },
+    {
+      "key": "intent_preview",
+      "institutional": "Deterministic Pre-Flight Intent Receipt",
+      "muamalat": "Legible Niyyah & Ikhtiyar Summary",
+      "service": "staged-tx",
+      "description": "Canonical muabase.intent.v1 consequence preview separating system guarantees from user choices prior to signing intent_hash."
+    }
+  ],
+  "invariants": {
+    "basisPoints": {
+      "scale": 10000,
+      "tangibleRatioFloorBps": 5100,
+      "humanitarianWitnessBadge": "humanitarian-verifier",
+      "accreditedDomainBadges": [
+        "humanitarian-verifier",
+        "cpa-auditor",
+        "shariah-reviewer",
+        "rwa-appraiser",
+        "amanah-custodian"
+      ]
+    },
+    "units": {
+      "tokensAndLease": "Wrapped { value: integer } with 4 decimals ($1.00 = 10000). Never pass raw floats.",
+      "payrailsWaqfEscrow": "Integer minor units (cents: $100.00 = 10000). Includes custody compartments."
+    },
+    "splits": {
+      "COMMERCIAL_93_4_3": {
+        "ownerBps": 9300,
+        "riskPoolBps": 400,
+        "saasOperatorBps": 300,
+        "maxGovernedSaasFeeBps": 500,
+        "remainderPolicy": "Exact integer arithmetic: riskPool = floor(gross*riskPoolFeeBps/10000), saas = floor(gross*saasFeeBps/10000), owner = gross - riskPool - saas (saasFeeBps <= 500)."
+      },
+      "ZAKAT_TAMLIK_100": {
+        "beneficiaryPrincipalBps": 10000,
+        "protocolFeeDeduction": 0,
+        "optionalSadaqahTip": "Funded separately to infraOpsVault (distinct from 'charity' when sadaqahTipAmount > 0)."
+      }
+    },
+    "intentSpecVersion": "muabase.intent.v1",
+    "custodyModes": ["SELF_CUSTODY", "SHURA_CO_CUSTODY", "WADIAH_TRUST"],
+    "compartments": [
+      "WADIAH_DEPOSIT",
+      "ZAKAT_TRUST",
+      "WAQF_CORPUS",
+      "TAKAFUL_POOL",
+      "ESCROW_ADL",
+      "OPERATOR_OPS",
+      "CHARITY_SINK"
+    ],
+    "executionModes": {
+      "defaultProduction": "anchor",
+      "localDev": "standalone",
+      "adversarialOptIn": "bft"
+    },
+    "hashesAndPrivacy": {
+      "sha256Format": "Non-zero 32-byte hex string (64 hex chars, optionally 0x-prefixed).",
+      "zeroPiiRule": "Never store beneficiary names, addresses, or plaintext off-ramp IBANs on-chain.",
+      "corridorJurisdiction": "Uppercase 2-letter ISO-3166-1 alpha-2 code (e.g. 'TR', 'AE', 'UA', 'UZ').",
+      "asnafCategories": [
+        "FUQARA",
+        "MASAKIN",
+        "GHARIMIN",
+        "IBN_AL_SABIL",
+        "GENERAL_SADAQAH"
+      ]
+    },
+    "charitySinkDefault": "charity",
+    "regulatoryThesis": "Software-as-Free-Speech (0 protocol-author keys, 0 rent) paired with transparent deployment custody modes (SELF_CUSTODY, SHURA_CO_CUSTODY, WADIAH_TRUST) and Continuous Prudential Proof in Wasm (7 segregated compartments, live CPA Merkle Proof of Solvency, automatic shortfall/stale freeze keeping user exits open, and 100% Tathir float purification to 'charity'). See doc/REGULATORY_THESIS.md.",
+    "circleDefaults": {
+      "defaultMinSize": 3,
+      "defaultMaxSize": 7,
+      "maxHardCap": 64,
+      "maxConcentricDepth": 8,
+      "defaultPartitionSizes": [3, 4, 5, 6, 7],
+      "minRecallQuorum": 2
+    }
+  }
+}

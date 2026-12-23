@@ -1,0 +1,134 @@
+[workspace]
+resolver = "2"
+members = [
+    "Branding",
+    "Branding/service",
+    "Branding/plugin",
+    "BrotliSvc",
+    "BrotliSvc/service",
+    "Chainmail",
+    "Chainmail/service",
+    "Chainmail/plugin",
+    "DiffAdjust",
+    "DiffAdjust/service",
+    "DiffAdjust/query-service",
+    "Evaluations",
+    "Evaluations/service",
+    "Evaluations/query-service",
+    "FaucetTok",
+    "FaucetTok/service",
+    "FaucetTok/plugin",
+    "SingleProd",
+    "SingleProd/service",
+    "Identity",
+    "Identity/service",
+    "Identity/plugin",
+    "Profiles",
+    "Profiles/service",
+    "Profiles/plugin",
+    "Profiles/query-service",
+    "Registry",
+    "Registry/service",
+    "Registry/query",
+    "Registry/plugin",
+    "Symbol",
+    "Symbol/service",
+    "Symbol/plugin",
+    "Symbol/query-service",
+    "Tokens",
+    "Tokens/service",
+    "Tokens/plugin",
+    "Tokens/query-service",
+    "Yields",
+    "Yields/service",
+    "Yields/plugin",
+    "Yields/query-service",
+    "Nft",
+    "Nft/service",
+    "Nft/plugin",
+    "Nft/query-service",
+    "HostDb",
+    "HostDb/service",
+    "TokenSwap",
+    "TokenSwap/service",
+    "TokenSwap/query-service",
+    "TokenSwap/plugin",
+    "NameMarket",
+    "NameMarket/service",
+    "NameMarket/query-service",
+    "NameMarket/plugin",
+    "Lease",
+    "Lease/service",
+    "RiskPool",
+    "RiskPool/service",
+    "Claims",
+    "Claims/service",
+    "Netting",
+    "Netting/service",
+    "Payrails",
+    "Payrails/service",
+    "Waqf",
+    "Waqf/service",
+    "Escrow",
+    "Escrow/service",
+    "Custody",
+    "Custody/service",
+    "Groups",
+    "Groups/service",
+]
+
+exclude = [
+    "CommonApi/common/packages/component-parser",
+    "Aes/plugin",
+    "BrotliCodec/plugin",
+    "Base64/plugin",
+    "ClientData/plugin",
+    "Host/plugin/auth",
+    "Host/plugin/crypto",
+    "Host/plugin/client",
+    "Host/plugin/http",
+    "Host/plugin/db",
+    "Host/plugin/prompt",
+    "Host/plugin/types",
+    "Invite/plugin",
+    "Invite/plugin_AuthInvite",
+    "Kdf/plugin",
+    "Sites/plugin",
+    "Packages/plugin",
+    "Permissions/plugin",
+    "WebCrypto/plugin",
+    "Workshop/plugin",
+    "Config/plugin",
+]
+
+[workspace.package]
+version = "0.29.0"
+rust-version = "1.64"
+edition = "2021"
+repository = "https://github.com/tseyt/muabase"
+homepage = "https://github.com/tseyt/muabase#readme"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+muabase_core = { path = "../../rust/muabase_core", version = "0.29.0" }
+psibase = { path = "../../rust/psibase", version = "0.29.0" }
+psibase_macros = { path = "../../rust/psibase_macros", version = "0.29.0" }
+psibase_plugin = { path = "../../rust/psibase_plugin", version = "0.29.0" }
+psibase_service = { path = "../../rust/psibase_service", version = "0.29.0" }
+async-graphql = "=7.0.17"
+graphql_client = "0.16"
+serde = { version = "1.0.208", features = ["derive"] }
+serde_json = "1.0.120"
+serde-aux = "4.7.0"
+thiserror = "2.0"
+psibase-user-workspace-hack = { version = "0.1.0", path = "user-workspace-hack" }
+# Standard version for cargo-component 0.15.0
+wit-bindgen-rt = { version = "0.30.0", features = ["bitflags"] }
+
+[profile.release]
+codegen-units = 1
+opt-level = "s"
+debug = false
+strip = true
+lto = true

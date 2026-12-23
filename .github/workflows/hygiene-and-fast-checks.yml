@@ -1,0 +1,130 @@
+name: Fast Checks & Hygiene
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  push:
+    branches:
+      - main
+      - muabase
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fast-checks-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  tools-and-drift-guards:
+    name: Tools & Quickstart Drift Guards
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout pinned nfoldx/veritrie
+        uses: actions/checkout@v4
+        with:
+          repository: nfoldx/veritrie
+          ref: 63d8f9ef2bb70628d8ff1bfe5ffabe5778064350
+          path: libraries/veritrie
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run Node tool & drift-guard tests
+        run: node --test tools/test-*.mjs
+
+  muabase-core-rust:
+    name: Rust muabase_core (test & clippy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Run muabase_core, muabase_test, and protocol service native invariant suites
+        run: |
+          cargo test --manifest-path rust/Cargo.toml -p muabase_core -p muabase_test
+          cargo test --manifest-path packages/user/Cargo.toml --lib \
+            -p claims -p custody -p escrow -p evaluations -p groups -p lease \
+            -p netting -p payrails -p riskpool -p tokens -p token-swap -p waqf -p yields
+          cargo test --manifest-path packages/system/Cargo.toml --lib \
+            -p credentials -p staged-tx
+
+      - name: Run clippy on muabase_core & muabase_test
+        run: |
+          cargo clippy --manifest-path rust/Cargo.toml -p muabase_core -p muabase_test --all-targets -- -D warnings
+
+  headless-sdk:
+    name: Headless SDK (typecheck & tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout pinned nfoldx/veritrie
+        uses: actions/checkout@v4
+        with:
+          repository: nfoldx/veritrie
+          ref: 63d8f9ef2bb70628d8ff1bfe5ffabe5778064350
+          path: libraries/veritrie
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install TypeScript for headless-sdk
+        working-directory: sdk/headless-sdk
+        run: npm install --no-audit --no-fund
+
+      - name: Typecheck & test @muabase/headless-sdk
+        working-directory: sdk/headless-sdk
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Verify packed npm tarballs (SDK, CLI, MCP)
+        run: node --test tools/test-npm-pack.mjs
+
+  veritrie-cpp:
+    name: C++ VeriTrie (BDD suites, C++->JS proof vectors & bench smoke)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout pinned nfoldx/veritrie
+        uses: actions/checkout@v4
+        with:
+          repository: nfoldx/veritrie
+          ref: 63d8f9ef2bb70628d8ff1bfe5ffabe5778064350
+          path: libraries/veritrie
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build veritrie, BDD tests, proof tool, and benchmark via CMake
+        run: |
+          CMAKE_GEN=""
+          command -v ninja >/dev/null 2>&1 && CMAKE_GEN="-G Ninja"
+          cmake ${CMAKE_GEN} -S libraries/veritrie -B build-native \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DVERITRIE_BUILD_BENCH=ON
+          cmake --build build-native -j
+
+      - name: Run veritrie C++ BDD suites
+        run: ctest --test-dir build-native --output-on-failure
+
+      - name: Verify live C++ -> JS veritrie.state_proof.v1 proof vectors
+        env:
+          REQUIRE_PROOF_TOOL: "1"
+        run: node --test tools/test-verify-merkle-proof.mjs
+
+      - name: Smoke-test storage & realtime fanout benchmarks (--fast --json)
+        run: |
+          ./build-native/veritrie_bench --fast --json | node -e "JSON.parse(require('fs').readFileSync(0,'utf8'))"
+          ./build-native/realtime_fanout_bench --fast --json | node -e "JSON.parse(require('fs').readFileSync(0,'utf8'))"
+

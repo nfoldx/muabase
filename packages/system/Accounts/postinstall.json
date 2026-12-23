@@ -1,0 +1,8 @@
+[
+    {
+        "sender": "accounts",
+        "service": "accounts",
+        "method": "init",
+        "data": {}
+    }
+]

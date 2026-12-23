@@ -1,0 +1,52 @@
+# Multi-stage image shipping the standalone VeriTrie native tools (proof tool and
+# benchmarks) without requiring local Nix/CMake/WASI toolchains.
+FROM ubuntu:24.04 AS builder
+
+ARG BUILD_TYPE=Release
+ARG VERITRIE_REPO=https://github.com/nfoldx/veritrie.git
+ARG VERITRIE_SHA=63d8f9ef2bb70628d8ff1bfe5ffabe5778064350
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    ca-certificates \
+    cmake \
+    git \
+    libssl-dev \
+    libsqlite3-dev \
+    ninja-build \
+    pkg-config \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src
+COPY . .
+
+# Fetch pinned nfoldx/veritrie if not supplied in build context, then build
+RUN if [ ! -f libraries/veritrie/CMakeLists.txt ]; then \
+      git clone "${VERITRIE_REPO}" libraries/veritrie \
+      && git -C libraries/veritrie checkout "${VERITRIE_SHA}"; \
+    fi \
+    && cmake -G Ninja -S libraries/veritrie -B /build-db \
+    -DCMAKE_BUILD_TYPE=${BUILD_TYPE} \
+    -DVERITRIE_BUILD_BENCH=ON \
+    && cmake --build /build-db -j \
+    && ctest --test-dir /build-db --output-on-failure
+
+FROM ubuntu:24.04 AS runtime
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    libssl3t64 \
+    libsqlite3-0 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=builder /build-db/veritrie-proof-tool /usr/local/bin/veritrie-proof-tool
+COPY --from=builder /build-db/veritrie_bench /usr/local/bin/veritrie_bench
+COPY --from=builder /build-db/realtime_fanout_bench /usr/local/bin/realtime_fanout_bench
+
+LABEL org.opencontainers.image.source="https://github.com/nfoldx/muabase" \
+      org.opencontainers.image.description="Muabase verifiable runtime & DWAL Merkle tools" \
+      org.opencontainers.image.licenses="MIT"
+
+CMD ["veritrie-proof-tool", "--help"]

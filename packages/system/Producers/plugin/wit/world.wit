@@ -1,0 +1,53 @@
+package producers:plugin;
+
+interface types {
+    use host:types/types.{claim};
+
+    variant claim-type {
+        pubkey-pem(string),
+        generic(claim),
+    }
+}
+
+interface api {
+    use types.{claim-type};
+    use host:types/types.{error};
+
+    /// Set the producers for CFT consensus.
+    /// This also changes the current consensus mode to CFT (crash fault tolerant).
+    set-cft-consensus: func(prods: list<string>) -> result<_, error>;
+
+    /// Set the producers for BFT consensus.
+    /// This also changes the current consensus mode to BFT (byzantine fault tolerant).
+    set-bft-consensus: func(prods: list<string>) -> result<_, error>;
+
+    /// Set the producers for the current consensus mode.
+    set-producers: func(prods: list<string>) -> result<_, error>;
+
+    /// Register as a candidate for election to the active set of infrastructure providers
+    register-candidate: func(endpoint: string, claim: claim-type) -> result<_, error>;
+
+    /// Unregister as a candidate for election to the active set of infrastructure providers
+    unregister-candidate: func();
+
+    /// Sets the maximum number of producers for the network
+    set-max-prods: func(max-prods: u8) -> result<_, error>;
+}
+
+/// Interface that makes authorized queries to this app's http server.
+interface authorized {
+    use host:types/types.{error};
+
+    /// Executes a GraphQL query against this app's http server.
+    ///
+    /// Arguments
+    /// * `query` - GraphQL query to execute
+    ///
+    /// Returns the result of the query as a string.
+    graphql: func(query: string) -> result<string, error>;
+}
+
+world imports {
+    import api;
+    import authorized;
+}

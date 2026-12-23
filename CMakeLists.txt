@@ -1,0 +1,1722 @@
+cmake_minimum_required(VERSION 3.16.3)
+cmake_policy(VERSION 3.16.3...3.31.6)
+project(psibase)
+include(ExternalProject)
+
+if(CMAKE_BINARY_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    message(FATAL_ERROR "Building in-source is not supported; create a build dir and remove ${CMAKE_SOURCE_DIR}/CMakeCache.txt and ${CMAKE_SOURCE_DIR}/CMakeFiles")
+endif()
+
+if(NOT DEFINED WASI_SDK_PREFIX AND DEFINED ENV{WASI_SDK_PREFIX})
+    set(WASI_SDK_PREFIX $ENV{WASI_SDK_PREFIX})
+endif()
+
+if(NOT DEFINED ICU_LIBRARY_DIR )
+    set(ICU_LIBRARY_DIR $ENV{ICU_LIBRARY_DIR})
+endif()
+
+option (FORCE_COLORED_OUTPUT "Always produce ANSI-colored output (GNU/Clang only)." TRUE)
+if (${FORCE_COLORED_OUTPUT})
+    if ("${CMAKE_CXX_COMPILER_ID}" STREQUAL "GNU")
+       add_compile_options (-fdiagnostics-color=always)
+    else ()
+       add_compile_options(-fcolor-diagnostics)
+    endif ()
+endif ()
+
+file(WRITE ${CMAKE_BINARY_DIR}/CTestTestfile.cmake)
+
+option(BUILD_STATIC "Build static binaries" OFF)
+option(ENABLE_SSL "Build psinode with TLS support" ON)
+
+set(USER_WORKSPACE_TARGET ${CMAKE_CURRENT_SOURCE_DIR}/packages/user/target)
+set(SYSTEM_WORKSPACE_TARGET ${CMAKE_CURRENT_SOURCE_DIR}/packages/system/target)
+
+add_subdirectory(native)
+add_subdirectory(rust)
+file(APPEND ${CMAKE_BINARY_DIR}/CTestTestfile.cmake "subdirs(\"native\" \"rust\")\n")
+
+option(BUILD_DEBUG_WASM "Build debug wasms" OFF)
+
+include(GNUInstallDirs)
+
+if(DEFINED WASI_SDK_PREFIX)
+    install(DIRECTORY ${WASI_SDK_PREFIX}/ USE_SOURCE_PERMISSIONS DESTINATION . COMPONENT WASI EXCLUDE_FROM_ALL)
+elseif(${CMAKE_HOST_SYSTEM_NAME} STREQUAL "Linux")
+    if (${CMAKE_HOST_SYSTEM_PROCESSOR} STREQUAL "x86_64")
+        set(WASI_SDK_URL https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-29/wasi-sdk-29.0-x86_64-linux.tar.gz)
+        set(WASI_SDK_SHA256 87d1d1a2879d139cdc624b968efad3d4a97b8078cdff95e63ac88ecafd1a0171)
+    elseif(${CMAKE_HOST_SYSTEM_PROCESSOR} MATCHES "^(arm|aarch).*" )
+        set(WASI_SDK_URL https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-29/wasi-sdk-29.0-arm64-linux.tar.gz)
+        set(WASI_SDK_SHA256 052ad773397dc9e5aa99fb4cfef694175e6b1e81bb2ad1d3c8e7b3fc81441b7c)
+    endif()
+    if(DEFINED WASI_SDK_URL)
+        ExternalProject_Add(wasi-sdk
+            URL ${WASI_SDK_URL}
+            URL_HASH SHA256=${WASI_SDK_SHA256}
+            CONFIGURE_COMMAND ""
+            BUILD_COMMAND ""
+            INSTALL_COMMAND ""
+        )
+
+        ExternalProject_Get_Property(wasi-sdk SOURCE_DIR)
+        set(WASI_SDK_PREFIX ${SOURCE_DIR})
+        set(wasm-deps wasi-sdk)
+        install(DIRECTORY ${WASI_SDK_PREFIX}/ USE_SOURCE_PERMISSIONS DESTINATION . COMPONENT WASI)
+    endif()
+endif()
+
+if(DEFINED WASI_SDK_PREFIX)
+    ProcessorCount(NUM_PROCS)
+    # This is used by the VerifySig service. The kinds of keys supported need to be configured
+    # here.  We use a minimized build to keep the size of the service down. Static linking is
+    # not enough because the algorithms are looked up dynamically.
+    #
+    # --cpu=generic is used instead of --cpu=wasm, because Botan thinks that wasm means emscripten.
+    # --cc=gcc is used instead of clang, because Botan's clang configration includes -pthread.
+    # The stack protector requires an entropy source so we can't support it.
+    #  -msimd128 is disabled because binaryen 105 doesn't fully support it
+    ExternalProject_Add(wasm-botan
+        URL https://github.com/gofractally/psibase/releases/download/deps/Botan-3.1.1.tar.xz
+        URL_HASH SHA256=30c84fe919936a98fef5331f246c62aa2c0e4d2085b2d4511207f6a20afa3a6b
+        DEPENDS ${wasm-deps}
+        PREFIX ${CMAKE_CURRENT_BINARY_DIR}/wasm/botan
+        INSTALL_DIR ${CMAKE_CURRENT_BINARY_DIR}/wasm/deps
+        CONFIGURE_COMMAND <SOURCE_DIR>/configure.py --cc-bin=${WASI_SDK_PREFIX}/bin/clang++ --cc=gcc --cpu=generic --os=none --ar-command=${WASI_SDK_PREFIX}/bin/llvm-ar --build-targets=static --with-sysroot-dir=${WASI_SDK_PREFIX}/share/wasi-sysroot --minimized-build --enable-modules=ecdsa,bcrypt,raw_hash,auto_rng,sha2_64,getentropy --with-os-feature=getentropy "--cxxflags=--target=wasm32-wasip1 -O3 -msign-ext -mnontrapping-fptoint -mbulk-memory" --without-stack-protector --prefix=<INSTALL_DIR>
+        BUILD_COMMAND make -j${NUM_PROCS}
+        INSTALL_COMMAND make install
+    )
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/wasm/deps/lib/libbotan-3.a
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/wasi-sysroot/lib
+        COMPONENT libpsibase
+    )
+    install(DIRECTORY ${CMAKE_BINARY_DIR}/wasm/deps/include/botan-3
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/wasi-sysroot/include
+        COMPONENT libpsibase
+    )
+
+    ExternalProject_Add(wasm-catch2
+        SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/external/Catch2
+        BINARY_DIR catch2
+        TEST_EXCLUDE_FROM_MAIN 1
+        EXCLUDE_FROM_ALL 1
+        DEPENDS ${wasm-deps}
+        PREFIX ${CMAKE_CURRENT_BINARY_DIR}/wasm/catch2
+        INSTALL_DIR ${CMAKE_CURRENT_BINARY_DIR}/wasm/deps
+        CMAKE_ARGS
+            -DCMAKE_BUILD_TYPE=Release
+            -DCMAKE_INSTALL_PREFIX=<INSTALL_DIR>
+            -DBUILD_TESTING=OFF
+            -DCATCH_INSTALL_DOCS=OFF
+            -DCATCH_INSTALL_EXTRAS=OFF
+            -DCATCH_CONFIG_NO_POSIX_SIGNALS=ON
+            -DCMAKE_C_COMPILER_LAUNCHER=${CMAKE_C_COMPILER_LAUNCHER}
+            -DCMAKE_CXX_COMPILER_LAUNCHER=${CMAKE_CXX_COMPILER_LAUNCHER}
+            -DCMAKE_TOOLCHAIN_FILE=${CMAKE_CURRENT_SOURCE_DIR}/wasm/toolchain.cmake
+            -DWASI_SDK_PREFIX=${WASI_SDK_PREFIX}
+            -DWASM_CLANG_PREFIX=${WASM_CLANG_PREFIX}
+            -DWASM_CLANG_SUFFIX=${WASM_CLANG_SUFFIX}
+            -DCMAKE_SYSROOT=${WASI_SDK_PREFIX}/share/wasi-sysroot
+    )
+    install(
+        FILES ${CMAKE_CURRENT_BINARY_DIR}/wasm/deps/lib/libCatch2.a
+              ${CMAKE_CURRENT_BINARY_DIR}/wasm/deps/lib/libCatch2Main.a
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/wasi-sysroot/lib
+        COMPONENT libpsibase
+    )
+    install(DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/wasm/deps/lib/cmake/Catch2
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/wasi-sysroot/lib/cmake
+        COMPONENT libpsibase
+    )
+    install(DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/wasm/deps/include/catch2
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/wasi-sysroot/include
+        COMPONENT libpsibase
+    )
+    install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/external/Catch2/LICENSE.txt DESTINATION ${CMAKE_INSTALL_DATADIR}/psibase/licenses RENAME LICENSE.catch2 COMPONENT libpsibase)
+
+    # C++ packages
+    set(SERVICES Accounts AuthDelegate AuthSig AuthAny AuthNone CommonApi
+        CpuLimit Db DynLd Events EventIndex Explorer Invite
+        Nop Packages Producers HttpServer Sites RAccounts
+        RAuthSig RAuthDelegate RDynLd REvents RInvite RPackages RProducers
+        RHttpServer RSetCode RTransact SetCode
+        Transact VerifySig XAdmin XBasic XDb XHttp XRun XSites XTimer XTransact
+        PSubjectiveService CounterService AsyncQueryService
+        SubjectiveCounterService KeepSocketService Loop
+        XPackages XPeers XProxy XSocketListService WSEcho XDelay ServerId)
+    set(WASM_BYPRODUCTS)
+    foreach(s ${SERVICES})
+        list(APPEND WASM_BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/${s}.wasm ${CMAKE_CURRENT_BINARY_DIR}/${s}-schema.json)
+    endforeach()
+
+    ExternalProject_Add(wasm
+        SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/wasm
+        DEPENDS ${wasm-deps} wasm-botan wasm-catch2 psitest
+        BINARY_DIR wasm
+        INSTALL_COMMAND ""
+        BUILD_ALWAYS 1
+        TEST_EXCLUDE_FROM_MAIN 1
+        STEP_TARGETS configure
+        CMAKE_ARGS
+            -DCMAKE_BUILD_TYPE=
+            -DBUILD_RELEASE_WASM=ON
+            -DBUILD_DEBUG_WASM=${BUILD_DEBUG_WASM}
+            -DCMAKE_TARGET_MESSAGES=${CMAKE_TARGET_MESSAGES}
+            -DCMAKE_TOOLCHAIN_FILE=${CMAKE_CURRENT_SOURCE_DIR}/wasm/toolchain.cmake
+            -DWASI_SDK_PREFIX=${WASI_SDK_PREFIX}
+            -DWASM_CLANG_PREFIX=${WASM_CLANG_PREFIX}
+            -DWASM_CLANG_SUFFIX=${WASM_CLANG_SUFFIX}
+            -DCMAKE_SYSROOT=${WASI_SDK_PREFIX}/share/wasi-sysroot
+            -DFORCE_COLORED_OUTPUT=${FORCE_COLORED_OUTPUT}
+            -DCMAKE_C_COMPILER_LAUNCHER=${CMAKE_C_COMPILER_LAUNCHER}
+            -DCMAKE_CXX_COMPILER_LAUNCHER=${CMAKE_CXX_COMPILER_LAUNCHER}
+            -DCMAKE_FIND_ROOT_PATH=${CMAKE_CURRENT_BINARY_DIR}/wasm/deps
+            -DCMAKE_PREFIX_PATH=/
+            -DCMAKE_INSTALL_PREFIX=${CMAKE_INSTALL_PREFIX}
+            -DCMAKE_INSTALL_INCLUDEDIR=${CMAKE_INSTALL_DATADIR}/wasi-sysroot/include
+            -DCMAKE_INSTALL_LIBDIR=${CMAKE_INSTALL_DATADIR}/wasi-sysroot/lib
+            -DPSITEST_EXECUTABLE=$<TARGET_FILE:psitest>
+            -DUSER_WORKSPACE_TARGET=${USER_WORKSPACE_TARGET}
+            -DSYSTEM_WORKSPACE_TARGET=${SYSTEM_WORKSPACE_TARGET}
+        BUILD_BYPRODUCTS ${WASM_BYPRODUCTS}
+    )
+    file(APPEND ${CMAKE_BINARY_DIR}/CTestTestfile.cmake "subdirs(\"wasm\")\n")
+    ExternalProject_Add_StepTargets(wasm test)
+    install(CODE "include(${CMAKE_CURRENT_BINARY_DIR}/wasm/cmake_install.cmake)" COMPONENT libpsibase)
+else()
+    message(WARNING "WASI_SDK_PREFIX isn't defined; skipping wasm")
+endif()
+
+# Documentation
+ExternalProject_Add(
+    gen-cpp-doc
+    DEPENDS             wasm
+    SOURCE_DIR          ${CMAKE_CURRENT_SOURCE_DIR}/rust
+    CONFIGURE_COMMAND   ""
+    BUILD_COMMAND       cargo build -r --bin gen-cpp-doc --manifest-path ${CMAKE_CURRENT_SOURCE_DIR}/rust/Cargo.toml --target-dir ${CMAKE_CURRENT_BINARY_DIR}/rust
+    INSTALL_COMMAND     ""
+)
+ExternalProject_Add(
+    md2man
+    SOURCE_DIR          ${CMAKE_CURRENT_SOURCE_DIR}/rust
+    CONFIGURE_COMMAND   ""
+    BUILD_COMMAND       cargo build -r --bin md2man --manifest-path ${CMAKE_CURRENT_SOURCE_DIR}/rust/Cargo.toml --target-dir ${CMAKE_CURRENT_BINARY_DIR}/rust
+    BUILD_ALWAYS        1
+    INSTALL_COMMAND     ""
+)
+
+function(ADD_BOOK_FILES path extension)
+    file(COPY ${CMAKE_CURRENT_SOURCE_DIR}${path} DESTINATION ${CMAKE_CURRENT_BINARY_DIR}${path})
+    file(GLOB DOC_FILES ${CMAKE_CURRENT_BINARY_DIR}${path}*.${extension})
+    set(doc-src ${doc-src} ${DOC_FILES} PARENT_SCOPE)
+endfunction()
+
+configure_file(doc/book.toml.in doc/book.toml)
+configure_file(doc/theme/index.hbs doc/theme/index.hbs)
+ADD_BOOK_FILES("/doc/theme/js/" "js")
+ADD_BOOK_FILES("/doc/theme/css/" "css")
+ADD_BOOK_FILES("/doc/src/_img/" "svg")
+
+file(GLOB_RECURSE doc-src ${CMAKE_CURRENT_SOURCE_DIR}/doc/src/*.md)
+list(APPEND doc-src ${CMAKE_CURRENT_BINARY_DIR}/doc/book.toml)
+
+file(GLOB_RECURSE doc-cpp ${CMAKE_CURRENT_SOURCE_DIR}/doc/src/development/services/cpp-service/*.cpp)
+file(GLOB_RECURSE doc-cmake doc/src/development/services/cpp-service/*/CMakeLists.txt)
+file(GLOB doc-headers libraries/psibase/common/include/psibase/*.hpp)
+file(GLOB doc-service-headers packages/*/*/include/services/*/*.hpp)
+add_custom_command(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/book/html/index.html
+    BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/book/html
+    DEPENDS gen-cpp-doc ${doc-src} ${doc-cpp} ${doc-cmake} ${doc-headers} ${doc-service-headers}
+    COMMAND ${CMAKE_COMMAND} -E remove_directory ${CMAKE_CURRENT_BINARY_DIR}/book
+    COMMAND mdbook build -d ${CMAKE_CURRENT_BINARY_DIR}/book ${CMAKE_CURRENT_BINARY_DIR}/doc
+    COMMAND find ${CMAKE_CURRENT_BINARY_DIR}/book "(" -name ".*" -o -name "*~" ")" -delete
+    VERBATIM
+)
+add_custom_target(
+    doc
+    DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/book/html/index.html
+)
+
+function(add_manpage name)
+    add_custom_command(
+        OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/doc/${name}.1
+        DEPENDS md2man doc/src/run-infrastructure/cli/${name}.md
+        COMMAND ${CMAKE_CURRENT_BINARY_DIR}/rust/release/md2man < ${CMAKE_CURRENT_SOURCE_DIR}/doc/src/run-infrastructure/cli/${name}.md > ${CMAKE_CURRENT_BINARY_DIR}/doc/${name}.1
+    )
+    add_custom_target(${name}.1 ALL DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/doc/${name}.1)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/doc/${name}.1 TYPE MAN COMPONENT Client)
+endfunction()
+
+add_manpage(psinode)
+add_manpage(psibase)
+add_manpage(psibase-create-snapshot)
+add_manpage(psibase-load-snapshot)
+
+# Cargo psibase
+ExternalProject_Add(
+    cargo-psibase
+    SOURCE_DIR          ${CMAKE_CURRENT_SOURCE_DIR}/rust
+    CONFIGURE_COMMAND   ""
+    BUILD_COMMAND       cargo build -r --bin cargo-psibase --manifest-path ${CMAKE_CURRENT_SOURCE_DIR}/rust/Cargo.toml --target-dir ${CMAKE_CURRENT_BINARY_DIR}/rust
+    BUILD_BYPRODUCTS    ${CMAKE_CURRENT_BINARY_DIR}/rust/release/cargo-psibase
+    BUILD_ALWAYS        1
+    INSTALL_COMMAND     ""
+)
+
+include(web-apps.cmake)
+
+# Build each component
+include(libraries/psibase/sdk/rs-components.cmake)
+add_rs_component(packages/user/CommonApi/common/packages/component-parser:ComponentParser component_parser.wasm wasm32-unknown-unknown)
+add_dependencies(CommonApiCommonLib_js ComponentParser)
+
+add_rs_component_workspace(packages/:Plugins 
+    accounts
+    accounts-query
+    aes
+    auth-any
+    auth-none
+    auth-delegate
+    auth-sig
+    base64
+    brotli-codec
+    kdf
+    setcode
+    clientdata
+    explorer
+    invite
+    packages
+    permissions
+    sites
+    host-accounts
+    host-client
+    host-http
+    host-db
+    host-prompt
+    host-types
+    login-prompt
+    host-auth
+    host-login
+    host-crypto
+    web-crypto
+    transact
+    transact-admin
+    transact-query-auth
+    workshop
+    config
+    homepage
+    homepage-explorer
+    producers
+)
+
+include(GNUInstallDirs)
+
+# Build service packages
+include(libraries/psibase/sdk/pack_service.cmake)
+
+set(SERVICE_DIR ${CMAKE_CURRENT_BINARY_DIR}/share/psibase/packages)
+
+set(PSIBASE_VERSION 0.29)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/TransactService.psi
+    NAME TransactService
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "All transactions enter the chain through this service"
+    SERVICE transact
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/Transact.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/Transact-schema.json
+        FLAGS isPrivileged
+        SERVER transact+1
+    SERVICE transact+1
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/RTransact.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/RTransact-schema.json
+        FLAGS isPrivileged
+    POSTINSTALL ${CMAKE_CURRENT_SOURCE_DIR}/packages/system/Transact/src/postinstall.json
+    DEPENDS wasm
+    PACKAGE_DEPENDS "AccountsService(^${PSIBASE_VERSION}.0)" "CpuLimit(^${PSIBASE_VERSION}.0)" "Db(^${PSIBASE_VERSION}.0)" "EventsService(^${PSIBASE_VERSION}.0)" "HttpServer(^${PSIBASE_VERSION}.0)"
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/Transact.psi
+    NAME Transact
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "All transactions enter the chain through this service"
+    SERVICE transact
+        DATA ${Plugins_OUTPUT_FILE_transact} /plugin.wasm
+        DATA ${Plugins_OUTPUT_FILE_transact_admin} /admin.wasm
+        DATA ${Plugins_OUTPUT_FILE_transact_query_auth} /query-auth.wasm
+    DEPENDS ${Plugins_DEP}
+    PACKAGE_DEPENDS "TransactService(^${PSIBASE_VERSION}.0)" "Accounts(^${PSIBASE_VERSION}.0)" "ClientData(^${PSIBASE_VERSION}.0)" "Host(^${PSIBASE_VERSION}.0)" "Permissions(^${PSIBASE_VERSION}.0)" "Sites(^${PSIBASE_VERSION}.0)" "VirtualServer(^${PSIBASE_VERSION}.0)"
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/AccountsService.psi
+    NAME AccountsService
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "This service facilitates the creation of new accounts"
+    SERVICE accounts
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/Accounts.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/Accounts-schema.json
+        SERVER accounts+1
+        POSTINSTALL ${CMAKE_CURRENT_SOURCE_DIR}/packages/system/Accounts/postinstall.json
+    SERVICE accounts+1
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/RAccounts.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/RAccounts-schema.json
+    DEPENDS wasm
+    PACKAGE_DEPENDS "AuthDelegateService(^${PSIBASE_VERSION}.0)" "AuthNone(^${PSIBASE_VERSION}.0)" "HttpServer(^${PSIBASE_VERSION}.0)"
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/Accounts.psi
+    NAME Accounts
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "This service facilitates the creation of new accounts"
+    SERVICE accounts
+        DATA ${Plugins_OUTPUT_FILE_accounts} /plugin.wasm
+        DATA ${Plugins_OUTPUT_FILE_accounts_query} /query.wasm
+    DEPENDS ${Plugins_DEP}
+    PACKAGE_DEPENDS "AccountsService(^${PSIBASE_VERSION}.0)" "Host(^${PSIBASE_VERSION}.0)" "Permissions(^${PSIBASE_VERSION}.0)" "Sites(^${PSIBASE_VERSION}.0)" "Transact(^${PSIBASE_VERSION}.0)"
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/Base64.psi
+    NAME Base64
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Base64 encoding and decoding"
+    PACKAGE_DEPENDS "Host(^${PSIBASE_VERSION}.0)" "Sites(^${PSIBASE_VERSION}.0)" "Accounts(^${PSIBASE_VERSION}.0)"
+    SERVICE base64
+        DATA ${Plugins_OUTPUT_FILE_base64} /plugin.wasm
+    DEPENDS ${Plugins_DEP}
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/BrotliCodec.psi
+    NAME BrotliCodec
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Brotli compression/decompression plugin"
+    PACKAGE_DEPENDS "Host(^${PSIBASE_VERSION}.0)" "Sites(^${PSIBASE_VERSION}.0)" "Accounts(^${PSIBASE_VERSION}.0)"
+    SERVICE brotli
+        DATA ${Plugins_OUTPUT_FILE_brotli_codec} /plugin.wasm
+    DEPENDS ${Plugins_DEP}
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/Kdf.psi
+    NAME Kdf
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Key Derivation Function"
+    PACKAGE_DEPENDS "Sites(^${PSIBASE_VERSION}.0)" "Accounts(^${PSIBASE_VERSION}.0)"
+    SERVICE kdf
+        DATA ${Plugins_OUTPUT_FILE_kdf} /plugin.wasm
+    DEPENDS ${Plugins_DEP}
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/Aes.psi
+    NAME Aes
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "AES encryption"
+    PACKAGE_DEPENDS "Host(^${PSIBASE_VERSION}.0)" "Kdf(^${PSIBASE_VERSION}.0)" "Sites(^${PSIBASE_VERSION}.0)" "Accounts(^${PSIBASE_VERSION}.0)"
+    SERVICE aes
+        DATA ${Plugins_OUTPUT_FILE_aes} /plugin.wasm
+    DEPENDS ${Plugins_DEP}
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/ClientData.psi
+    NAME ClientData
+    DESCRIPTION "Plugin for enabling simpler interactions with client-side data storage"
+    VERSION ${PSIBASE_VERSION}.0
+    PACKAGE_DEPENDS "HttpServer(^${PSIBASE_VERSION}.0)" "Sites(^${PSIBASE_VERSION}.0)" "Accounts(^${PSIBASE_VERSION}.0)" "CommonApi(^${PSIBASE_VERSION}.0)" "Host(^${PSIBASE_VERSION}.0)" "Supervisor(^${PSIBASE_VERSION}.0)"
+    SERVICE clientdata
+        DATA ${Plugins_OUTPUT_FILE_clientdata} /plugin.wasm
+    DEPENDS ${Plugins_DEP}
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/WebCrypto.psi
+    NAME WebCrypto
+    DESCRIPTION "Plugin that provides a shim for browser's SubtleCrypto api"
+    VERSION ${PSIBASE_VERSION}.0
+    SERVICE webcrypto
+        DATA ${Plugins_OUTPUT_FILE_web_crypto} /plugin.wasm
+    DEPENDS ${Plugins_DEP}
+    PACKAGE_DEPENDS "ClientData(^${PSIBASE_VERSION}.0)" "Host(^${PSIBASE_VERSION}.0)" "HttpServer(^${PSIBASE_VERSION}.0)" "Sites(^${PSIBASE_VERSION}.0)" "Accounts(^${PSIBASE_VERSION}.0)"
+)
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/Host.psi
+    NAME Host
+    DESCRIPTION "Plugin that acts as the bridge to the host environment"
+    VERSION ${PSIBASE_VERSION}.0
+    ACCOUNTS wasi # This name would be overshadowed
+    SERVICE host
+        DATA ${Plugins_OUTPUT_FILE_host_accounts} /accounts.wasm
+        DATA ${Plugins_OUTPUT_FILE_host_client} /client.wasm
+        DATA ${Plugins_OUTPUT_FILE_host_http} /http.wasm
+        DATA ${Plugins_OUTPUT_FILE_host_db} /db.wasm
+        DATA ${Plugins_OUTPUT_FILE_host_prompt} /prompt.wasm
+        DATA ${Plugins_OUTPUT_FILE_host_types} /types.wasm
+        DATA ${Plugins_OUTPUT_FILE_host_auth} /auth.wasm
+        DATA ${Plugins_OUTPUT_FILE_host_login} /login.wasm
+        DATA ${Plugins_OUTPUT_FILE_host_crypto} /crypto.wasm
+    DEPENDS ${Plugins_DEP}
+    PACKAGE_DEPENDS "Aes(^${PSIBASE_VERSION}.0)" "HttpServer(^${PSIBASE_VERSION}.0)" "Permissions(^${PSIBASE_VERSION}.0)" "Sites(^${PSIBASE_VERSION}.0)" "Transact(^${PSIBASE_VERSION}.0)" "Accounts(^${PSIBASE_VERSION}.0)" "AuthSig(^${PSIBASE_VERSION}.0)"
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/HostLoginPrompt.psi
+    NAME HostLoginPrompt
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Login prompt served on the host subdomain"
+    SERVICE host
+        DATA GLOB ${CMAKE_CURRENT_SOURCE_DIR}/packages/user/Host/LoginPrompt/ui/dist/* /
+        DATA ${Plugins_OUTPUT_FILE_login_prompt} /login-prompt.wasm
+        POSTINSTALL ${CMAKE_CURRENT_SOURCE_DIR}/packages/user/Host/LoginPrompt/postinstall.json
+    DEPENDS ${HostLoginPrompt_js_DEP}
+    DEPENDS ${Plugins_DEP}
+    PACKAGE_DEPENDS "Host(^${PSIBASE_VERSION}.0)" "Accounts(^${PSIBASE_VERSION}.0)" "AuthSig(^${PSIBASE_VERSION}.0)" "NameMarket(^${PSIBASE_VERSION}.0)" "Invite(^${PSIBASE_VERSION}.0)" "Tokens(^${PSIBASE_VERSION}.0)" "Transact(^${PSIBASE_VERSION}.0)" "Permissions(^${PSIBASE_VERSION}.0)" "Sites(^${PSIBASE_VERSION}.0)" "HttpServer(^${PSIBASE_VERSION}.0)"
+)
+
+cargo_psibase_package(
+    OUTPUT ${SERVICE_DIR}/AuthDyn.psi
+    PATH packages/system/AuthDyn
+    TARGET_DIR ${SYSTEM_WORKSPACE_TARGET}
+)
+
+cargo_psibase_package(
+    OUTPUT ${SERVICE_DIR}/AuthRecover.psi
+    PATH packages/system/AuthRecover
+    TARGET_DIR ${SYSTEM_WORKSPACE_TARGET}
+)
+
+cargo_psibase_package(
+    OUTPUT ${SERVICE_DIR}/Chainmail.psi
+    PATH packages/user/Chainmail
+    TARGET_DIR ${USER_WORKSPACE_TARGET}
+)
+
+cargo_psibase_package(
+    OUTPUT ${SERVICE_DIR}/Symbol.psi
+    PATH packages/user/Symbol
+    TARGET_DIR ${USER_WORKSPACE_TARGET}
+)
+
+cargo_psibase_package(
+    OUTPUT ${SERVICE_DIR}/Credentials.psi
+    PATH packages/system/Credentials
+    TARGET_DIR ${SYSTEM_WORKSPACE_TARGET}
+)
+
+cargo_psibase_package(
+    OUTPUT ${SERVICE_DIR}/Yields.psi
+    PATH packages/user/Yields
+    TARGET_DIR ${USER_WORKSPACE_TARGET}
+    DEPENDS ${Yields_js_DEP}
+)
+
+cargo_psibase_package(
+    OUTPUT ${SERVICE_DIR}/TokenSwap.psi
+    PATH packages/user/TokenSwap
+    TARGET_DIR ${USER_WORKSPACE_TARGET}
+)
+
+cargo_psibase_package(
+    OUTPUT ${SERVICE_DIR}/DiffAdjust.psi
+    PATH packages/user/DiffAdjust
+    TARGET_DIR ${USER_WORKSPACE_TARGET}
+)
+
+cargo_psibase_package(
+    OUTPUT ${SERVICE_DIR}/Profiles.psi
+    PATH packages/user/Profiles
+    TARGET_DIR ${USER_WORKSPACE_TARGET}
+)
+
+cargo_psibase_package(
+    OUTPUT ${SERVICE_DIR}/Evaluations.psi
+    PATH packages/user/Evaluations
+    TARGET_DIR ${USER_WORKSPACE_TARGET}
+    DEPENDS ${Evaluations_js_DEP}
+)
+
+cargo_psibase_package(
+    OUTPUT ${SERVICE_DIR}/Nft.psi
+    PATH packages/user/Nft
+    TARGET_DIR ${USER_WORKSPACE_TARGET}
+)
+
+cargo_psibase_package(
+    OUTPUT ${SERVICE_DIR}/Tokens.psi
+    PATH packages/user/Tokens
+    TARGET_DIR ${USER_WORKSPACE_TARGET}
+)
+
+
+cargo_psibase_package(
+    OUTPUT ${SERVICE_DIR}/Claims.psi
+    PATH packages/user/Claims
+    TARGET_DIR ${USER_WORKSPACE_TARGET}
+)
+
+cargo_psibase_package(
+    OUTPUT ${SERVICE_DIR}/Netting.psi
+    PATH packages/user/Netting
+    TARGET_DIR ${USER_WORKSPACE_TARGET}
+)
+
+cargo_psibase_package(
+    OUTPUT ${SERVICE_DIR}/Escrow.psi
+    PATH packages/user/Escrow
+    TARGET_DIR ${USER_WORKSPACE_TARGET}
+)
+
+cargo_psibase_package(
+    OUTPUT ${SERVICE_DIR}/Payrails.psi
+    PATH packages/user/Payrails
+    TARGET_DIR ${USER_WORKSPACE_TARGET}
+)
+
+cargo_psibase_package(
+    OUTPUT ${SERVICE_DIR}/Lease.psi
+    PATH packages/user/Lease
+    TARGET_DIR ${USER_WORKSPACE_TARGET}
+)
+
+cargo_psibase_package(
+    OUTPUT ${SERVICE_DIR}/RiskPool.psi
+    PATH packages/user/RiskPool
+    TARGET_DIR ${USER_WORKSPACE_TARGET}
+)
+
+cargo_psibase_package(
+    OUTPUT ${SERVICE_DIR}/Waqf.psi
+    PATH packages/user/Waqf
+    TARGET_DIR ${USER_WORKSPACE_TARGET}
+)
+
+cargo_psibase_package(
+    OUTPUT ${SERVICE_DIR}/SingleProd.psi
+    PATH packages/user/SingleProd
+    TARGET_DIR ${USER_WORKSPACE_TARGET}
+)
+
+cargo_psibase_package(
+    OUTPUT ${SERVICE_DIR}/Groups.psi
+    PATH packages/user/Groups
+    TARGET_DIR ${USER_WORKSPACE_TARGET}
+)
+
+cargo_psibase_package(
+    OUTPUT ${SERVICE_DIR}/Branding.psi
+    PATH packages/user/Branding
+    TARGET_DIR ${USER_WORKSPACE_TARGET}
+)
+
+cargo_psibase_package(
+    OUTPUT ${SERVICE_DIR}/Custody.psi
+    PATH packages/user/Custody
+    TARGET_DIR ${USER_WORKSPACE_TARGET}
+)
+
+cargo_psibase_package(
+    OUTPUT ${SERVICE_DIR}/BrotliSvc.psi
+    PATH packages/user/BrotliSvc
+    TARGET_DIR ${USER_WORKSPACE_TARGET}
+)
+
+cargo_psibase_package(
+    OUTPUT ${SERVICE_DIR}/FaucetTok.psi
+    PATH packages/user/FaucetTok
+    TARGET_DIR ${USER_WORKSPACE_TARGET}
+)
+
+cargo_psibase_package(
+    OUTPUT ${SERVICE_DIR}/VirtualServer.psi
+    PATH packages/system/VirtualServer
+    TARGET_DIR ${SYSTEM_WORKSPACE_TARGET}
+)
+
+cargo_psibase_package(
+    OUTPUT ${SERVICE_DIR}/Registry.psi
+    PATH packages/user/Registry
+    TARGET_DIR ${USER_WORKSPACE_TARGET}
+)
+
+cargo_psibase_package(
+    OUTPUT ${SERVICE_DIR}/StagedTx.psi
+    PATH packages/system/StagedTx
+    TARGET_DIR  ${SYSTEM_WORKSPACE_TARGET}
+)
+
+cargo_psibase_package(
+    OUTPUT ${SERVICE_DIR}/WsAuth.psi
+    PATH packages/system/WsAuth
+    TARGET_DIR ${SYSTEM_WORKSPACE_TARGET}
+)
+
+cargo_psibase_package(
+    OUTPUT ${SERVICE_DIR}/HostDb.psi
+    PATH packages/user/HostDb
+    TARGET_DIR ${USER_WORKSPACE_TARGET}
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/AuthSigService.psi
+    NAME AuthSigService
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Auth service using Botan to verify signatures"
+    SERVICE auth-sig
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/AuthSig.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/AuthSig-schema.json
+        SERVER auth-sig+1
+    SERVICE auth-sig+1
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/RAuthSig.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/RAuthSig-schema.json
+    SERVICE verify-sig
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/VerifySig.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/VerifySig-schema.json
+        FLAGS isVerify
+    DEPENDS wasm
+    PACKAGE_DEPENDS "HttpServer(^${PSIBASE_VERSION}.0)"
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/AuthSig.psi
+    NAME AuthSig
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Auth service using Botan to verify signatures"
+    SERVICE auth-sig
+        DATA ${Plugins_OUTPUT_FILE_auth_sig} /plugin.wasm
+    DEPENDS ${Plugins_DEP}
+    PACKAGE_DEPENDS "AuthSigService(^${PSIBASE_VERSION}.0)" "Accounts(^${PSIBASE_VERSION}.0)" "Sites(^${PSIBASE_VERSION}.0)" "Host(^${PSIBASE_VERSION}.0)" "Permissions(^${PSIBASE_VERSION}.0)" "Transact(^${PSIBASE_VERSION}.0)"
+)
+
+set(COMMON_API ${CMAKE_CURRENT_SOURCE_DIR}/packages/user/CommonApi)
+set(THIRD_SRC ${COMMON_API}/common/resources/thirdParty/src)
+set(THIRD_FILES
+    ${THIRD_SRC}/htm.module.js
+    ${THIRD_SRC}/react-dom.production.min.js
+    ${THIRD_SRC}/react.production.min.js)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/CommonApi.psi
+    NAME CommonApi
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Service that contains the common files and libraries used by apps on psibase"
+    SERVICE common-api
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/CommonApi.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/CommonApi-schema.json
+        SERVER common-api
+        DATA      ${COMMON_API}/common/packages/common-lib/dist/common-lib.js common/common-lib.js
+        DATA GLOB ${COMMON_API}/common/resources/*.mjs                        common/
+        DATA GLOB ${THIRD_FILES}                                              common
+        DATA      ${COMPONENT_BIN_DIR}/${ComponentParser_OUTPUT_FILE}         /common/${ComponentParser_OUTPUT_FILE}
+        DATA GLOB ${CMAKE_CURRENT_SOURCE_DIR}/packages/user/CommonApi/common/packages/plugin-tester/ui/dist/* /common/plugin-tester/
+        DATA      ${COMMON_API}/common/default-pages/index.html               /common/default-pages/index.html
+        DATA      ${COMMON_API}/common/default-pages/style.css                /common/default-pages/style.css
+        DATA      ${COMMON_API}/common/default-pages/page.js                  /common/default-pages/page.js
+    POSTINSTALL ${COMMON_API}/postinstall.json
+    DEPENDS CommonApiCommonLib_js
+    DEPENDS ${ComponentParser_DEP}
+    DEPENDS ${PluginTester_js_DEP}
+    DEPENDS wasm
+    PACKAGE_DEPENDS "HttpServer(^${PSIBASE_VERSION}.0)" "Sites(^${PSIBASE_VERSION}.0)"
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/AuthDelegateService.psi
+    NAME AuthDelegateService
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Auth service that delegates authorization to another account"
+    SERVICE auth-delg
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/AuthDelegate.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/AuthDelegate-schema.json
+        SERVER auth-delg+1
+    SERVICE auth-delg+1
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/RAuthDelegate.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/RAuthDelegate-schema.json
+    DEPENDS wasm
+    PACKAGE_DEPENDS "HttpServer(^${PSIBASE_VERSION}.0)"
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/AuthDelegate.psi
+    NAME AuthDelegate
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Auth service that delegates authorization to another account"
+    SERVICE auth-delg
+        DATA ${Plugins_OUTPUT_FILE_auth_delegate} /plugin.wasm
+        EXPORT auth-delegate
+    DEPENDS ${Plugins_DEP}
+    PACKAGE_DEPENDS "AuthDelegateService(^${PSIBASE_VERSION}.0)" "Host(^${PSIBASE_VERSION}.0)" "HttpServer(^${PSIBASE_VERSION}.0)" "Permissions(^${PSIBASE_VERSION}.0)" "Sites(^${PSIBASE_VERSION}.0)" "Transact(^${PSIBASE_VERSION}.0)"
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/AuthAny.psi
+    NAME AuthAny
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Insecure auth service that allows any access"
+    SERVICE auth-any
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/AuthAny.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/AuthAny-schema.json
+        DATA ${Plugins_OUTPUT_FILE_auth_any} /plugin.wasm
+    DEPENDS wasm
+    DEPENDS ${Plugins_DEP}
+    PACKAGE_DEPENDS "Host(^${PSIBASE_VERSION}.0)" "Transact(^${PSIBASE_VERSION}.0)" "Sites(^${PSIBASE_VERSION}.0)"
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/AuthNone.psi
+    NAME AuthNone
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Auth service that rejects every authorization"
+    SERVICE auth-none
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/AuthNone.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/AuthNone-schema.json
+        DATA ${Plugins_OUTPUT_FILE_auth_none} /plugin.wasm
+    DEPENDS wasm
+    DEPENDS ${Plugins_DEP}
+    PACKAGE_DEPENDS "Host(^${PSIBASE_VERSION}.0)" "Transact(^${PSIBASE_VERSION}.0)" "Sites(^${PSIBASE_VERSION}.0)"
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/CpuLimit.psi
+    NAME CpuLimit
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Service that manages CPU billing"
+    SERVICE cpu-limit
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/CpuLimit.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/CpuLimit-schema.json
+        FLAGS isPrivileged
+    DEPENDS wasm
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/Db.psi
+    NAME Db
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Manages service access to the KV database"
+    SERVICE db
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/Db.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/Db-schema.json
+        FLAGS isPrivileged
+    DEPENDS wasm
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/Docs.psi
+    NAME Docs
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Psibase documentation"
+    POSTINSTALL ${CMAKE_CURRENT_SOURCE_DIR}/doc/postinstall.json
+    SERVICE docs
+        DATA ${CMAKE_CURRENT_BINARY_DIR}/book/html /
+    PACKAGE_DEPENDS "Sites(^${PSIBASE_VERSION}.0)" "Accounts(^${PSIBASE_VERSION}.0)"
+    DEPENDS doc ${CMAKE_CURRENT_BINARY_DIR}/book/html/index.html
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/DynLd.psi
+    NAME DynLd
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Allows services to be installed to different accounts without recompiling"
+    SERVICE dyn-ld
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/DynLd.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/DynLd-schema.json
+        SERVER dyn-ld+1
+    SERVICE dyn-ld+1
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/RDynLd.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/RDynLd-schema.json
+    PACKAGE_DEPENDS "HttpServer(^${PSIBASE_VERSION}.0)"
+    DEPENDS wasm
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/Homepage.psi
+    NAME Homepage
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Network homepage"
+    SERVICE homepage
+        DATA GLOB ${CMAKE_CURRENT_SOURCE_DIR}/packages/user/Homepage/ui/dist/*  /
+        DATA ${Plugins_OUTPUT_FILE_homepage} /plugin.wasm
+        DATA ${Plugins_OUTPUT_FILE_homepage_explorer} /explorer.wasm
+        POSTINSTALL ${CMAKE_CURRENT_SOURCE_DIR}/packages/user/Homepage/postinstall.json
+    PACKAGE_DEPENDS "DynLd(^${PSIBASE_VERSION}.0)" "HttpServer(^${PSIBASE_VERSION}.0)" "Sites(^${PSIBASE_VERSION}.0)" "Accounts(^${PSIBASE_VERSION}.0)" "AccountsService(^${PSIBASE_VERSION}.0)" "Profiles(^${PSIBASE_VERSION}.0)" "Branding(^${PSIBASE_VERSION}.0)" "NameMarket(^${PSIBASE_VERSION}.0)" "AuthSig(^${PSIBASE_VERSION}.0)" "Transact(^${PSIBASE_VERSION}.0)" "Host(^${PSIBASE_VERSION}.0)" "Tokens(^${PSIBASE_VERSION}.0)" "Chainmail(^${PSIBASE_VERSION}.0)" "Invite(^${PSIBASE_VERSION}.0)" "VirtualServer(^${PSIBASE_VERSION}.0)" "TokenSwap(^${PSIBASE_VERSION}.0)"
+    DEPENDS ${Homepage_js_DEP}
+    DEPENDS ${Plugins_DEP}
+)
+
+cargo_psibase_package(
+    OUTPUT ${SERVICE_DIR}/Identity.psi
+    PATH packages/user/Identity
+    TARGET_DIR ${USER_WORKSPACE_TARGET}
+    DEPENDS ${Identity_js_DEP}
+)
+
+cargo_psibase_package(
+    OUTPUT ${SERVICE_DIR}/NameMarket.psi
+    PATH packages/user/NameMarket
+    TARGET_DIR ${USER_WORKSPACE_TARGET}
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/Nop.psi
+    NAME Nop
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Service that does nothing"
+    SERVICE nop
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/Nop.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/Nop-schema.json
+    DEPENDS wasm
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/Sites.psi
+    NAME Sites
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Provides web hosting to non-service accounts"
+    SERVICE sites
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/Sites.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/Sites-schema.json
+        SERVER sites
+        DATA ${Plugins_OUTPUT_FILE_sites} /plugin.wasm
+    DEPENDS wasm
+    DEPENDS ${Plugins_DEP}
+    PACKAGE_DEPENDS "HttpServer(^${PSIBASE_VERSION}.0)" "BrotliSvc(^${PSIBASE_VERSION}.0)" "Host(^${PSIBASE_VERSION}.0)" "Permissions(^${PSIBASE_VERSION}.0)" "Transact(^${PSIBASE_VERSION}.0)"
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/Producers.psi
+    NAME Producers
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Manages the active producers"
+    SERVICE producers
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/Producers.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/Producers-schema.json
+        DATA ${Plugins_OUTPUT_FILE_producers} /plugin.wasm
+        FLAGS isPrivileged
+        SERVER producers+1
+    SERVICE producers+1
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/RProducers.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/RProducers-schema.json
+    POSTINSTALL ${CMAKE_CURRENT_SOURCE_DIR}/packages/system/Producers/src/postinstall.json
+    DEPENDS wasm
+    PACKAGE_DEPENDS "HttpServer(^${PSIBASE_VERSION}.0)" "Accounts(^${PSIBASE_VERSION}.0)" "AccountsService(^${PSIBASE_VERSION}.0)" "Host(^${PSIBASE_VERSION})" "Sites(^${PSIBASE_VERSION}.0)" "StagedTx(^${PSIBASE_VERSION}.0)" "Transact(^${PSIBASE_VERSION}.0)" "AuthSig(^${PSIBASE_VERSION}.0)"
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/HttpServer.psi
+    NAME HttpServer
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "The `http` service routes HTTP requests to the appropriate service"
+    SERVICE http
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/HttpServer.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/HttpServer-schema.json
+        SERVER http+1
+        FLAGS isPrivileged
+    SERVICE http+1
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/RHttpServer.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/RHttpServer-schema.json
+    DEPENDS wasm
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/SetCode.psi
+    NAME SetCode
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "All compiled code is uploaded to the chain through this service"
+    SERVICE setcode
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/SetCode.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/SetCode-schema.json
+        DATA ${Plugins_OUTPUT_FILE_setcode} /plugin.wasm
+        FLAGS isPrivileged
+        SERVER setcode+1
+        INIT
+    SERVICE setcode+1
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/RSetCode.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/RSetCode-schema.json
+    DEPENDS wasm
+    DEPENDS ${Plugins_DEP}
+    PACKAGE_DEPENDS "HttpServer(^${PSIBASE_VERSION}.0)" "Transact(^${PSIBASE_VERSION}.0)" "Host(^${PSIBASE_VERSION}.0)" "Permissions(^${PSIBASE_VERSION}.0)" "Sites(^${PSIBASE_VERSION}.0)" "Accounts(^${PSIBASE_VERSION}.0)" "CommonApi(^${PSIBASE_VERSION}.0)"
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/EventsService.psi
+    NAME EventsService
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Indexes events and provides querying"
+    SERVICE events
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/Events.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/Events-schema.json
+        SERVER events+1
+    SERVICE events+2
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/EventIndex.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/EventIndex-schema.json
+    SERVICE events+1
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/REvents.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/REvents-schema.json
+    DEPENDS wasm
+    PACKAGE_DEPENDS "HttpServer(^${PSIBASE_VERSION}.0)"
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/Events.psi
+    NAME Events
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Indexes events and provides querying"
+    POSTINSTALL ${CMAKE_CURRENT_SOURCE_DIR}/packages/user/Events/src/postinstall.json
+    DEPENDS wasm
+    # FIXME: The existence of this service forces anything that depends
+    # on Events to be installed after it. Figure out a way to represent
+    # this constraint more directly.
+    SERVICE events+3
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/Nop.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/Nop-schema.json
+    PACKAGE_DEPENDS "EventsService(^${PSIBASE_VERSION}.0)" "Transact(^${PSIBASE_VERSION}.0)" "TransactService(^${PSIBASE_VERSION}.0)" "HttpServer(^${PSIBASE_VERSION}.0)"
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/Explorer.psi
+    NAME Explorer
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Block explorer"
+    POSTINSTALL ${CMAKE_CURRENT_SOURCE_DIR}/packages/user/Explorer/postinstall.json
+    SERVICE explorer
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/Explorer.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/Explorer-schema.json
+        SERVER explorer
+        DATA GLOB ${CMAKE_CURRENT_SOURCE_DIR}/packages/user/Explorer/ui/dist/* /
+        DATA ${Plugins_OUTPUT_FILE_explorer} /plugin.wasm
+    DEPENDS ${Explorer_js_DEP}
+    DEPENDS ${Plugins_DEP}
+    DEPENDS wasm
+    PACKAGE_DEPENDS "Accounts(^${PSIBASE_VERSION}.0)" "AuthDelegate(^${PSIBASE_VERSION}.0)" "AuthDyn(^${PSIBASE_VERSION}.0)" "AuthSig(^${PSIBASE_VERSION}.0)" "Branding(^${PSIBASE_VERSION}.0)" "Host(^${PSIBASE_VERSION}.0)" "HttpServer(^${PSIBASE_VERSION}.0)" "Packages(^${PSIBASE_VERSION}.0)" "Permissions(^${PSIBASE_VERSION}.0)" "Producers(^${PSIBASE_VERSION}.0)" "Registry(^${PSIBASE_VERSION}.0)" "SetCode(^${PSIBASE_VERSION}.0)" "Sites(^${PSIBASE_VERSION}.0)" "Tokens(^${PSIBASE_VERSION}.0)" "Transact(^${PSIBASE_VERSION}.0)" "VirtualServer(^${PSIBASE_VERSION}.0)"
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/InviteService.psi
+    NAME InviteService
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Create invite links to apps. An invite can facilitate the creation of one or more new accounts."
+    PACKAGE_DEPENDS "AccountsService(^${PSIBASE_VERSION}.0)" "HttpServer(^${PSIBASE_VERSION}.0)" "Nft(^${PSIBASE_VERSION}.0)" "Tokens(^${PSIBASE_VERSION}.0)"
+    SERVICE invite
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/Invite.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/Invite-schema.json
+        SERVER invite+1
+        INIT
+    SERVICE invite+1
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/RInvite.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/RInvite-schema.json
+    DEPENDS wasm
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/Invite.psi
+    NAME Invite
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Create invite links to apps. An invite can facilitate the creation of one or more new accounts."
+    PACKAGE_DEPENDS "Accounts(^${PSIBASE_VERSION}.0)" "Aes(^${PSIBASE_VERSION}.0)" "Base64(^${PSIBASE_VERSION}.0)" "Credentials(^${PSIBASE_VERSION}.0)" "Host(^${PSIBASE_VERSION}.0)" "InviteService(^${PSIBASE_VERSION}.0)" "Nft(^${PSIBASE_VERSION}.0)" "Permissions(^${PSIBASE_VERSION}.0)" "Tokens(^${PSIBASE_VERSION}.0)" "Transact(^${PSIBASE_VERSION}.0)" "Sites(^${PSIBASE_VERSION}.0)"
+    SERVICE invite
+        DATA ${Plugins_OUTPUT_FILE_invite} /plugin.wasm
+    DEPENDS ${Plugins_DEP}
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/Supervisor.psi
+    NAME Supervisor
+    VERSION ${PSIBASE_VERSION}.0
+    PACKAGE_DEPENDS "Nft(^${PSIBASE_VERSION}.0)" "HttpServer(^${PSIBASE_VERSION}.0)" "Sites(^${PSIBASE_VERSION}.0)" "Accounts(^${PSIBASE_VERSION}.0)" "CommonApi(^${PSIBASE_VERSION}.0)" "DynLd(^${PSIBASE_VERSION}.0)" "HostDb(^${PSIBASE_VERSION}.0)"
+    POSTINSTALL ${CMAKE_CURRENT_SOURCE_DIR}/packages/user/Supervisor/postinstall.json
+    SERVICE supervisor
+        DATA GLOB ${CMAKE_CURRENT_SOURCE_DIR}/packages/user/Supervisor/ui/dist/* /
+    DEPENDS ${Supervisor_js_DEP}
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/Permissions.psi
+    NAME Permissions
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Handler for client-side permissions"
+    PACKAGE_DEPENDS "Sites(^${PSIBASE_VERSION}.0)" "CommonApi(^${PSIBASE_VERSION}.0)" "Host(^${PSIBASE_VERSION}.0)" "Accounts(^${PSIBASE_VERSION}.0)"
+    POSTINSTALL ${CMAKE_CURRENT_SOURCE_DIR}/packages/user/Permissions/postinstall.json
+    SERVICE perms
+        DATA ${Plugins_OUTPUT_FILE_permissions} /plugin.wasm
+        DATA GLOB ${CMAKE_CURRENT_SOURCE_DIR}/packages/user/Permissions/ui/dist/* /
+        EXPORT permissions
+    DEPENDS ${Permissions_js_DEP}
+    DEPENDS ${Plugins_DEP}
+)
+
+
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/Workshop.psi
+    NAME Workshop
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "A dashboard for developers to create and manage apps"
+    PACKAGE_DEPENDS 
+        "AuthDelegate(^${PSIBASE_VERSION}.0)"
+        "Host(^${PSIBASE_VERSION}.0)"
+        "HttpServer(^${PSIBASE_VERSION}.0)" 
+        "Sites(^${PSIBASE_VERSION}.0)" 
+        "Accounts(^${PSIBASE_VERSION}.0)" 
+        "CommonApi(^${PSIBASE_VERSION}.0)" 
+        "Registry(^${PSIBASE_VERSION}.0)" 
+        "StagedTx(^${PSIBASE_VERSION}.0)" 
+        "Transact(^${PSIBASE_VERSION}.0)"
+        "SetCode(^${PSIBASE_VERSION}.0)"
+        "Chainmail(^${PSIBASE_VERSION}.0)"
+        "ClientData(^${PSIBASE_VERSION}.0)"
+        "Permissions(^${PSIBASE_VERSION}.0)"
+    SERVICE workshop
+        DATA GLOB ${CMAKE_CURRENT_SOURCE_DIR}/packages/user/Workshop/ui/dist/* /
+        DATA ${Plugins_OUTPUT_FILE_workshop} /plugin.wasm
+    DEPENDS ${Workshop_js_DEP}
+    DEPENDS ${Plugins_DEP}
+    POSTINSTALL ${CMAKE_CURRENT_SOURCE_DIR}/packages/user/Workshop/postinstall.json
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/Config.psi
+    NAME Config
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "A dashboard for developers to create and manage apps"
+    PACKAGE_DEPENDS
+        "Branding(^${PSIBASE_VERSION})"
+        "Host(^${PSIBASE_VERSION})"
+        "HttpServer(^${PSIBASE_VERSION})"
+        "Sites(^${PSIBASE_VERSION})" 
+        "Accounts(^${PSIBASE_VERSION})" 
+        "CommonApi(^${PSIBASE_VERSION})" 
+        "Registry(^${PSIBASE_VERSION})" 
+        "StagedTx(^${PSIBASE_VERSION})" 
+        "Packages(^${PSIBASE_VERSION})"
+        "NameMarket(^${PSIBASE_VERSION})"
+        "Producers(^${PSIBASE_VERSION})"
+        "StagedTx(^${PSIBASE_VERSION})"
+        "Transact(^${PSIBASE_VERSION})"
+        "SetCode(^${PSIBASE_VERSION})"
+        "Symbol(^${PSIBASE_VERSION})"
+        "Tokens(^${PSIBASE_VERSION})"
+        "VirtualServer(^${PSIBASE_VERSION})"
+        "Chainmail(^${PSIBASE_VERSION})"
+        "ClientData(^${PSIBASE_VERSION})"
+    SERVICE config
+        DATA GLOB ${CMAKE_CURRENT_SOURCE_DIR}/packages/user/Config/ui/dist/* /
+        DATA ${Plugins_OUTPUT_FILE_config} /plugin.wasm
+    DEPENDS ${Config_js_DEP}
+    DEPENDS ${Plugins_DEP}
+    POSTINSTALL ${CMAKE_CURRENT_SOURCE_DIR}/packages/user/Config/postinstall.json
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/Studio.psi
+    NAME Studio
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Muabase Studio for VeriTrie tables, Wasm actions, and invariants"
+    PACKAGE_DEPENDS
+        "Accounts(^${PSIBASE_VERSION}.0)"
+        "Branding(^${PSIBASE_VERSION}.0)"
+        "CommonApi(^${PSIBASE_VERSION}.0)"
+        "Credentials(^${PSIBASE_VERSION}.0)"
+        "Host(^${PSIBASE_VERSION}.0)"
+        "HttpServer(^${PSIBASE_VERSION}.0)"
+        "Permissions(^${PSIBASE_VERSION}.0)"
+        "Sites(^${PSIBASE_VERSION}.0)"
+        "StagedTx(^${PSIBASE_VERSION}.0)"
+        "Tokens(^${PSIBASE_VERSION}.0)"
+        "Transact(^${PSIBASE_VERSION}.0)"
+    SERVICE studio
+        DATA GLOB ${CMAKE_CURRENT_SOURCE_DIR}/packages/user/Studio/ui/dist/* /
+    DEPENDS ${Studio_js_DEP}
+    POSTINSTALL ${CMAKE_CURRENT_SOURCE_DIR}/packages/user/Studio/postinstall.json
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/TokenUsers.psi
+    NAME TokenUsers
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Creates accounts alice & bob, and gives each some system tokens. Not for production use."
+    PACKAGE_DEPENDS "AccountsService(^${PSIBASE_VERSION}.0)" "FaucetTok(^${PSIBASE_VERSION}.0)" "Tokens(^${PSIBASE_VERSION}.0)" 
+    POSTINSTALL ${CMAKE_CURRENT_SOURCE_DIR}/packages/user/Tokens/src/TokenUsers.json
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/DevNameMarkets.psi
+    NAME DevNameMarkets
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Creates the default name markets. Not for production use."
+    PACKAGE_DEPENDS "NameMarket(^${PSIBASE_VERSION}.0)" "FaucetTok(^${PSIBASE_VERSION}.0)"
+    POSTINSTALL ${CMAKE_CURRENT_SOURCE_DIR}/packages/user/NameMarket/src/DevNameMarkets.json
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/Packages.psi
+    NAME Packages
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Package manager for psibase apps"
+    SERVICE packages
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/Packages.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/Packages-schema.json
+        SERVER packages+1
+        DATA ${Plugins_OUTPUT_FILE_packages} /plugin.wasm
+    SERVICE packages+1
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/RPackages.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/RPackages-schema.json
+    DEPENDS wasm ${Plugins_DEP}
+    PACKAGE_DEPENDS "HttpServer(^${PSIBASE_VERSION}.0)" "Accounts(^${PSIBASE_VERSION}.0)" "Host(^${PSIBASE_VERSION}.0)" "SetCode(^${PSIBASE_VERSION}.0)" "Sites(^${PSIBASE_VERSION}.0)" "StagedTx(^${PSIBASE_VERSION}.0)" "Transact(^${PSIBASE_VERSION}.0)" "Nop(^${PSIBASE_VERSION}.0)"
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/XAdmin.psi
+    NAME XAdmin
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Dashboard for node administrators"
+    LOCAL
+    SERVICE x-admin
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/XAdmin.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/XAdmin-schema.json
+        FLAGS isPrivileged
+        SERVER x-admin
+        DATA GLOB ${CMAKE_CURRENT_SOURCE_DIR}/packages/local/XAdmin/ui/dist/* /
+    DEPENDS wasm ${XAdmin_js_DEP}
+    PACKAGE_DEPENDS XHttp XSites XBasic XCommonApi
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/XBasic.psi
+    NAME XBasic
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Supports HTTP Basic Authentication"
+    LOCAL
+    SERVICE x-basic
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/XBasic.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/XBasic-schema.json
+        FLAGS isPrivileged
+    DEPENDS wasm
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/XCommonApi.psi
+    NAME XCommonApi
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Service that contains the common files and libraries used by apps on psibase"
+    LOCAL
+    SERVICE x-common
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/CommonApi.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/CommonApi-schema.json
+        SERVER x-common
+        DATA      ${COMMON_API}/common/packages/common-lib/dist/common-lib.js common/common-lib.js
+        DATA GLOB ${COMMON_API}/common/resources/*.mjs                        common/
+        DATA GLOB ${THIRD_FILES}                                              common
+        DATA      ${COMPONENT_BIN_DIR}/${ComponentParser_OUTPUT_FILE}         /common/${ComponentParser_OUTPUT_FILE}
+        DATA GLOB ${CMAKE_CURRENT_SOURCE_DIR}/packages/user/CommonApi/common/packages/plugin-tester/ui/dist/* /common/plugin-tester/
+    DEPENDS CommonApiCommonLib_js
+    DEPENDS ${ComponentParser_DEP}
+    DEPENDS ${PluginTester_js_DEP}
+    DEPENDS wasm
+    PACKAGE_DEPENDS "XHttp(^${PSIBASE_VERSION}.0)" "XSites(^${PSIBASE_VERSION}.0)"
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/XDb.psi
+    NAME XDb
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Manages access to subjective databases"
+    LOCAL
+    SERVICE x-db
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/XDb.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/XDb-schema.json
+        FLAGS isPrivileged
+    DEPENDS wasm
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/XHttp.psi
+    NAME XHttp
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Entry point for HTTP requests"
+    LOCAL
+    SERVICE x-http
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/XHttp.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/XHttp-schema.json
+        SERVER x-http
+        FLAGS isPrivileged
+    DEPENDS wasm
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/XKeys.psi
+    NAME XKeys
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Allows services to manage keys and sign transactions"
+    LOCAL
+    SERVICE x-keys
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/XKeys.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/XKeys-schema.json
+        FLAGS isPrivileged
+    DEPENDS wasm
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/XPackages.psi
+    NAME XPackages
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Manages local packages"
+    LOCAL
+    SERVICE x-packages
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/XPackages.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/XPackages-schema.json
+        SERVER x-packages
+        FLAGS isPrivileged
+    DEPENDS wasm
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/XPeers.psi
+    NAME XPeers
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Mangages p2p connections"
+    LOCAL
+    SERVICE x-peers
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/XPeers.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/XPeers-schema.json
+        SERVER x-peers
+        FLAGS isPrivileged
+    DEPENDS wasm
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/XProxy.psi
+    NAME XProxy
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Simple reverse proxy"
+    LOCAL
+    SERVICE x-proxy
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/XProxy.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/XProxy-schema.json
+        SERVER x-proxy
+        DATA GLOB ${CMAKE_CURRENT_SOURCE_DIR}/packages/local/XProxy/ui/dist/* /
+    DEPENDS wasm ${XProxy_js_DEP}
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/XRun.psi
+    NAME XRun
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Wrapper around the host API to dispatch asynchronous tasks"
+    LOCAL
+    SERVICE x-run
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/XRun.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/XRun-schema.json
+        FLAGS isPrivileged
+    DEPENDS wasm
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/XSites.psi
+    NAME XSites
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Manages static content for local services"
+    LOCAL
+    SERVICE x-sites
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/XSites.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/XSites-schema.json
+    DEPENDS wasm
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/XTimer.psi
+    NAME XTimer
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Schedules asyncronous tasks"
+    LOCAL
+    SERVICE x-timer
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/XTimer.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/XTimer-schema.json
+        FLAGS isPrivileged
+    DEPENDS wasm
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/XTransact.psi
+    NAME XTransact
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Wrapper around the host API to apply transactions"
+    LOCAL
+    SERVICE x-transact
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/XTransact.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/XTransact-schema.json
+        FLAGS isPrivileged
+    DEPENDS wasm
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/DevDefault.psi
+    NAME DevDefault
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Network initializes with development-only apps, insecure authentication, and no governance."
+    PACKAGE_DEPENDS Accounts Aes AuthAny AuthNone AuthDyn AuthSig AuthDelegate Base64 Branding BrotliCodec BrotliSvc Chainmail Claims ClientData CommonApi Config CpuLimit Netting Credentials Custody Db
+                    Docs DiffAdjust Escrow Evaluations Events Payrails Groups Explorer Homepage Host HostDb HostLoginPrompt HttpServer Identity Invite Kdf Lease RiskPool Nft Packages Permissions Producers Profiles Registry ReservedNames
+                    Sites SetCode StagedTx Studio Supervisor Symbol Tokens NameMarket Yields TokenSwap Transact VirtualServer Waqf WebCrypto Workshop WsAuth
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/ProdDefault.psi
+    NAME ProdDefault
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Network initializes with production-ready apps, secure authentication, and no governance."
+    PACKAGE_DEPENDS Accounts Aes AuthNone AuthDyn AuthSig AuthDelegate Base64 Branding BrotliCodec BrotliSvc Chainmail Claims ClientData CommonApi Config CpuLimit Netting Credentials Custody Db
+                    Docs DiffAdjust Escrow Evaluations Events Explorer Payrails Groups Homepage Host HostDb HostLoginPrompt HttpServer Invite Kdf Lease RiskPool Nft Packages Permissions Producers Profiles Registry ReservedNames
+                    Sites SetCode StagedTx Studio Supervisor Symbol Tokens NameMarket Yields TokenSwap Transact VirtualServer Waqf WebCrypto Workshop WsAuth
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/PrivDefault.psi
+    NAME PrivDefault
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Network initializes with production-ready apps and a single-provider private system token."
+    PACKAGE_DEPENDS Accounts Aes AuthNone AuthDyn AuthSig AuthDelegate Base64 Branding BrotliCodec BrotliSvc Chainmail Claims ClientData CommonApi Config CpuLimit Netting Credentials Custody Db
+                    Docs DiffAdjust Escrow Events Explorer Payrails Groups Homepage Host HostDb HostLoginPrompt HttpServer Invite Kdf Lease RiskPool Nft Packages Permissions Producers Profiles Registry ReservedNames
+                    Sites SetCode StagedTx Studio Supervisor Symbol Tokens NameMarket TokenSwap Transact VirtualServer Waqf WebCrypto Workshop WsAuth SingleProd
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/Minimal.psi
+    NAME Minimal
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Minimum packages for a functional chain"
+    PACKAGE_DEPENDS Accounts AuthDelegate AuthAny AuthNone CpuLimit CommonApi Db Packages Producers HttpServer
+                    SetCode Transact VirtualServer
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/TestDefault.psi
+    NAME TestDefault
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Packages used in the tester"
+    PACKAGE_DEPENDS AuthSig BrotliCodec BrotliSvc Db Events Minimal Nft Sites StagedTx Supervisor Symbol Tokens
+)
+
+psibase_package(
+    OUTPUT ${SERVICE_DIR}/XDefault.psi
+    NAME XDefault
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Default set of local packages to install on a new server"
+    LOCAL
+    PACKAGE_DEPENDS XHttp XAdmin XDb XKeys XPackages XPeers XRun XSites XTimer XTransact
+)
+
+function(write_package_index target dir reserve)
+    set(deps ${CMAKE_CURRENT_SOURCE_DIR}/make_package_index.sh)
+    set(package-files)
+    foreach(service IN LISTS ARGN)
+        list(APPEND deps ${service} ${dir}/${service}.psi)
+        list(APPEND package-files ${dir}/${service}.psi)
+    endforeach()
+    set(extra-commands)
+    set(extra-packages)
+    if (reserve)
+        set(extra-commands COMMAND ${CMAKE_CURRENT_BINARY_DIR}/rust/release/reserved-names -o ${dir}/ReservedNames.psi --name ReservedNames --version ${PSIBASE_VERSION}.0 --names ${CMAKE_CURRENT_SOURCE_DIR}/rust/reserved-names/generic-names.txt ${package-files})
+        set(extra-packages ReservedNames)
+        list(APPEND deps reserved-names ${CMAKE_CURRENT_BINARY_DIR}/rust/release/reserved-names ${CMAKE_CURRENT_SOURCE_DIR}/rust/reserved-names/generic-names.txt)
+    endif()
+    add_custom_command(
+        OUTPUT ${dir}/index.json
+        DEPENDS ${deps}
+        ${extra-commands}
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/make_package_index.sh ${CMAKE_COMMAND} ${dir} ${ARGN} ${extra-packages} >${dir}/index.json
+    )
+    add_custom_target(${target} ALL DEPENDS ${dir}/index.json)
+endfunction()
+
+write_package_index(package-index ${SERVICE_DIR} 1
+    Accounts AccountsService Aes AuthAny AuthNone AuthDyn AuthDelegate AuthDelegateService AuthRecover AuthSig AuthSigService Base64 Branding BrotliCodec BrotliSvc Chainmail Claims ClientData CommonApi CpuLimit Netting Credentials Custody Db DevDefault ProdDefault PrivDefault
+    Docs DiffAdjust DynLd Escrow Events EventsService Evaluations Payrails FaucetTok Groups Explorer Host HostDb HostLoginPrompt Identity Invite InviteService Kdf Lease RiskPool Nft Nop Minimal Packages Permissions Producers Profiles SingleProd TestDefault HttpServer Registry
+    Sites SetCode StagedTx Studio Supervisor Symbol TokenUsers Tokens Yields TokenSwap NameMarket Transact TransactService Homepage VirtualServer Waqf WebCrypto Workshop WsAuth Config
+    XAdmin XBasic XCommonApi XDb XDefault XHttp XKeys XPackages XPeers XProxy XRun XSites XTimer XTransact)
+
+install(
+    FILES ${SERVICE_DIR}/index.json
+          ${SERVICE_DIR}/Accounts.psi
+          ${SERVICE_DIR}/AccountsService.psi
+          ${SERVICE_DIR}/Aes.psi
+          ${SERVICE_DIR}/AuthAny.psi
+          ${SERVICE_DIR}/AuthNone.psi
+          ${SERVICE_DIR}/AuthDyn.psi
+          ${SERVICE_DIR}/AuthDelegate.psi
+          ${SERVICE_DIR}/AuthDelegateService.psi
+          ${SERVICE_DIR}/AuthRecover.psi
+          ${SERVICE_DIR}/AuthSig.psi
+          ${SERVICE_DIR}/AuthSigService.psi
+          ${SERVICE_DIR}/Base64.psi
+          ${SERVICE_DIR}/Branding.psi
+          ${SERVICE_DIR}/BrotliCodec.psi
+          ${SERVICE_DIR}/BrotliSvc.psi
+          ${SERVICE_DIR}/Chainmail.psi
+          ${SERVICE_DIR}/Claims.psi
+          ${SERVICE_DIR}/ClientData.psi
+          ${SERVICE_DIR}/CommonApi.psi
+          ${SERVICE_DIR}/Netting.psi
+          ${SERVICE_DIR}/Credentials.psi
+          ${SERVICE_DIR}/Custody.psi
+          ${SERVICE_DIR}/DevDefault.psi
+          ${SERVICE_DIR}/DiffAdjust.psi
+          ${SERVICE_DIR}/ProdDefault.psi
+          ${SERVICE_DIR}/PrivDefault.psi
+          ${SERVICE_DIR}/CpuLimit.psi
+          ${SERVICE_DIR}/Db.psi
+          ${SERVICE_DIR}/Docs.psi
+          ${SERVICE_DIR}/DynLd.psi
+          ${SERVICE_DIR}/Escrow.psi
+          ${SERVICE_DIR}/Events.psi
+          ${SERVICE_DIR}/EventsService.psi
+          ${SERVICE_DIR}/Evaluations.psi
+          ${SERVICE_DIR}/Explorer.psi
+          ${SERVICE_DIR}/Payrails.psi
+          ${SERVICE_DIR}/FaucetTok.psi
+          ${SERVICE_DIR}/Groups.psi
+          ${SERVICE_DIR}/Host.psi
+          ${SERVICE_DIR}/HostDb.psi
+          ${SERVICE_DIR}/HostLoginPrompt.psi
+          ${SERVICE_DIR}/HttpServer.psi
+          ${SERVICE_DIR}/Homepage.psi
+          ${SERVICE_DIR}/Identity.psi
+          ${SERVICE_DIR}/Invite.psi
+          ${SERVICE_DIR}/InviteService.psi
+          ${SERVICE_DIR}/Kdf.psi
+          ${SERVICE_DIR}/Lease.psi
+          ${SERVICE_DIR}/Minimal.psi
+          ${SERVICE_DIR}/RiskPool.psi
+          ${SERVICE_DIR}/Nft.psi
+          ${SERVICE_DIR}/Nop.psi
+          ${SERVICE_DIR}/Packages.psi
+          ${SERVICE_DIR}/Permissions.psi
+          ${SERVICE_DIR}/NameMarket.psi
+          ${SERVICE_DIR}/DevNameMarkets.psi
+          ${SERVICE_DIR}/Producers.psi
+          ${SERVICE_DIR}/Profiles.psi
+          ${SERVICE_DIR}/Registry.psi
+          ${SERVICE_DIR}/ReservedNames.psi
+          ${SERVICE_DIR}/SetCode.psi
+          ${SERVICE_DIR}/SingleProd.psi
+          ${SERVICE_DIR}/Sites.psi
+          ${SERVICE_DIR}/StagedTx.psi
+          ${SERVICE_DIR}/Studio.psi
+          ${SERVICE_DIR}/Supervisor.psi
+          ${SERVICE_DIR}/Symbol.psi
+          ${SERVICE_DIR}/TestDefault.psi
+          ${SERVICE_DIR}/Tokens.psi
+          ${SERVICE_DIR}/Yields.psi
+          ${SERVICE_DIR}/TokenSwap.psi
+          ${SERVICE_DIR}/TokenUsers.psi
+          ${SERVICE_DIR}/Transact.psi
+          ${SERVICE_DIR}/TransactService.psi
+          ${SERVICE_DIR}/VirtualServer.psi
+          ${SERVICE_DIR}/Waqf.psi
+          ${SERVICE_DIR}/WebCrypto.psi
+          ${SERVICE_DIR}/Workshop.psi
+          ${SERVICE_DIR}/WsAuth.psi
+          ${SERVICE_DIR}/Config.psi
+          ${SERVICE_DIR}/XAdmin.psi
+          ${SERVICE_DIR}/XBasic.psi
+          ${SERVICE_DIR}/XCommonApi.psi
+          ${SERVICE_DIR}/XDb.psi
+          ${SERVICE_DIR}/XDefault.psi
+          ${SERVICE_DIR}/XHttp.psi
+          ${SERVICE_DIR}/XKeys.psi
+          ${SERVICE_DIR}/XPackages.psi
+          ${SERVICE_DIR}/XPeers.psi
+          ${SERVICE_DIR}/XProxy.psi
+          ${SERVICE_DIR}/XRun.psi
+          ${SERVICE_DIR}/XSites.psi
+          ${SERVICE_DIR}/XTimer.psi
+          ${SERVICE_DIR}/XTransact.psi
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/psibase/packages/
+    COMPONENT ServerData)
+
+psibase_package(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/test-packages/PSubjective.psi
+    NAME PSubjective
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Test service for parallel access to the subjective database"
+    SERVICE psubj
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/PSubjectiveService.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/PSubjectiveService-schema.json
+        FLAGS isPrivileged
+        SERVER psubj
+    PACKAGE_DEPENDS "HttpServer(^${PSIBASE_VERSION}.0)"
+    DEPENDS wasm
+)
+
+psibase_package(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/test-packages/Counter.psi
+    NAME Counter
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Test service than increments a counter"
+    SERVICE counter
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/CounterService.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/CounterService-schema.json
+        SERVER counter
+    PACKAGE_DEPENDS "HttpServer(^${PSIBASE_VERSION}.0)"
+    DEPENDS wasm
+)
+
+psibase_package(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/test-packages/AsyncQuery.psi
+    NAME AsyncQuery
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Test service for the various ways to respond to http requests"
+    SERVICE as-query
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/AsyncQueryService.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/AsyncQueryService-schema.json
+        SERVER as-query
+        POSTINSTALL ${CMAKE_CURRENT_SOURCE_DIR}/packages/psibase_tests/src/AsyncQueryService.json
+        FLAGS isPrivileged
+    PACKAGE_DEPENDS "HttpServer(^${PSIBASE_VERSION}.0)"
+    DEPENDS wasm
+)
+
+psibase_package(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/test-packages/SubjectiveCounter.psi
+    NAME SubjectiveCounter
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Test service that increments a counter in the subjective db"
+    SERVICE s-counter
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/SubjectiveCounterService.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/SubjectiveCounterService-schema.json
+        SERVER s-counter
+        FLAGS isPrivileged
+    PACKAGE_DEPENDS "HttpServer(^${PSIBASE_VERSION}.0)"
+    DEPENDS wasm
+)
+
+psibase_package(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/test-packages/KeepSocket.psi
+    NAME KeepSocket
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Accepts HTTP requests, but never returns a response"
+    SERVICE s-keepsock
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/KeepSocketService.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/KeepSocketService-schema.json
+        SERVER s-keepsock
+    PACKAGE_DEPENDS "HttpServer(^${PSIBASE_VERSION}.0)"
+    DEPENDS wasm
+)
+
+psibase_package(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/test-packages/Loop.psi
+    NAME Loop
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "This is the song that never ends"
+    SERVICE loop
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/Loop.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/Loop-schema.json
+    DEPENDS wasm
+)
+
+psibase_package(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/test-packages/XSocketList.psi
+    NAME XSocketList
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Lists active sockets"
+    LOCAL
+    SERVICE x-socklist
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/XSocketListService.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/XSocketListService-schema.json
+        SERVER x-socklist
+        FLAGS isPrivileged
+    DEPENDS wasm
+)
+
+psibase_package(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/test-packages/WSEcho.psi
+    NAME WSEcho
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Accepts websocket connections and echos all messages"
+    LOCAL
+    SERVICE x-echo
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/WSEcho.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/WSEcho-schema.json
+        SERVER x-echo
+    DEPENDS wasm
+)
+
+psibase_package(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/test-packages/XDelay.psi
+    NAME XDelay
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Test for XTimer"
+    LOCAL
+    SERVICE x-delay
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/XDelay.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/XDelay-schema.json
+        SERVER x-delay
+    DEPENDS wasm
+)
+
+psibase_package(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/test-packages/XWithServer.psi
+    NAME XWithServer
+    VERSION ${PSIBASE_VERSION}.0
+    DESCRIPTION "Local package with a separate query service"
+    LOCAL
+    SERVICE x-server
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/ServerId.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/ServerId-schema.json
+        SERVER x-r-server
+    SERVICE x-r-server
+        WASM ${CMAKE_CURRENT_BINARY_DIR}/ServerId.wasm
+        SCHEMA ${CMAKE_CURRENT_BINARY_DIR}/ServerId-schema.json
+        DEPENDS wasm
+    PACKAGE_DEPENDS "XHttp(^${PSIBASE_VERSION}.0)"
+)
+
+write_package_index(test-index ${CMAKE_CURRENT_BINARY_DIR}/test-packages 0 PSubjective Counter AsyncQuery SubjectiveCounter KeepSocket Loop XSocketList WSEcho XDelay XWithServer)
+
+ExternalProject_Add(
+    reserved-names
+    SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/rust
+    BUILD_BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/rust/release/reserved-names
+    CONFIGURE_COMMAND ""
+    BUILD_COMMAND   cargo build -r --bin reserved-names --manifest-path ${CMAKE_CURRENT_SOURCE_DIR}/rust/Cargo.toml --target-dir ${CMAKE_CURRENT_BINARY_DIR}/rust
+    BUILD_ALWAYS 1
+    INSTALL_COMMAND ""
+)
+
+ExternalProject_Add(
+    rust
+    SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/rust
+    BUILD_BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/rust/release/psibase
+    CONFIGURE_COMMAND ""
+    BUILD_COMMAND   cargo build -r --bin psibase --manifest-path ${CMAKE_CURRENT_SOURCE_DIR}/rust/Cargo.toml --target-dir ${CMAKE_CURRENT_BINARY_DIR}/rust
+    BUILD_ALWAYS 1
+    INSTALL_COMMAND ""
+)
+install(PROGRAMS ${CMAKE_CURRENT_BINARY_DIR}/rust/release/psibase TYPE BIN COMPONENT Client)
+
+option(BUILD_EXAMPLES "Build examples" ON)
+if(BUILD_EXAMPLES)
+    add_subdirectory(doc/src/development/services/cpp-service doc-examples)
+endif()
+
+include(CPackComponent)
+cpack_add_component_group(Server DESCRIPTION "The psinode server")
+cpack_add_component(ServerBin GROUP Server HIDDEN)
+cpack_add_component(ServerData GROUP Server HIDDEN)
+cpack_add_component(Client DESCRIPTION "The psibase client")
+cpack_add_component_group(SDK DESCRIPTION "SDK for developing psibase services")
+cpack_add_component(Tester GROUP SDK)
+cpack_add_component(WASI GROUP SDK)
+cpack_add_component(libpsibase GROUP SDK)
+
+set(CPACK_PACKAGE_NAME psidk)
+set(CPACK_PACKAGE_VENDOR "Fractally, LLC")
+set(CPACK_PACKAGE_DESCRIPTION)
+set(CPACK_PACKAGE_HOMEPAGE_URL https://about.psibase.io)
+set(CPACK_GENERATOR TGZ)
+include(CPack)
+
+set(CMAKE_EXPORT_COMPILE_COMMANDS on)

@@ -1,0 +1,41 @@
+name: Bug Report
+description: Report a reproducible bug in Muabase services, VeriTrie, SDK, or tooling
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - VeriTrie (libraries/veritrie C++ storage / Merkle)
+        - rust/muabase_core
+        - System / User Wasm Services
+        - "@muabase/headless-sdk"
+        - Web Apps / Studio UI
+        - CLI / Tools / CI
+        - Documentation / Quickstarts
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and expected behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction steps
+      placeholder: |
+        1. Command or action executed
+        2. Input payload / environment
+        3. Observed output or error
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: "e.g. Ubuntu 24.04 / Nix flake / macOS arm64, commit SHA"

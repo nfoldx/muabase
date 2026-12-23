@@ -1,0 +1,326 @@
+#include <psibase/Table.hpp>
+#include <psibase/dispatch.hpp>
+#include <ranges>
+#include <services/system/Accounts.hpp>
+#include <services/system/AuthDelegate.hpp>
+#include <services/system/Producers.hpp>
+#include "services/system/Transact.hpp"
+
+using namespace psibase;
+using namespace SystemService;
+
+namespace
+{
+   bool isResMonitoring()
+   {
+      return to<Transact>().isResMonitoring();
+   }
+
+   void skipBilling()
+   {
+      if (isResMonitoring())
+         to<Transact>().skipBilling(1);
+   }
+
+   void endSkipBilling()
+   {
+      if (isResMonitoring())
+         to<Transact>().endSkipBilling();
+   }
+
+   auto compare_claim = [](const Claim& lhs, const Claim& rhs)
+   { return std::tie(lhs.service, lhs.rawData) < std::tie(rhs.service, rhs.rawData); };
+
+   bool satisfiesClaim(const Claim& expected, const std::vector<Claim>& claims_sorted)
+   {
+      return expected == Claim{} ||
+             std::ranges::binary_search(claims_sorted, expected, compare_claim);
+   }
+
+   std::size_t getThreshold(const CftConsensus& cft, AccountNumber account)
+   {
+      if (account == SystemService::Producers::producerAccountWeak)
+         return 1;
+      else
+         return cft.producers.size() / 2 + 1;
+   }
+
+   std::size_t getThreshold(const BftConsensus& bft, AccountNumber account)
+   {
+      if (account == SystemService::Producers::producerAccountWeak)
+         return (bft.producers.size() + 2) / 3;
+      else
+         return bft.producers.size() * 2 / 3 + 1;
+   }
+
+   std::size_t getNrProds()
+   {
+      return std::visit([&](const auto& c) { return c.producers.size(); },
+                        getStatus().consensus.current.data);
+   }
+
+   std::vector<Producer> getProducers()
+   {
+      return std::visit([](const auto& c) -> std::vector<Producer>
+                        { return std::move(c.producers); }, getStatus().consensus.current.data);
+   }
+
+   std::vector<Producer> getNextProducers()
+   {
+      auto status = getStatus();
+      if (!status.consensus.next)
+         return {};
+      return std::visit([](const auto& c) -> std::vector<Producer>
+                        { return std::move(c.producers); }, status.consensus.next->consensus.data);
+   }
+
+   std::size_t countOverlapping(const std::vector<AccountNumber>& producers,
+                                const std::vector<AccountNumber>& authorizers)
+   {
+      return std::ranges::count_if(
+          producers, [&](const auto& p) { return std::ranges::contains(authorizers, p); });
+   }
+
+}  // namespace
+
+namespace SystemService
+{
+   void Producers::init()
+   {
+      check(getSender() == getReceiver(), "sender must match service account");
+
+      auto producers = ::getProducers();
+      check(!producers.empty(), "no producers");
+
+      for (const auto& prod : producers)
+      {
+         psibase::from(Accounts::service)
+             .to<Accounts>()
+             .newAccount(prod.name, AuthDelegate::service, NewAccountMode::requireNew);
+      }
+   }
+
+   // Verifies that all the auth services have the correct flags set
+   static void checkVerifyServices(const std::vector<psibase::Producer>& producers)
+   {
+      std::vector<AccountNumber> accounts;
+      for (const auto& [name, auth] : producers)
+      {
+         if (auth != Claim{})
+         {
+            accounts.push_back(auth.service);
+         }
+      }
+      std::sort(accounts.begin(), accounts.end());
+      accounts.erase(std::unique(accounts.begin(), accounts.end()), accounts.end());
+      auto codeTable = Native::tables(KvMode::read).open<CodeTable>();
+      for (AccountNumber account : accounts)
+      {
+         auto code = codeTable.get(account);
+         check(!!code, "Unknown service account: " + account.str());
+         check(code->flags & CodeRow::isVerify,
+               "Service account " + account.str() + " cannot be used for block production");
+      }
+   }
+
+   void Producers::setConsensus(psibase::ConsensusData consensus)
+   {
+      check(getSender() == getReceiver(), "sender must match service account");
+      auto table  = Native::tables().open<StatusRow>();
+      auto status = table.get({});
+
+      auto maxProds = getMaxProds();
+      std::visit(
+          [maxProds](const auto& c)
+          {
+             check(!c.producers.empty(), "There must be at least one producer");
+             check(c.producers.size() <= maxProds,
+                   "Maximum producers (" + std::to_string(maxProds) + ") exceeded");
+             checkVerifyServices(c.producers);
+          },
+          consensus);
+      check(!!status, "Missing status row");
+      check(!status->consensus.next || status->consensus.next->blockNum == status->current.blockNum,
+            "Consensus update pending");
+      status->consensus.next = {{std::move(consensus), status->consensus.current.services,
+                                 status->consensus.current.wasmConfig},
+                                status->current.blockNum};
+      skipBilling();
+      table.put(*status);
+      endSkipBilling();
+   }
+
+   void Producers::setProducers(std::vector<psibase::Producer> prods)
+   {
+      check(getSender() == getReceiver(), "sender must match service account");
+      auto table  = Native::tables().open<StatusRow>();
+      auto status = table.get({});
+      check(!prods.empty(), "There must be at least one producer");
+
+      uint8_t maxProds = getMaxProds();
+      check(prods.size() <= maxProds,
+            "Maximum producers (" + std::to_string(maxProds) + ") exceeded");
+      checkVerifyServices(prods);
+      check(!!status, "Missing status row");
+      check(!status->consensus.next || status->consensus.next->blockNum == status->current.blockNum,
+            "Consensus update pending");
+      status->consensus.next = {
+          {std::visit(
+               [&](auto old)
+               {
+                  old.producers = std::move(prods);
+                  return ConsensusData{std::move(old)};
+               },
+               status->consensus.current.data),
+           status->consensus.current.services, status->consensus.current.wasmConfig},
+          status->current.blockNum};
+      skipBilling();
+      table.put(*status);
+      endSkipBilling();
+   }
+
+   void Producers::regCandidate(const std::string& endpoint, psibase::Claim claim)
+   {
+      Tables().open<CandidateInfoTable>().put(CandidateInfo{getSender(), endpoint, claim});
+   }
+
+   void Producers::unregCand()
+   {
+      auto sender = getSender();
+
+      auto producers = ::getProducers();
+      check(!std::ranges::contains(producers, sender, &Producer::name),
+            "Cannot unregister: account is an active producer");
+
+      auto nextProducers = ::getNextProducers();
+      check(!std::ranges::contains(nextProducers, sender, &Producer::name),
+            "Cannot unregister: account is scheduled to become a producer");
+
+      Tables().open<CandidateInfoTable>().erase(sender);
+   }
+
+   std::optional<CandidateInfo> Producers::getCandidate(psibase::AccountNumber account)
+   {
+      return Tables{getReceiver(), KvMode::read}.open<CandidateInfoTable>().get(account);
+   }
+
+   std::vector<psibase::AccountNumber> Producers::getProducers()
+   {
+      return ::getProducers()                          //
+             | std::views::transform(&Producer::name)  //
+             | std::ranges::to<std::vector>();
+   }
+
+   void Producers::setMaxProds(uint8_t maxProds)
+   {
+      check(getSender() == getReceiver(), "sender must match service account");
+      auto table = Tables().open<ProdsConfigTable>();
+      table.put(ProdsConfig{maxProds});
+   }
+
+   uint8_t Producers::getMaxProds()
+   {
+      auto table  = Tables().open<ProdsConfigTable>();
+      auto config = table.get({});
+      if (!config)
+         return DEFAULT_MAX_PRODS;
+      return config->maxProds;
+   }
+
+   uint32_t Producers::getThreshold(AccountNumber account)
+   {
+      check(account == producerAccountWeak || account == producerAccountStrong, "Invalid account");
+      auto threshold = std::visit([&](const auto& c) { return ::getThreshold(c, account); },
+                                  getStatus().consensus.current.data);
+
+      return threshold;
+   }
+
+   uint32_t Producers::antiThreshold(AccountNumber account)
+   {
+      return ::getNrProds() - getThreshold(account) + 1;
+   }
+
+   bool Producers::checkAuthSys(uint32_t                    flags,
+                                AccountNumber               sender,
+                                ServiceMethod               action,
+                                std::vector<psibase::Claim> claims)
+   {
+      // verify that all claims are valid
+      auto expectedClaims = ::getProducers()                          //
+                            | std::views::transform(&Producer::auth)  //
+                            | std::ranges::to<std::vector>();
+
+      std::ranges::sort(claims, compare_claim);
+      auto matching = std::ranges::count_if(expectedClaims, [&](const auto& expected) {  //
+         return satisfiesClaim(expected, claims);
+      });
+
+      auto threshold = expectedClaims.empty() ? 0 : getThreshold(sender);
+      return matching >= threshold;
+   }
+
+   void Producers::canAuthUserSys(AccountNumber user)
+   {
+      check(user == producerAccountStrong || user == producerAccountWeak,
+            "Can only authorize predefined accounts");
+   }
+
+   std::vector<AccountNumber> Producers::getDlgsSys(AccountNumber sender)
+   {
+      return getProducers();
+   }
+
+   bool Producers::isAuthSys(AccountNumber sender, std::vector<AccountNumber> authorizers)
+   {
+      auto producers = ::getProducers()                          //
+                       | std::views::transform(&Producer::name)  //
+                       | std::ranges::to<std::vector>();
+
+      auto threshold = producers.empty() ? 0 : getThreshold(sender);
+      return countOverlapping(producers, authorizers) >= threshold;
+   }
+
+   bool Producers::isRejectSys(AccountNumber sender, std::vector<AccountNumber> rejecters)
+   {
+      auto producers = ::getProducers()                          //
+                       | std::views::transform(&Producer::name)  //
+                       | std::ranges::to<std::vector>();
+
+      if (producers.empty())
+         return false;
+
+      auto threshold = antiThreshold(sender);
+      return countOverlapping(producers, rejecters) >= threshold;
+   }
+
+   void Producers::recordExternalAnchor(std::string          chain_type,
+                                        uint64_t             block_height,
+                                        psibase::Checksum256 tx_hash,
+                                        psibase::Checksum256 state_root)
+   {
+      auto sender = getSender();
+      check(sender == Producers::service || sender == producerAccountWeak || sender == producerAccountStrong,
+            "Only authorized producers can record state anchor checkpoints");
+      check(!chain_type.empty(), "chain_type must not be empty");
+      check(tx_hash != psibase::Checksum256{}, "tx_hash must be non-zero");
+      check(state_root != psibase::Checksum256{}, "state_root must be non-zero");
+
+      auto table = open<AnchorCheckpointTable>();
+      check(!table.getIndex<0>().get(std::tuple<std::string, uint64_t>{chain_type, block_height}),
+            "Anchor checkpoint already recorded for (chain_type, block_height)");
+      table.put(AnchorCheckpoint{
+         .chain_type   = std::move(chain_type),
+         .block_height = block_height,
+         .tx_hash      = tx_hash,
+         .state_root   = state_root,
+         .timestamp    = static_cast<uint64_t>(
+            std::chrono::duration_cast<psibase::Seconds>(
+               to<Transact>().currentBlock().time.time_since_epoch())
+               .count())
+      });
+   }
+
+}  // namespace SystemService
+
+PSIBASE_DISPATCH(SystemService::Producers)

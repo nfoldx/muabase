@@ -1,0 +1,124 @@
+#pragma once
+
+#include <map>
+#include <optional>
+#include <psibase/AccountNumber.hpp>
+#include <psibase/GetSchemaFn.hpp>
+#include <psibase/block.hpp>
+#include <psibase/crypto.hpp>
+#include <psibase/zip.hpp>
+#include <psio/from_json.hpp>
+#include <psio/reflect.hpp>
+#include <services/user/Packages.hpp>
+#include <span>
+#include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+namespace psibase
+{
+   using UserService::PackageExport;
+   using UserService::PackageMeta;
+   using UserService::PackageRef;
+
+   struct PackageInfo
+   {
+      std::string                name;
+      std::string                version;
+      std::string                scope;
+      std::string                description;
+      std::vector<PackageRef>    depends;
+      std::vector<AccountNumber> accounts;
+      std::vector<AccountNumber> services;
+      std::vector<PackageExport> exports;
+      Checksum256                sha256;
+      std::string                file;
+   };
+   PSIO_REFLECT(PackageInfo,
+                name,
+                version,
+                scope,
+                description,
+                depends,
+                accounts,
+                services,
+                exports,
+                sha256,
+                file)
+
+   std::weak_ordering operator<=>(const PackageInfo&, const PackageInfo&);
+
+   struct ServiceInfo
+   {
+      std::vector<std::string>     flags;
+      std::optional<AccountNumber> server;
+      std::optional<ServiceSchema> schema;
+
+      std::uint64_t parseFlags() const;
+   };
+   PSIO_REFLECT(ServiceInfo, flags, server, schema)
+
+   struct PackagedService
+   {
+      explicit PackagedService(std::vector<char> buf);
+      std::span<const AccountNumber> accounts() const;
+
+      // returns {target path, mime-type}
+      static std::pair<std::string_view, std::string_view> dataFileInfo(std::string_view path);
+
+      void genesis(std::vector<GenesisService>& out) const;
+      bool hasService(AccountNumber service) const;
+      void installCode(std::vector<Action>& actions) const;
+      void setSchema(std::vector<Action>& actions) const;
+      void storeData(std::vector<Action>& actions) const;
+      void regServer(std::vector<Action>& actions) const;
+      void postinstall(std::vector<Action>&             actions,
+                       std::span<const PackagedService> packages) const;
+      void postinstall(std::vector<Action>& actions, const GetSchemaFn& packages) const;
+      void commitInstall(std::vector<Action>& actions, AccountNumber sender) const;
+      bool needsUI() const;
+
+      // Returns nullptr if there is no schema
+      const ServiceSchema* getSchema(AccountNumber service) const;
+
+      std::vector<char> manifest() const;
+
+      std::vector<char>                                                    buf;
+      zip::ZipReader                                                       archive;
+      PackageMeta                                                          meta;
+      Checksum256                                                          sha256;
+      std::vector<std::tuple<AccountNumber, zip::FileHeader, ServiceInfo>> services;
+      std::vector<std::pair<AccountNumber, zip::FileHeader>>               data;
+      std::optional<zip::FileHeader>                                       postinstallScript;
+   };
+
+   struct PackageSchemas
+   {
+      std::span<const PackagedService> packages;
+      const ServiceSchema*             operator()(AccountNumber service) const;
+   };
+
+   // Sorts packages in the correct order for installation
+   void sortPackages(std::span<PackagedService>     packages,
+                     std::span<const AccountNumber> priorityServices);
+
+   class DirectoryRegistry
+   {
+     public:
+      DirectoryRegistry(std::string_view path);
+      std::vector<PackageInfo> index() const;
+
+      PackagedService get(std::string_view name) const;
+      PackagedService get(const PackageInfo& info) const;
+      // The order of the result is unspecified
+      std::vector<PackageInfo> resolveInfo(std::span<const std::string> packages);
+      // Returns packages in the correct order for installation
+      std::vector<PackagedService> resolve(std::span<const std::string>   packages,
+                                           std::span<const AccountNumber> priorityServices);
+
+     private:
+      std::string path;
+   };
+
+}  // namespace psibase

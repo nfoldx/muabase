@@ -1,0 +1,7 @@
+if(DEFINED IS_NATIVE)
+    add_subdirectory(psitest)
+    add_subdirectory(psinode)
+endif()
+if(DEFINED IS_WASM)
+    add_subdirectory(snapshot)
+endif()

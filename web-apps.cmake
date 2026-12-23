@@ -1,0 +1,65 @@
+include(ExternalProject)
+
+enable_testing()
+
+add_test(
+    NAME supervisor-ui-vitest
+    COMMAND yarn workspace @psibase/supervisor-ui test
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/packages
+)
+
+add_custom_target(YarnInstall
+    COMMAND cd ${CMAKE_CURRENT_SOURCE_DIR}/packages && yarn --version && yarn
+    COMMENT "Installing yarn dependencies"
+    BUILD_ALWAYS 1
+)
+
+# Common library that other UIs depend on
+ExternalProject_Add(CommonApiCommonLib_js
+    SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/packages/user/CommonApi/common/packages/common-lib
+    DEPENDS YarnInstall
+    BUILD_COMMAND cd ${CMAKE_CURRENT_SOURCE_DIR}/packages/user/CommonApi/common/packages/common-lib && yarn build
+    CONFIGURE_COMMAND ""
+    BUILD_BYPRODUCTS 
+        ${CMAKE_CURRENT_SOURCE_DIR}/packages/user/CommonApi/common/packages/common-lib/dist
+        ${CMAKE_CURRENT_SOURCE_DIR}/packages/user/CommonApi/common/packages/common-lib/dist/common-lib.js
+        ${CMAKE_CURRENT_SOURCE_DIR}/packages/user/CommonApi/common/packages/common-lib/dist/common-lib.umd.cjs
+        ${CMAKE_CURRENT_SOURCE_DIR}/packages/user/CommonApi/common/packages/common-lib/dist/index.d.ts
+    INSTALL_COMMAND ""
+    BUILD_ALWAYS 1
+)
+
+# Define all UI projects
+set(UI_PROJECTS
+    user/Host/LoginPrompt/ui:HostLoginPrompt_js
+    user/Evaluations/ui:Evaluations_js
+    user/Yields/ui:Yields_js
+    user/CommonApi/common/packages/plugin-tester/ui:PluginTester_js
+    user/Explorer/ui:Explorer_js
+    user/Homepage/ui:Homepage_js
+    user/Identity/ui:Identity_js
+    user/Permissions/ui:Permissions_js
+    user/Studio/ui:Studio_js
+    user/Supervisor/ui:Supervisor_js
+    user/Workshop/ui:Workshop_js
+    user/Config/ui:Config_js
+    local/XAdmin/ui:XAdmin_js
+    local/XProxy/ui:XProxy_js
+)
+
+# Create ExternalProject for each UI
+foreach(UI ${UI_PROJECTS})
+    string(REGEX REPLACE "^([^:]+):([^:]+)$" \\1 PATH ${UI})
+    string(REGEX REPLACE "^([^:]+):([^:]+)$" \\2 TARGET_NAME ${UI})
+    set(OUTPUT_FILEPATH ${CMAKE_CURRENT_SOURCE_DIR}/packages/${PATH}/dist/index.html)
+    ExternalProject_Add(${TARGET_NAME}
+        SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/packages/${PATH}
+        BUILD_COMMAND cd ${CMAKE_CURRENT_SOURCE_DIR}/packages/${PATH} && yarn build
+        CONFIGURE_COMMAND ""
+        BUILD_BYPRODUCTS ${OUTPUT_FILEPATH} ${CMAKE_CURRENT_SOURCE_DIR}/packages/${PATH}/dist
+        DEPENDS CommonApiCommonLib_js YarnInstall
+        INSTALL_COMMAND ""
+        BUILD_ALWAYS 1
+    )
+    set(${TARGET_NAME}_DEP ${TARGET_NAME} ${OUTPUT_FILEPATH})
+endforeach()

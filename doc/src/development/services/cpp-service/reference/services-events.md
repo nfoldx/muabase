@@ -1,0 +1,108 @@
+# C++ Services and Events
+
+## Defining a service
+
+To define a service:
+
+- Make a struct or class. It may optionally publicly inherit from [psibase::Service] to gain several convenience methods.
+- Define or declare the set of methods
+- Reflect the methods using `PSIO_REFLECT`. Only reflected methods become actions; these are available for transactions and for other services to call using [psibase::Actor] or [psibase::call].
+
+### Example with convenience base class:
+
+```c++
+struct MyService: psibase::Service
+{
+   // The account this service is normally installed on. This definition
+   // is optional.
+   static constexpr auto service = psibase::AccountNumber("myservice");
+
+   void        doSomething(std::string_view str);
+   std::string somethingElse(uint32_t x, psibase::AccountNumber y);
+};
+
+PSIO_REFLECT(MyService,
+             method(doSomething, str),
+             method(somethingElse, x, y))
+```
+
+## Calling other services
+
+[psibase::Actor] supports calling other services. [psibase::to] and [psibase::from] simplify obtaining an actor.
+
+To call another service:
+
+```c++
+auto result =
+    psibase::to<OtherServiceClass>(otherServiceAccount)
+    .someMethod(args...);
+```
+
+If `OtherServiceClass` defines `service` within it, you may omit the account name:
+
+```c++
+auto result =
+    psibase::to<OtherServiceClass>()
+    .someMethod(args...);
+```
+
+## Defining events
+
+To define events for a service, declare the event functions as below, then reflect them using the 2 macros below.
+
+After you have defined your events, use [psibase::Service::emit] to emit them and [psibase::Service::events] to read them.
+
+```c++
+struct MyService: psibase::Service {
+   struct Events {
+      // Events which live a long time
+      struct History {
+         // These functions don't need implementations;
+         // they only define the interface
+         void myEvent(uint32_t a, std::string s);
+         void anotherEvent(psibase::AccountNumber account);
+      };
+
+      // Events which live in Merkle trees
+      struct Merkle {
+         void credit(
+            psibase::AccountNumber from,
+            psibase::AccountNumber to,
+            uint64_t amount);
+      };
+   };
+};
+
+PSIBASE_REFLECT_HISTORY_EVENTS(
+   MyService,
+   method(myEvent, a, s),
+   method(anotherEvent, account))
+
+PSIBASE_REFLECT_MERKLE_EVENTS(
+   MyService,
+   method(credit, from, to, amount))
+```
+
+## Recursion safety
+
+- By default, services do not support recursion. Recursion can be enabled explicitly with [psibase::Service::recurse] in places where reentering the service is known to be safe.
+- When a service is called multiple times within a transaction, including recursively, each action gets a fresh `DerivedService` instance. However, it runs in the same WASM memory space as the other executing actions for that service. Global variables and static variables are shared.
+- Potential hazards to watch out for:
+  - If a call modifies member variables within a Service instance, other calls aren't likely to see it.
+  - If a call modifies global or static variables, this will effect both the other currently-executing calls, and subsequent calls.
+  - If a call modifies the database, other currently-executing calls will see the change only if they read or re-read the database.
+
+The notes above use the following definition of "call":
+
+- Using actions in a transaction to enter the service
+- Using [psibase::call] or [psibase::Actor] to enter or reenter the service
+
+Calling service methods directly (e.g. `this->doSomething()`) don't count in this definition.
+
+{{#cpp-doc ::psibase::getSender}}
+{{#cpp-doc ::psibase::getReceiver}}
+{{#cpp-doc ::psibase::Service}}
+{{#cpp-doc ::psibase::Actor}}
+{{#cpp-doc ::psibase::to}}
+{{#cpp-doc ::psibase::from}}
+{{#cpp-doc ::psibase::EventEmitter}}

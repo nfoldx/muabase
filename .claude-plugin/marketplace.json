@@ -1,0 +1,13 @@
+{
+  "name": "muabase-plugins",
+  "owner": {
+    "name": "Muabase Systems & Protocol Engineering"
+  },
+  "plugins": [
+    {
+      "name": "muabase",
+      "source": "./",
+      "description": "Official Muabase MCP server + Agent Skills for Triedent Wasm-in-Database apps, commercial invariants, and Muabase Studio."
+    }
+  ]
+}

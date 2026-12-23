@@ -1,0 +1,68 @@
+name: Publish npm Packages
+
+on:
+  push:
+    tags:
+      - "v*"
+  pull_request:
+    paths:
+      - "sdk/headless-sdk/**"
+      - "tools/**"
+      - "llms.txt"
+      - ".agents/skills/**"
+      - ".github/workflows/publish-npm.yml"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Run npm publish --dry-run instead of publishing"
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  verify-and-publish:
+    name: Verify & Publish @muabase npm Packages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Install & test @muabase/headless-sdk
+        working-directory: sdk/headless-sdk
+        run: |
+          npm install --no-audit --no-fund
+          npm run typecheck
+          npm test
+
+      - name: Verify isolated npm tarballs (@muabase/cli, @muabase/mcp, @muabase/headless-sdk)
+        run: node --test tools/test-npm-pack.mjs
+
+      - name: Dry-run npm publish
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.dry_run)
+        run: |
+          for pkg in sdk/headless-sdk tools/muabase-mcp tools/muabase-cli; do
+            echo "=== Dry-run publish: ${pkg} ==="
+            (cd "${pkg}" && npm run build && npm publish --access public --dry-run)
+          done
+
+      - name: Publish @muabase packages to npm
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && !inputs.dry_run)
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [[ -z "$NODE_AUTH_TOKEN" ]]; then
+            echo "NPM_TOKEN secret is not set" >&2
+            exit 1
+          fi
+          for pkg in sdk/headless-sdk tools/muabase-mcp tools/muabase-cli; do
+            echo "=== Publishing: ${pkg} ==="
+            (cd "${pkg}" && npm run build && npm publish --access public --provenance)
+          done

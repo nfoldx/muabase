@@ -1,0 +1,13 @@
+[package]
+name = "psibase_macros"
+version.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+edition.workspace = true
+description = "Macros to support psibase development"
+license.workspace = true
+
+[dependencies]
+psibase-macros-derive.workspace = true
+psibase-rust-workspace-hack.workspace = true

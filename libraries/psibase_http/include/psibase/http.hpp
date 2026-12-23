@@ -1,0 +1,275 @@
+#pragma once
+
+#include <psibase/http_types.hpp>
+
+#include <boost/asio/local/stream_protocol.hpp>
+#include <boost/asio/ssl/context.hpp>
+#include <boost/beast/websocket/stream_fwd.hpp>
+#include <boost/type_erasure/any.hpp>
+#include <boost/type_erasure/callable.hpp>
+#include <chrono>
+#include <filesystem>
+#include <psibase/SystemContext.hpp>
+#include <psibase/trace.hpp>
+#include <shared_mutex>
+
+namespace psibase::http
+{
+   using push_transaction_result   = std::variant<TransactionTrace, std::string>;
+   using push_transaction_callback = std::function<void(push_transaction_result)>;
+
+   using push_boot_t =
+       std::function<void(std::vector<char> packed_signed_transactions, push_transaction_callback)>;
+
+   using accept_p2p_websocket1 = boost::beast::websocket::stream<tcp_stream>;
+#ifdef PSIBASE_ENABLE_SSL
+   using accept_p2p_websocket2 = boost::beast::websocket::stream<ssl_stream>;
+#endif
+   using accept_p2p_websocket3 = boost::beast::websocket::stream<local_stream>;
+
+   using accept_p2p_websocket_t = boost::type_erasure::any<boost::mpl::vector<
+       boost::type_erasure::relaxed,
+       boost::type_erasure::copy_constructible<>,
+       boost::type_erasure::constructible<boost::type_erasure::_self(boost::type_erasure::_self&&)>,
+       boost::type_erasure::callable<void(accept_p2p_websocket1&&)>,
+#ifdef PSIBASE_ENABLE_SSL
+       boost::type_erasure::callable<void(accept_p2p_websocket2&&)>,
+#endif
+       boost::type_erasure::callable<void(accept_p2p_websocket3&&)>>>;
+
+   using connect_result   = std::optional<std::string>;
+   using connect_callback = std::function<void(connect_result)>;
+   using connect_t        = std::function<void(std::vector<char>, connect_callback)>;
+
+   using get_config_result   = std::function<std::vector<char>()>;
+   using get_config_callback = std::function<void(get_config_result)>;
+   using get_config_t        = std::function<void(get_config_callback)>;
+
+   using generic_json_result   = std::variant<std::string, std::function<std::vector<char>()>>;
+   using generic_json_callback = std::function<void(generic_json_result)>;
+   using generic_json_t        = std::function<void(std::vector<char>, generic_json_callback)>;
+
+   using unlock_keyring_t = connect_t;
+   using lock_keyring_t   = connect_t;
+
+   using get_pkcs11_tokens_t = std::function<void(generic_json_callback)>;
+
+   struct http_status
+   {
+      unsigned    slow : 1;
+      unsigned    startup : 1;
+      unsigned    shutdown : 1;
+      unsigned    needgenesis : 1;
+      friend bool operator==(const http_status&, const http_status&) = default;
+   };
+   template <typename S>
+   void to_json(http_status obj, S& stream)
+   {
+      stream.write('[');
+      bool first       = true;
+      auto maybe_comma = [&]()
+      {
+         if (first)
+         {
+            first = false;
+         }
+         else
+         {
+            stream.write(',');
+         }
+      };
+      if (obj.slow)
+      {
+         maybe_comma();
+         to_json("slow", stream);
+      }
+      if (obj.startup)
+      {
+         maybe_comma();
+         to_json("startup", stream);
+      }
+      if (obj.shutdown)
+      {
+         maybe_comma();
+         to_json("shutdown", stream);
+      }
+      if (obj.needgenesis)
+      {
+         maybe_comma();
+         to_json("needgenesis", stream);
+      }
+      stream.write(']');
+   }
+   inline http_status atomic_set_field(std::atomic<http_status>& status, auto&& f)
+   {
+      auto current = status.load();
+      while (true)
+      {
+         auto next = current;
+         f(next);
+         if (next == current)
+            return next;
+         if (status.compare_exchange_weak(current, next))
+            return next;
+      }
+   }
+
+   template <bool Secure>
+   struct tcp_listen_spec
+   {
+      boost::asio::ip::tcp::endpoint endpoint;
+   };
+   using local_listen_spec = boost::asio::local::stream_protocol::endpoint;
+   using listen_spec =
+       std::variant<tcp_listen_spec<false>, tcp_listen_spec<true>, local_listen_spec>;
+   listen_spec parse_listen(const std::string& s);
+   template <bool Secure>
+   tcp_listen_spec<Secure> parse_listen_tcp(const std::string&);
+   local_listen_spec       parse_listen_local(const std::string&);
+
+   struct any_listen_spec
+   {
+      std::string                   protocol;
+      std::optional<std::string>    path;
+      std::optional<std::string>    address;
+      std::optional<unsigned short> port;
+   };
+   PSIO_REFLECT(any_listen_spec, protocol, path, address, port)
+
+   template <bool Secure, typename S>
+   void to_json(const tcp_listen_spec<Secure>& obj, S& stream)
+   {
+      stream.write('{');
+      if constexpr (Secure)
+      {
+         to_json("protocol", stream);
+         stream.write(':');
+         to_json("https", stream);
+      }
+      else
+      {
+         to_json("protocol", stream);
+         stream.write(':');
+         to_json("http", stream);
+      }
+      stream.write(',');
+      to_json("address", stream);
+      stream.write(':');
+      to_json(obj.endpoint.address().to_string(), stream);
+      stream.write(',');
+      to_json("port", stream);
+      stream.write(':');
+      to_json(obj.endpoint.port(), stream);
+      stream.write('}');
+   }
+
+   void to_json(const local_listen_spec& obj, auto& stream)
+   {
+      stream.write('{');
+      to_json("protocol", stream);
+      stream.write(':');
+      to_json("local", stream);
+      stream.write(',');
+      to_json("path", stream);
+      stream.write(':');
+      to_json(obj.path(), stream);
+      stream.write('}');
+   }
+
+   void to_json(const listen_spec& obj, auto& stream)
+   {
+      std::visit([&](const auto& obj) { to_json(obj, stream); }, obj);
+   }
+
+   void from_json(listen_spec& obj, auto& stream)
+   {
+      any_listen_spec tmp;
+      from_json(tmp, stream);
+      if (tmp.protocol == "http")
+      {
+         check(!!tmp.address, "Address expected");
+         check(!!tmp.port, "Port expected");
+         obj = tcp_listen_spec<false>{{boost::asio::ip::make_address(*tmp.address), *tmp.port}};
+      }
+      else if (tmp.protocol == "https")
+      {
+         check(!!tmp.address, "Address expected");
+         check(!!tmp.port, "Port expected");
+         obj = tcp_listen_spec<true>{{boost::asio::ip::make_address(*tmp.address), *tmp.port}};
+      }
+      else if (tmp.protocol == "local")
+      {
+         check(!!tmp.path, "Address expected");
+         obj = local_listen_spec{*tmp.path};
+      }
+   }
+
+   std::string to_string(const listen_spec&);
+
+#ifdef PSIBASE_ENABLE_SSL
+   using tls_context_ptr = std::shared_ptr<boost::asio::ssl::context>;
+#endif
+
+   struct http_config
+   {
+      uint32_t                 num_threads      = {};
+      uint32_t                 max_request_size = {};
+      std::atomic<int64_t>     idle_timeout_us  = {};
+      std::vector<listen_spec> listen           = {};
+#ifdef PSIBASE_ENABLE_SSL
+      tls_context_ptr tls_context = {};
+#endif
+      push_boot_t         push_boot_async   = {};
+      get_config_t        get_perf          = {};
+      get_config_t        get_metrics       = {};
+      get_config_t        get_keys          = {};
+      generic_json_t      new_key           = {};
+      unlock_keyring_t    unlock_keyring    = {};
+      lock_keyring_t      lock_keyring      = {};
+      get_pkcs11_tokens_t get_pkcs11_tokens       = {};
+      generic_json_t      get_state_proof         = {};
+      generic_json_t      get_realtime_sse        = {};
+      generic_json_t      dispatch_action_gateway = {};
+      generic_json_t      preview_action_gateway  = {};
+      generic_json_t      query_live_sql          = {};
+      // This contains some cached state that the reader thread might modify
+      mutable std::atomic<http_status> status;
+
+      mutable std::shared_mutex mutex;
+   };
+
+   struct server_impl;
+
+   class HttpConnector
+   {
+     public:
+      explicit HttpConnector(server_impl* state);
+      using AddSocketFn = std::function<void(const std::shared_ptr<Socket>&)>;
+      void operator()(std::span<const char> data, const AddSocketFn& add);
+
+     private:
+      server_impl* state;
+   };
+
+   class server_service : public boost::asio::execution_context::service
+   {
+     public:
+      using key_type = server_service;
+      explicit server_service(boost::asio::execution_context& ctx);
+      server_service(boost::asio::execution_context&           ctx,
+                     const std::shared_ptr<const http_config>& http_config,
+                     const std::shared_ptr<SharedState>&       sharedState);
+      void start();
+      void stop() noexcept;
+      void async_close(bool restart, std::function<void()>);
+
+      // The result must not be used after the server_service is
+      // destroyed
+      HttpConnector get_connector();
+
+     private:
+      void                         shutdown() noexcept override;
+      std::shared_ptr<server_impl> impl;
+   };
+
+}  // namespace psibase::http

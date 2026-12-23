@@ -1,0 +1,24 @@
+[package]
+name = "chainmail"
+version.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+edition.workspace = true
+publish = false
+
+[package.metadata.psibase]
+server = "chainmail"
+plugins = ["chainmail-plugin"]
+data = [{ src = "../ui/dist/", dst = "/" }]
+postinstall = [{ sender = "chainmail", service = "chainmail", method = "init" }]
+
+[dependencies]
+psibase.workspace = true
+psibase_service.workspace = true
+async-graphql.workspace = true
+serde.workspace = true
+psibase-user-workspace-hack.workspace = true
+
+[dev-dependencies]
+chainmail_package = { path = "..", version = "0.29.0" }

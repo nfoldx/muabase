@@ -1,0 +1,49 @@
+//! Interfaces for standard services
+
+pub mod accounts;
+pub mod auth_any;
+pub mod auth_delegate;
+pub mod auth_dyn;
+pub mod auth_none;
+pub mod auth_recover;
+pub mod auth_sig;
+pub mod brotli_svc;
+pub mod chainmail;
+pub mod claims;
+pub mod common_api;
+pub mod cpu_limit;
+pub mod credentials;
+pub mod custody;
+pub mod db;
+pub mod diff_adjust;
+pub mod dyn_ld;
+pub mod evaluations;
+pub mod events;
+pub mod groups;
+pub mod http_server;
+#[allow(non_snake_case)]
+pub mod invite;
+pub mod riskpool;
+#[allow(non_snake_case)]
+pub mod nft;
+pub mod packages;
+pub mod producers;
+pub mod r_events;
+pub mod registry;
+pub mod setcode;
+pub mod sites;
+pub mod staged_tx;
+pub mod symbol;
+pub mod yields;
+pub mod token_swap;
+pub mod tokens;
+pub mod transact;
+pub mod verify_sig;
+pub mod virtual_server;
+pub mod ws_auth;
+pub mod x_admin;
+pub mod x_db;
+pub mod x_http;
+pub mod x_keys;
+pub mod x_packages;
+pub mod x_sites;

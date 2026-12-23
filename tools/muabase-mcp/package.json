@@ -1,0 +1,42 @@
+{
+  "name": "@muabase/mcp",
+  "version": "1.0.0",
+  "description": "Official Model Context Protocol (MCP) server for Muabase — inspect canonical Wasm services, query VeriTrie tables via GraphQL, validate commercial invariants, dispatch actions, and verify Merkle state proofs.",
+  "type": "module",
+  "bin": {
+    "muabase-mcp": "dist/bin/muabase-mcp.mjs"
+  },
+  "exports": {
+    ".": "./dist/src/server.mjs",
+    "./catalog": "./dist/lib/catalog.mjs",
+    "./invariants": "./dist/lib/invariants.mjs",
+    "./cloud": "./dist/lib/cloud.mjs"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node ../scripts/stage-npm-package.mjs mcp",
+    "prepack": "npm run build"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tseyt/muabase.git",
+    "directory": "tools/muabase-mcp"
+  },
+  "keywords": [
+    "muabase",
+    "psibase",
+    "mcp",
+    "model-context-protocol",
+    "ai-agents",
+    "wasm",
+    "veritrie",
+    "graphql"
+  ],
+  "license": "Apache-2.0"
+}

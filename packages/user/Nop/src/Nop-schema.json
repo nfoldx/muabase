@@ -1,0 +1,13 @@
+{
+   "service": "nop",
+   "types": {},
+   "actions": {
+      "nop": {
+         "params": {
+            "Object": {}
+         }
+      }
+   },
+   "history": {},
+   "merkle": {}
+}

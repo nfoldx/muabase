@@ -1,0 +1,130 @@
+{
+  "version": "muabase.golden_vectors.v1",
+  "intentV1": {
+    "input": {
+      "service": "payrails",
+      "action": "createZakatRemittanceSplit",
+      "custodyMode": "WADIAH_TRUST",
+      "reversibility": "REVERSIBLE",
+      "params": {
+        "zakat_principal_amount": "100000",
+        "attestation_id": "1",
+        "corridor_jurisdiction": "TR",
+        "mode": "ZAKAT_TAMLIK_100",
+        "protocol_fee_deduction": "0",
+        "recipient_commitment_hash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "sadaqah_tip_amount": "0",
+        "settlement_track": "CUSTODIAL_ATOMIC"
+      },
+      "flows": [
+        {
+          "from": "donor",
+          "to": "custody-tr",
+          "amount": 100000,
+          "compartment": "ZAKAT_TRUST"
+        }
+      ]
+    },
+    "expectedPreimage": "muabase.intent.v1\nservice=payrails\naction=createZakatRemittanceSplit\ncustody_mode=WADIAH_TRUST\nreversibility=REVERSIBLE\nparams=attestation_id=1&corridor_jurisdiction=TR&mode=ZAKAT_TAMLIK_100&protocol_fee_deduction=0&recipient_commitment_hash=0x1111111111111111111111111111111111111111111111111111111111111111&sadaqah_tip_amount=0&settlement_track=CUSTODIAL_ATOMIC&zakat_principal_amount=100000\nflows=donor->custody-tr:100000:ZAKAT_TRUST\n",
+    "expectedHashHex": "b44f08325c5a924b0b62ae90c9a648f90e2f072509f6cd8a0545a28139d5064a"
+  },
+  "governedSplits": {
+    "valid": [
+      {
+        "grossCents": 18000,
+        "saasFeeBps": 500,
+        "riskPoolFeeBps": 400,
+        "custodianFeeBps": 100,
+        "expected": {
+          "ownerAmountCents": 16200,
+          "riskPoolReserveCents": 720,
+          "platformFeeCents": 900,
+          "custodianFeeCents": 180
+        }
+      },
+      {
+        "grossCents": 10000,
+        "saasFeeBps": 500,
+        "riskPoolFeeBps": 400,
+        "custodianFeeBps": 0,
+        "expected": {
+          "ownerAmountCents": 9100,
+          "riskPoolReserveCents": 400,
+          "platformFeeCents": 500,
+          "custodianFeeCents": 0
+        }
+      }
+    ],
+    "rejected": [
+      {
+        "grossCents": 18000,
+        "saasFeeBps": 501,
+        "riskPoolFeeBps": 400,
+        "custodianFeeBps": 0,
+        "reason": "Exceeds MAX_GOVERNED_SAAS_FEE_BPS (500)"
+      }
+    ]
+  },
+  "solvencyCases": [
+    {
+      "name": "zero_liabilities",
+      "totalLiabilities": 0,
+      "verifiedReserve": null,
+      "attestedAtSec": null,
+      "maxAgeSec": 3600,
+      "nowSec": 1000,
+      "expectedStatus": "SOLVENT",
+      "inflowsAllowed": true,
+      "operatorFeesAllowed": true,
+      "depositorWithdrawalsAllowed": true
+    },
+    {
+      "name": "solvent_fresh",
+      "totalLiabilities": 500000,
+      "verifiedReserve": 500000,
+      "attestedAtSec": 1000,
+      "maxAgeSec": 86400,
+      "nowSec": 2000,
+      "expectedStatus": "SOLVENT",
+      "inflowsAllowed": true,
+      "operatorFeesAllowed": true,
+      "depositorWithdrawalsAllowed": true
+    },
+    {
+      "name": "shortfall",
+      "totalLiabilities": 500000,
+      "verifiedReserve": 450000,
+      "attestedAtSec": 1000,
+      "maxAgeSec": 86400,
+      "nowSec": 2000,
+      "expectedStatus": "FROZEN_SHORTFALL",
+      "inflowsAllowed": false,
+      "operatorFeesAllowed": false,
+      "depositorWithdrawalsAllowed": true
+    },
+    {
+      "name": "stale",
+      "totalLiabilities": 500000,
+      "verifiedReserve": 500000,
+      "attestedAtSec": 1000,
+      "maxAgeSec": 3600,
+      "nowSec": 5000,
+      "expectedStatus": "FROZEN_STALE",
+      "inflowsAllowed": false,
+      "operatorFeesAllowed": false,
+      "depositorWithdrawalsAllowed": true
+    },
+    {
+      "name": "unattested_nonzero",
+      "totalLiabilities": 100000,
+      "verifiedReserve": null,
+      "attestedAtSec": null,
+      "maxAgeSec": 3600,
+      "nowSec": 5000,
+      "expectedStatus": "FROZEN_STALE",
+      "inflowsAllowed": false,
+      "operatorFeesAllowed": false,
+      "depositorWithdrawalsAllowed": true
+    }
+  ]
+}

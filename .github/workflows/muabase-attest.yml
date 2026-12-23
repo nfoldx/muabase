@@ -1,0 +1,104 @@
+name: Muabase Deliverable Attestation Bridge
+
+on:
+  pull_request:
+    types: [closed]
+  workflow_dispatch:
+    inputs:
+      bounty_id:
+        description: "Muabase bounty ID to bind into the canonical attestation digest"
+        required: true
+        type: string
+      pr_number:
+        description: "Pull request number (0 for direct dataset/commit attestation)"
+        required: false
+        default: "0"
+        type: string
+      namespace:
+        description: "Target Muabase tenant namespace account"
+        required: false
+        default: "waqf"
+        type: string
+      required_domain:
+        description: "Soulbound domain_badge required for maintainer co-signature"
+        required: false
+        default: "bounty-verifier"
+        type: string
+
+# Least-privilege permissions: zero long-lived signing keys in CI runners.
+# OIDC token provides non-PII machine provenance; human domain_badge witnesses satisfy witnessQuorum >= 2.
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  attest-deliverable:
+    name: Hash Merged Deliverable & Emit StagedTx Attestation Bundle
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository (full merge ancestry for deterministic diff & tree OID)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Mint short-lived GitHub OIDC token (zero static private keys)
+        id: oidc
+        continue-on-error: true
+        shell: bash
+        run: |
+          if [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] && [ -n "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]; then
+            TOKEN=$(curl -fsSL \
+              -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+              "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=muabase" \
+              | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); process.stdout.write(d.value || '');")
+            echo "::add-mask::${TOKEN}"
+            echo "MUABASE_OIDC_JWT=${TOKEN}" >> "$GITHUB_ENV"
+          fi
+
+      - name: Generate canonical muabase.github_attest.v1 attestation bundle
+        shell: bash
+        env:
+          PR_NUMBER: ${{ github.event_name == 'pull_request' && github.event.pull_request.number || inputs.pr_number || '0' }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
+          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          MERGE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.merge_commit_sha || '' }}
+          BOUNTY_ID: ${{ inputs.bounty_id || github.event.pull_request.number || '1' }}
+          NAMESPACE: ${{ inputs.namespace || 'waqf' }}
+          REQUIRED_DOMAIN: ${{ inputs.required_domain || 'bounty-verifier' }}
+        run: |
+          ARGS=(
+            --repo "${GITHUB_REPOSITORY}"
+            --pr "${PR_NUMBER}"
+            --bounty-id "${BOUNTY_ID}"
+            --git-dir "."
+            --head "${HEAD_SHA}"
+            --namespace "${NAMESPACE}"
+            --required-domain "${REQUIRED_DOMAIN}"
+            --witness-quorum 2
+            --out muabase-attestation.json
+            --dry-run
+          )
+          if [ -n "${BASE_SHA}" ]; then
+            ARGS+=(--base "${BASE_SHA}")
+          fi
+          if [ -n "${MERGE_SHA}" ]; then
+            ARGS+=(--merge-commit "${MERGE_SHA}")
+          fi
+          if [ -n "${MUABASE_OIDC_JWT:-}" ]; then
+            ARGS+=(--oidc-jwt-env MUABASE_OIDC_JWT)
+          fi
+          node tools/github-attest.mjs "${ARGS[@]}" > /dev/null
+          node tools/github-attest.mjs --verify muabase-attestation.json
+
+      - name: Upload verified attestation bundle for maintainer domain_badge co-signature
+        uses: actions/upload-artifact@v4
+        with:
+          name: muabase-deliverable-attestation
+          path: muabase-attestation.json
+          retention-days: 30

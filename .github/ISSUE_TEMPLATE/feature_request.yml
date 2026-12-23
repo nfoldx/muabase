@@ -1,0 +1,24 @@
+name: Feature / Modularity Proposal
+description: Propose a new capability, invariant enhancement, or architectural refactor
+title: "[Proposal]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / Motivation
+      description: What problem does this solve or what limitation exists today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the API, module boundary, or behavioral change.
+    validations:
+      required: true
+  - type: textarea
+    id: invariants
+    attributes:
+      label: Invariants & Compatibility
+      description: Any conservation rules, schema/slug impacts, or migration considerations?

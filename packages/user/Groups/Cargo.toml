@@ -1,0 +1,31 @@
+[package]
+name = "groups-pkg"
+description = "Fractal concentric groups, 3-7 peer deliberation circles, and scoped auth-dyn policies"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[package.metadata.psibase]
+package-name = "Groups"
+services = ["groups"]
+
+[package.metadata.psibase.dependencies]
+Accounts = "0.29.0"
+AuthDyn = "0.29.0"
+Credentials = "0.29.0"
+Events = "0.29.0"
+HttpServer = "0.29.0"
+StagedTx = "0.29.0"
+Transact = "0.29.0"
+
+[lib]
+path = "src/lib.rs"
+crate-type = ["rlib"]
+
+[dependencies]
+psibase.workspace = true
+groups = { path = "service", version = "0.29.0" }
+psibase-user-workspace-hack.workspace = true

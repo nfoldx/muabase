@@ -1,0 +1,8 @@
+package base64:plugin;
+
+world impl {
+    include host:client/imports;
+    include host:http/imports;
+    export url;
+    export standard;
+}

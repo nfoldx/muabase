@@ -1,0 +1,692 @@
+#![allow(non_snake_case)]
+#[psibase::service_tables]
+pub mod tables {
+    use async_graphql::SimpleObject;
+    use psibase::{
+        abort_message, get_sender, AccountNumber, Memo, Pack, ServiceWrapper, Table, ToSchema,
+        Unpack,
+    };
+    use serde::{Deserialize, Serialize};
+
+    use async_graphql::ComplexObject;
+
+    pub type NID = u32;
+
+    pub const MINTED: u8 = 0;
+    pub const BURNED: u8 = 1;
+    pub const CREDITED: u8 = 2;
+    pub const DEBITED: u8 = 3;
+    pub const UNCREDITED: u8 = 4;
+
+    #[table(name = "ConfigTable", index = 0)]
+    #[derive(Pack, Unpack, ToSchema, Serialize, Deserialize, Debug)]
+    pub struct ConfigRow {
+        pub next_id: NID,
+    }
+
+    impl ConfigRow {
+        #[primary_key]
+        fn pk(&self) {}
+
+        pub fn add() {
+            assert!(Self::get().is_none(), "config row already exists");
+            let new_instance = Self { next_id: 0 };
+            new_instance.save();
+        }
+
+        pub fn get() -> Option<Self> {
+            ConfigTable::read().get_index_pk().get(&())
+        }
+
+        pub fn get_assert() -> Self {
+            Self::get().expect("config row does not exist")
+        }
+
+        pub fn get_next_id(&mut self) -> NID {
+            let next_id = Nft::first_available_id(self.next_id.wrapping_add(1));
+            self.next_id = next_id;
+            self.save();
+            next_id
+        }
+
+        fn save(&self) {
+            ConfigTable::read_write().put(&self).unwrap();
+        }
+    }
+
+    #[table(name = "NftTable", index = 1)]
+    #[derive(Pack, Unpack, ToSchema, Serialize, Deserialize, Debug, Clone, PartialEq, SimpleObject)]
+    pub struct Nft {
+        #[primary_key]
+        pub id: NID,
+        pub issuer: AccountNumber,
+        pub owner: AccountNumber,
+    }
+
+    #[derive(PartialEq)]
+    pub enum NftStatus {
+        Available,
+        Burned,
+        Active(Nft),
+    }
+
+    impl Nft {
+        #[secondary_key(1)]
+        fn by_owner(&self) -> (AccountNumber, AccountNumber, NID) {
+            (self.owner, self.issuer, self.id)
+        }
+
+        #[secondary_key(2)]
+        fn by_issuer(&self) -> (AccountNumber, AccountNumber, NID) {
+            (self.issuer, self.owner, self.id)
+        }
+
+        pub fn get(nft_id: NID) -> Option<Self> {
+            NftTable::read().get_index_pk().get(&nft_id)
+        }
+
+        pub fn status(id: NID) -> NftStatus {
+            if let Some(nft) = Self::get(id) {
+                NftStatus::Active(nft)
+            } else if Burned::contains(id) {
+                NftStatus::Burned
+            } else {
+                NftStatus::Available
+            }
+        }
+
+        /// First id at or after `begin` that mint can create. Wraps, and never returns 0.
+        pub fn first_available_id(begin: NID) -> NID {
+            let mut id = if begin == 0 { 1 } else { begin };
+            let start = id;
+            loop {
+                if Self::status(id) == NftStatus::Available {
+                    return id;
+                }
+                id = id.wrapping_add(1);
+                if id == 0 {
+                    id = 1;
+                }
+                if id == start {
+                    abort_message("no NFT id available");
+                }
+            }
+        }
+
+        pub fn check_is_owner(&self, account: AccountNumber) {
+            assert_eq!(self.owner, account, "Missing required authority");
+        }
+
+        pub fn get_assert(nft_id: NID) -> Self {
+            match Self::status(nft_id) {
+                NftStatus::Active(nft) => nft,
+                NftStatus::Burned => abort_message("NFT was burned"),
+                NftStatus::Available => abort_message("NFT does not exist"),
+            }
+        }
+
+        pub fn new(sender: AccountNumber, id: NID) -> Self {
+            Self {
+                id,
+                issuer: sender,
+                owner: sender,
+            }
+        }
+
+        pub fn add(id: Option<NID>) -> Self {
+            let sender = get_sender();
+            let id = match id {
+                Some(id) => {
+                    assert!(id != 0, "NFT ID invalid");
+                    match Self::status(id) {
+                        NftStatus::Available => id,
+                        NftStatus::Active(_) | NftStatus::Burned => {
+                            abort_message("NFT ID already taken")
+                        }
+                    }
+                }
+                None => ConfigRow::get_assert().get_next_id(),
+            };
+            let nft = Self::new(sender, id);
+            nft.save();
+            super::Wrapper::emit().history().ownerChange(
+                nft.id,
+                MINTED,
+                sender,
+                super::Wrapper::SERVICE,
+                "Minted".into(),
+            );
+            nft
+        }
+
+        pub fn burn(&self) {
+            assert!(
+                CreditRecord::get(self.id).is_none(),
+                "cannot burn nft while credited"
+            );
+            super::Wrapper::emit().history().ownerChange(
+                self.id,
+                BURNED,
+                self.owner,
+                super::Wrapper::SERVICE,
+                "Burned".into(),
+            );
+            Burned::add(self.id);
+            self.erase();
+        }
+
+        pub fn set_owner(&mut self, owner: AccountNumber) {
+            self.owner = owner;
+            self.save();
+        }
+
+        fn erase(&self) {
+            NftTable::read_write().erase(&self.id);
+        }
+
+        fn save(&self) {
+            NftTable::read_write().put(&self).unwrap()
+        }
+    }
+
+    #[table(name = "NftHolderTable", index = 2)]
+    #[derive(Pack, Unpack, ToSchema, Serialize, Deserialize, SimpleObject, Debug, Clone)]
+    pub struct NftHolder {
+        #[primary_key]
+        pub account: AccountNumber,
+        pub autodebit: bool,
+    }
+
+    #[table(name = "CreditTable", index = 3)]
+    #[derive(Pack, Unpack, ToSchema, Serialize, Deserialize, Debug, Clone, SimpleObject)]
+    #[allow(non_snake_case)]
+    pub struct CreditRecord {
+        #[primary_key]
+        pub nftId: NID,
+        pub creditor: AccountNumber,
+        pub debitor: AccountNumber,
+    }
+
+    impl CreditRecord {
+        #[secondary_key(1)]
+        fn by_creditor(&self) -> (AccountNumber, NID) {
+            (self.creditor, self.nftId)
+        }
+
+        #[secondary_key(2)]
+        fn by_debitor(&self) -> (AccountNumber, NID) {
+            (self.debitor, self.nftId)
+        }
+
+        fn new(nftId: NID, creditor: AccountNumber, debitor: AccountNumber) -> Self {
+            Self {
+                nftId,
+                creditor,
+                debitor,
+            }
+        }
+
+        pub fn get(nft_id: NID) -> Option<Self> {
+            CreditTable::read().get_index_pk().get(&nft_id)
+        }
+
+        pub fn add(
+            nft_id: NID,
+            creditor: AccountNumber,
+            debitor: AccountNumber,
+            memo: Memo,
+        ) -> Self {
+            assert!(
+                Self::get(nft_id).is_none(),
+                "NFT already credited to an account"
+            );
+            assert!(
+                creditor != debitor,
+                "Creditor and debitor cannot be the same",
+            );
+            psibase::services::accounts::Wrapper::call()
+                .getAccount(debitor)
+                .expect("Receiver DNE");
+
+            if let Some(asset) = NftAssetConfig::get(nft_id) {
+                let holder_has_badge = match asset.required_domain_badge.as_deref().map(str::trim) {
+                    Some(badge) if !badge.is_empty() => {
+                        psibase::services::credentials::Wrapper::call()
+                            .hasDomainBadge(debitor, badge.to_string())
+                    }
+                    _ => false,
+                };
+                super::service::enforce_nft_badge_gate(
+                    &asset.required_domain_badge,
+                    holder_has_badge,
+                );
+            }
+
+            let new_instance = Self::new(nft_id, creditor, debitor);
+            new_instance.save();
+
+            super::Wrapper::emit().history().ownerChange(
+                new_instance.nftId,
+                CREDITED,
+                creditor,
+                debitor,
+                memo,
+            );
+
+            UserPending::add(creditor, debitor, nft_id);
+
+            new_instance
+        }
+
+        pub fn debit(&self, memo: Memo) {
+            Nft::get_assert(self.nftId).set_owner(self.debitor);
+
+            super::Wrapper::emit().history().ownerChange(
+                self.nftId,
+                DEBITED,
+                self.debitor,
+                self.creditor,
+                memo,
+            );
+
+            UserPending::remove(self.creditor, self.debitor, self.nftId);
+            self.erase();
+        }
+
+        pub fn uncredit(&self, memo: Memo) {
+            assert!(
+                Nft::get_assert(self.nftId).owner == get_sender(),
+                "Only the creditor may perform this action",
+            );
+
+            super::Wrapper::emit().history().ownerChange(
+                self.nftId,
+                UNCREDITED,
+                self.creditor,
+                self.debitor,
+                memo,
+            );
+
+            UserPending::remove(self.creditor, self.debitor, self.nftId);
+            self.erase();
+        }
+
+        fn save(&self) {
+            CreditTable::read_write().put(&self).unwrap();
+        }
+
+        fn erase(&self) {
+            CreditTable::read_write().erase(&self.nftId);
+        }
+    }
+
+    #[table(name = "UserPendingTable", index = 4)]
+    #[derive(Pack, Unpack, ToSchema, Serialize, Deserialize, Debug, Clone, SimpleObject)]
+    #[allow(non_snake_case)]
+    #[graphql(complex)]
+    pub struct UserPending {
+        pub user: AccountNumber,
+        pub nft_id: NID,
+    }
+
+    impl UserPending {
+        #[primary_key]
+        fn by_pk(&self) -> (AccountNumber, NID) {
+            (self.user, self.nft_id)
+        }
+
+        fn new(user: AccountNumber, nft_id: NID) -> Self {
+            Self { user, nft_id }
+        }
+
+        fn add(creditor: AccountNumber, debitor: AccountNumber, nft_id: NID) {
+            Self::new(creditor, nft_id).save();
+            Self::new(debitor, nft_id).save();
+        }
+
+        fn save(&self) {
+            UserPendingTable::read_write().put(&self).unwrap();
+        }
+
+        fn remove(creditor: AccountNumber, debitor: AccountNumber, nft_id: NID) {
+            let table = UserPendingTable::read_write();
+            table.erase(&(creditor, nft_id));
+            table.erase(&(debitor, nft_id));
+        }
+    }
+
+    #[ComplexObject]
+    impl UserPending {
+        pub async fn credit(&self) -> CreditRecord {
+            CreditTable::with_service(crate::Wrapper::SERVICE)
+                .get_index_pk()
+                .get(&self.nft_id)
+                .unwrap()
+        }
+    }
+
+    #[table(name = "BurnedTable", index = 5)]
+    #[derive(Pack, Unpack, ToSchema, Serialize, Deserialize, Debug, Clone)]
+    pub struct Burned {
+        #[primary_key]
+        pub id: NID,
+    }
+
+    impl Burned {
+        pub fn get(id: NID) -> Option<Self> {
+            BurnedTable::read().get_index_pk().get(&id)
+        }
+
+        pub fn contains(id: NID) -> bool {
+            Self::get(id).is_some()
+        }
+
+        fn add(id: NID) {
+            BurnedTable::read_write().put(&Self { id }).unwrap();
+        }
+    }
+
+    fn account_has_service(account: AccountNumber) -> bool {
+        let native = psibase::KvHandle::new(psibase::DbId::Native, &[], psibase::KvMode::Read);
+        let key = (
+            psibase::CODE_TABLE,
+            psibase::NATIVE_TABLE_PRIMARY_INDEX,
+            account,
+        );
+        psibase::kv_get::<psibase::CodeRow, _>(&native, &key)
+            .unwrap()
+            .is_some_and(|row| row.codeHash != psibase::Checksum256::default())
+    }
+
+    impl NftHolder {
+        fn new(account: AccountNumber) -> Self {
+            Self {
+                account,
+                autodebit: !account_has_service(account),
+            }
+        }
+
+        fn get(account: AccountNumber) -> Option<Self> {
+            NftHolderTable::read().get_index_pk().get(&account)
+        }
+
+        pub fn get_or_new(account: AccountNumber) -> Self {
+            Self::get(account).unwrap_or_else(|| Self::new(account))
+        }
+
+        pub fn set(account: AccountNumber, autodebit: bool) {
+            NftHolderTable::read_write()
+                .put(&Self { account, autodebit })
+                .unwrap();
+        }
+
+        /// Drop a stored setting so the next read uses the default.
+        pub fn remove(account: AccountNumber) {
+            NftHolderTable::read_write().erase(&account);
+        }
+    }
+
+    /// Asset Pool Physical Asset NFT metadata and badge gating
+    #[table(name = "NftAssetConfigTable", index = 6)]
+    #[derive(Pack, Unpack, ToSchema, Serialize, Deserialize, Debug, Clone, SimpleObject)]
+    pub struct NftAssetConfig {
+        pub nft_id: NID,
+        pub legal_wrapper_hash: psibase::Checksum256,
+        pub required_domain_badge: Option<String>,
+        pub tangible_ratio_bps: u16,
+        pub custodian_account: AccountNumber,
+        pub charity_sink_account: AccountNumber,
+    }
+    impl NftAssetConfig {
+        #[primary_key]
+        fn pk(&self) -> NID {
+            self.nft_id
+        }
+
+        pub fn get(nft_id: NID) -> Option<Self> {
+            NftAssetConfigTable::read().get_index_pk().get(&nft_id)
+        }
+    }
+    pub type NftRwaConfig = NftAssetConfig;
+    pub type NftRwaConfigTable = NftAssetConfigTable;
+}
+
+#[psibase::service(name = "nft", tables = "tables", recursive = true)]
+pub mod service {
+    use crate::tables::*;
+    use psibase::{
+        get_sender, services::events, AccountNumber, EventDb, Memo, MethodNumber, ServiceWrapper,
+        Table,
+    };
+
+    pub type NID = u32;
+
+    pub use crate::tables::{BURNED, CREDITED, DEBITED, MINTED, UNCREDITED};
+
+    #[action]
+    fn init() {
+        if ConfigRow::get().is_none() {
+            ConfigRow::add();
+
+            let add_index = |column: u8| {
+                events::Wrapper::call().addIndex(
+                    EventDb::HistoryEvent,
+                    Wrapper::SERVICE,
+                    MethodNumber::from("ownerChange"),
+                    column,
+                );
+            };
+
+            add_index(0); // nftId
+            add_index(2); // account
+            add_index(3); // counter_party
+        }
+    }
+
+    #[pre_action(exclude(init))]
+    fn check_init() {
+        ConfigRow::get().expect("service not initialized");
+    }
+
+    #[action]
+    pub fn mint(nftId: Option<NID>) -> NID {
+        Nft::add(nftId).id
+    }
+
+    #[action]
+    pub fn burn(nftId: NID) {
+        let nft = Nft::get_assert(nftId);
+        nft.check_is_owner(get_sender());
+        nft.burn();
+    }
+
+    #[action]
+    pub fn credit(nft_id: NID, debitor: AccountNumber, memo: Memo) {
+        let creditor = get_sender();
+        Nft::get_assert(nft_id).check_is_owner(creditor);
+        CreditRecord::add(nft_id, creditor, debitor, memo);
+    }
+
+    #[action]
+    pub fn transfer(nft_id: NID, debitor: AccountNumber, memo: Memo) {
+        let creditor = get_sender();
+        Nft::get_assert(nft_id).check_is_owner(creditor);
+
+        let credit_record = CreditRecord::add(nft_id, creditor, debitor, memo.clone());
+        if NftHolder::get_or_new(debitor).autodebit {
+            credit_record.debit(memo);
+        }
+    }
+
+    #[action]
+    fn getNftHolder(account: AccountNumber) -> NftHolder {
+        NftHolder::get_or_new(account)
+    }
+
+    #[action]
+    fn getCredRecord(nftId: NID) -> Option<CreditRecord> {
+        CreditRecord::get(nftId)
+    }
+
+    #[action]
+    pub fn uncredit(nftId: NID, memo: Memo) {
+        CreditRecord::get(nftId)
+            .expect("Nothing to uncredit. Must first credit.")
+            .uncredit(memo);
+    }
+
+    #[action]
+    pub fn debit(nftId: NID, memo: Memo) {
+        let credit_record = CreditRecord::get(nftId).expect(&format!(
+            "{} has no pending nft {} to debit.",
+            get_sender().to_string(),
+            nftId.to_string()
+        ));
+        assert_eq!(
+            credit_record.debitor,
+            get_sender(),
+            "Missing required authority",
+        );
+        credit_record.debit(memo);
+    }
+
+    /// Set the sender's auto-debit flag, or clear it.
+    ///
+    /// `Some` stores the choice. `None` deletes the row so the account
+    /// falls back to the default: on for a user, off for a service.
+    #[action]
+    pub fn setAutoDebit(autodebit: Option<bool>) {
+        let account = get_sender();
+        match autodebit {
+            Some(value) => NftHolder::set(account, value),
+            None => NftHolder::remove(account),
+        }
+    }
+
+    #[action]
+    pub fn getNft(nftId: NID) -> Option<Nft> {
+        Nft::get(nftId)
+    }
+
+    #[action]
+    pub fn exists(nftId: NID) -> bool {
+        Nft::get(nftId).is_some()
+    }
+
+    pub const MIN_TANGIBLE_RATIO_BPS: u16 = 5_100;
+    pub const MAX_BPS: u16 = 10_000;
+
+    /// Pure domain guard for NftAssetConfig invariants.
+    pub fn validate_nft_asset_config(config: &NftAssetConfig) {
+        assert!(
+            (MIN_TANGIBLE_RATIO_BPS..=MAX_BPS).contains(&config.tangible_ratio_bps),
+            "Tangible backing ratio must be within {}..={} bps (51%..=100% tangible backing)",
+            MIN_TANGIBLE_RATIO_BPS,
+            MAX_BPS
+        );
+        if let Some(ref badge) = config.required_domain_badge {
+            assert!(
+                !badge.trim().is_empty(),
+                "required_domain_badge must be non-empty when provided"
+            );
+        }
+    }
+
+    /// Configures RWA NFT physical asset metadata and badge gating
+    #[action]
+    pub fn configureRwaNft(config: NftRwaConfig) {
+        let mut config = config;
+        let nft = Nft::get_assert(config.nft_id);
+        nft.check_is_owner(get_sender());
+        config.required_domain_badge = config.required_domain_badge.and_then(|d| {
+            let trimmed = d.trim().to_string();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed)
+            }
+        });
+        validate_nft_asset_config(&config);
+        NftRwaConfigTable::read_write().put(&config).unwrap();
+    }
+
+    /// Fetches RWA NFT configuration
+    #[action]
+    pub fn getNftRwaConfig(nftId: NID) -> Option<NftRwaConfig> {
+        NftRwaConfig::get(nftId)
+    }
+
+    #[event(history)]
+    pub fn ownerChange(
+        nftId: NID,
+        action: u8,
+        account: AccountNumber,
+        counter_party: AccountNumber,
+        memo: Memo,
+    ) {
+    }
+
+    pub fn enforce_nft_badge_gate(
+        required_domain_badge: &Option<String>,
+        holder_has_badge: bool,
+    ) {
+        if let Some(badge) = required_domain_badge {
+            let clean = badge.trim();
+            if !clean.is_empty() {
+                assert!(
+                    holder_has_badge,
+                    "Receiver does not hold required active domain badge '{}'",
+                    clean
+                );
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::service::{enforce_nft_badge_gate, validate_nft_asset_config};
+    use super::tables::NftAssetConfig;
+
+    #[test]
+    fn test_nft_badge_gate_allows_qualified_or_ungated_receiver() {
+        enforce_nft_badge_gate(&Some("rwa-custodian".to_string()), true);
+        enforce_nft_badge_gate(&None, false);
+        enforce_nft_badge_gate(&Some("   ".to_string()), false);
+    }
+
+    #[test]
+    #[cfg(not(target_family = "wasm"))]
+    #[should_panic(expected = "Receiver does not hold required active domain badge 'rwa-custodian'")]
+    fn test_nft_badge_gate_rejects_unqualified_receiver() {
+        enforce_nft_badge_gate(&Some("rwa-custodian".to_string()), false);
+    }
+
+    #[test]
+    fn given_valid_nft_asset_config_when_validated_then_passes() {
+        let cfg = NftAssetConfig {
+            nft_id: 1,
+            legal_wrapper_hash: psibase::Checksum256::from([2u8; 32]),
+            required_domain_badge: Some("rwa-custodian".to_string()),
+            tangible_ratio_bps: 10_000,
+            custodian_account: psibase::account!("custodian"),
+            charity_sink_account: psibase::account!("waqf-sink"),
+        };
+        validate_nft_asset_config(&cfg);
+    }
+
+    #[test]
+    #[cfg(not(target_family = "wasm"))]
+    #[should_panic(expected = "Tangible backing ratio must be within 5100..=10000 bps")]
+    fn given_tangible_ratio_above_10000_when_validating_nft_config_then_rejected() {
+        let cfg = NftAssetConfig {
+            nft_id: 1,
+            legal_wrapper_hash: psibase::Checksum256::from([2u8; 32]),
+            required_domain_badge: Some("rwa-custodian".to_string()),
+            tangible_ratio_bps: 10_001,
+            custodian_account: psibase::account!("custodian"),
+            charity_sink_account: psibase::account!("waqf-sink"),
+        };
+        validate_nft_asset_config(&cfg);
+    }
+}
