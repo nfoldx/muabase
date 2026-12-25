@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { generateKeyPairSync, sign as cryptoSign } from 'node:crypto';
 import {
   buildCheckpointAnchorBundle,
+  detectAnchorEquivocation,
   evmFunctionSelector,
   keccak256Hex,
   verifyCheckpointAnchorBundle,
@@ -85,4 +87,41 @@ test('GIVEN invalid blockNum, version, byte length, or tampered action fields WH
   const tamperedLength = structuredClone(valid);
   tamperedLength.bitcoinOpReturnBytes = 80;
   assert.equal(verifyCheckpointAnchorBundle(tamperedLength).valid, false);
+});
+
+test('GIVEN Ed25519 signed checkpoint anchors WHEN verifying headerSignature, monotonic blockNum, and equivocation THEN valid passes and forgery/rollback/equivocation are detected', () => {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const pubPem = publicKey.export({ type: 'spki', format: 'pem' });
+  const blockId = '00000064' + 'a'.repeat(56);
+  const stateRoot = 'b'.repeat(64);
+  const payload = Buffer.from(`muabase.header.v1:100:${blockId}:qirim-ist-1:${stateRoot}`, 'utf8');
+  const sigHex = cryptoSign(null, payload, privateKey).toString('hex');
+
+  const signed = buildCheckpointAnchorBundle({
+    chainId: 'muabase-corridor-1',
+    blockNum: 100,
+    blockId,
+    producer: 'qirim-ist-1',
+    stateRoot,
+    headerSignature: sigHex,
+    targetChain: 'bitcoin_op_return',
+  });
+
+  assert.equal(verifyCheckpointAnchorBundle(signed, { publicKeyPem: pubPem, minBlockNum: 100 }).valid, true);
+  assert.equal(verifyCheckpointAnchorBundle(signed, { publicKeyPem: pubPem, minBlockNum: 101 }).valid, false);
+
+  const forged = structuredClone(signed);
+  forged.headerSignature = '00'.repeat(64);
+  assert.equal(verifyCheckpointAnchorBundle(forged, { publicKeyPem: pubPem }).valid, false);
+
+  const conflicting = buildCheckpointAnchorBundle({
+    chainId: 'muabase-corridor-1',
+    blockNum: 100,
+    blockId,
+    producer: 'qirim-ist-1',
+    stateRoot: 'c'.repeat(64),
+    targetChain: 'bitcoin_op_return',
+  });
+  assert.equal(detectAnchorEquivocation(signed, signed).equivocation, false);
+  assert.equal(detectAnchorEquivocation(signed, conflicting).equivocation, true);
 });

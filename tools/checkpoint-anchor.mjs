@@ -4,7 +4,7 @@
 // payloads (Bitcoin OP_RETURN, EVM calldata, transparency log entry) and emits the exact
 // `psibase push` action array for `producers::recordExternalAnchor`.
 
-import { createHash } from 'node:crypto';
+import { createHash, verify as cryptoVerify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -226,13 +226,66 @@ function actionsMatch(actual, expected) {
   return true;
 }
 
-export function verifyCheckpointAnchorBundle(bundle) {
+export function detectAnchorEquivocation(anchorA, anchorB) {
+  if (!anchorA || !anchorB) return { equivocation: false };
+  if (anchorA.blockNum !== anchorB.blockNum) return { equivocation: false };
+  const rootA = cleanHex32(anchorA.stateRoot, 'anchorA.stateRoot');
+  const rootB = cleanHex32(anchorB.stateRoot, 'anchorB.stateRoot');
+  const idA = cleanHex32(anchorA.blockId, 'anchorA.blockId');
+  const idB = cleanHex32(anchorB.blockId, 'anchorB.blockId');
+  if (rootA !== rootB || idA !== idB) {
+    return {
+      equivocation: true,
+      blockNum: anchorA.blockNum,
+      reason: `Equivocation at blockNum ${anchorA.blockNum}: conflicting stateRoot or blockId`,
+    };
+  }
+  return { equivocation: false };
+}
+
+export function verifyCheckpointAnchorBundle(bundle, options = {}) {
   try {
     if (!bundle || typeof bundle !== 'object') {
       return { valid: false, reason: 'Checkpoint anchor bundle must be an object' };
     }
     if (bundle.version !== CHECKPOINT_ANCHOR_VERSION) {
       return { valid: false, reason: `Unsupported checkpoint anchor version: ${bundle.version}` };
+    }
+    if (options.minBlockNum !== undefined && bundle.blockNum < options.minBlockNum) {
+      return {
+        valid: false,
+        reason: `Non-monotonic blockNum rollback: got ${bundle.blockNum}, expected >= ${options.minBlockNum}`,
+      };
+    }
+    if (options.requireSignature || options.publicKeyPem) {
+      const rawSig = String(bundle.headerSignature ?? '').trim();
+      if (!rawSig) {
+        return { valid: false, reason: 'Missing required headerSignature on checkpoint anchor' };
+      }
+      if (options.publicKeyPem) {
+        const cleanRoot = cleanHex32(bundle.stateRoot, 'stateRoot');
+        const cleanId = cleanHex32(bundle.blockId, 'blockId');
+        const payload = Buffer.from(
+          `muabase.header.v1:${bundle.blockNum}:${cleanId}:${bundle.producer ?? ''}:${cleanRoot}`,
+          'utf8',
+        );
+        const sigBytes = /^[0-9a-fA-F]+$/.test(rawSig.replace(/^0x/i, ''))
+          ? Buffer.from(rawSig.replace(/^0x/i, ''), 'hex')
+          : Buffer.from(rawSig, 'base64');
+        let sigOk = false;
+        try {
+          sigOk = cryptoVerify(null, payload, options.publicKeyPem, sigBytes);
+        } catch {
+          try {
+            sigOk = cryptoVerify('sha256', payload, options.publicKeyPem, sigBytes);
+          } catch {
+            sigOk = false;
+          }
+        }
+        if (!sigOk) {
+          return { valid: false, reason: 'Invalid cryptographic headerSignature on checkpoint anchor' };
+        }
+      }
     }
     const recomputed = buildCheckpointAnchorBundle({
       chainId: bundle.chainId,

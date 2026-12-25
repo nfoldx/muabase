@@ -5,7 +5,7 @@
 //   - veritrie.diff_proof.v1  (sparse skeleton state-transition pre_root -> post_root)
 // Cryptographically mirrors libraries/veritrie/src/merkle_verify.cpp and detail/merkle_hash.hpp (domain tags 0x01/0x02/0x03).
 
-import { createHash } from 'node:crypto';
+import { createHash, verify as cryptoVerify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -961,10 +961,76 @@ export function verifyDiffProof(bundle, options = {}) {
   }
 }
 
+export const HEADER_SIGNATURE_DOMAIN = 'muabase.header.v1';
+
+export function headerSignaturePayload(anchor) {
+  const blockNum = anchor?.blockNum;
+  const blockId = String(anchor?.blockId ?? '').toLowerCase();
+  const producer = String(anchor?.producer ?? '');
+  const stateRoot = String(anchor?.stateRoot ?? '').replace(/^0x/i, '').toLowerCase();
+  return Buffer.from(`${HEADER_SIGNATURE_DOMAIN}:${blockNum}:${blockId}:${producer}:${stateRoot}`, 'utf8');
+}
+
+export function verifyAnchorHeader(anchor, options = {}) {
+  if (!anchor || typeof anchor !== 'object') {
+    return { valid: false, reason: 'Missing proof anchor object' };
+  }
+  if (!Number.isInteger(anchor.blockNum) || anchor.blockNum < 0) {
+    return { valid: false, reason: `Invalid anchor.blockNum: ${anchor.blockNum}` };
+  }
+  if (options.minBlockNum !== undefined) {
+    if (!Number.isInteger(options.minBlockNum) || options.minBlockNum < 0) {
+      return { valid: false, reason: `Invalid minBlockNum option: ${options.minBlockNum}` };
+    }
+    if (anchor.blockNum < options.minBlockNum) {
+      return {
+        valid: false,
+        reason: `Non-monotonic blockNum rollback: got ${anchor.blockNum}, expected >= ${options.minBlockNum}`,
+      };
+    }
+  }
+  if (options.expectedProducer && anchor.producer !== options.expectedProducer) {
+    return {
+      valid: false,
+      reason: `Anchor producer mismatch: got '${anchor.producer}', expected '${options.expectedProducer}'`,
+    };
+  }
+  if (options.requireSignature || options.publicKeyPem) {
+    const rawSig = String(anchor.headerSignature ?? '').trim();
+    if (!rawSig) {
+      return { valid: false, reason: 'Missing required anchor.headerSignature' };
+    }
+    if (options.publicKeyPem) {
+      const sigBytes = /^[0-9a-fA-F]+$/.test(rawSig.replace(/^0x/i, ''))
+        ? hexToBytes(rawSig)
+        : Buffer.from(rawSig, 'base64');
+      const payload = headerSignaturePayload(anchor);
+      let verified = false;
+      try {
+        verified = cryptoVerify(null, payload, options.publicKeyPem, sigBytes);
+      } catch {
+        try {
+          verified = cryptoVerify('sha256', payload, options.publicKeyPem, sigBytes);
+        } catch {
+          verified = false;
+        }
+      }
+      if (!verified) {
+        return { valid: false, reason: 'Invalid cryptographic anchor.headerSignature' };
+      }
+    }
+  }
+  return { valid: true };
+}
+
 export function verifyAnchoredProof(bundle, options = {}) {
   try {
     if (!bundle || typeof bundle !== 'object') {
       return { valid: false, reason: 'Invalid proof bundle' };
+    }
+    if (bundle.anchor && (options.minBlockNum !== undefined || options.publicKeyPem || options.requireSignature || options.expectedProducer)) {
+      const headerCheck = verifyAnchorHeader(bundle.anchor, options);
+      if (!headerCheck.valid) return headerCheck;
     }
     if (bundle.version === RANGE_PROOF_VERSION) {
       return verifyRangeProof(bundle, options);
