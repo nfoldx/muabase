@@ -1,0 +1,15 @@
+# Rust-native Muabase node image (ghcr.io/nfoldx/muanode)
+# Replaces legacy C++ Dockerfile.psinode.
+FROM rust:1.86-bookworm AS builder
+WORKDIR /workspace
+COPY . /workspace
+RUN cargo build --release --manifest-path muabase/rust/Cargo.toml --bin muanode --bin muabase
+
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY --from=builder /workspace/muabase/rust/target/release/muanode /usr/local/bin/muanode
+COPY --from=builder /workspace/muabase/rust/target/release/muabase /usr/local/bin/muabase
+ENV MUABASE_NODE_MODE=anchor
+ENV MUABASE_BIND_ADDR=0.0.0.0:8080
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/muanode"]
