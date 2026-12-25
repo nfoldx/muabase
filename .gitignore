@@ -48,6 +48,10 @@ Thumbs.db
 /libraries/veritrie/
 psinode_db
 psinode_db_secure
+muanode_db
+muanode_db_secure
+*.exe
+*.pdb
 /db
 db_secure
 __pycache__
