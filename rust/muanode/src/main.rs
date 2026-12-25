@@ -1,4 +1,4 @@
-use muanode::{build_router, NodeMode, NodeState};
+use muanode::{build_router, ConsensusEngine, NodeMode, NodeState, QuorumBftEngine, ValidatorSeat};
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -13,7 +13,21 @@ async fn main() {
     let bind = std::env::var("MUABASE_BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:8080".into());
     let producer = std::env::var("MUABASE_PRODUCER").unwrap_or_else(|_| "muanode-local".into());
 
-    let state = Arc::new(NodeState::new(mode, producer, None).expect("failed to initialize muanode"));
+    let consensus: Option<Arc<dyn ConsensusEngine>> = if mode == NodeMode::Bft {
+        Some(Arc::new(QuorumBftEngine {
+            validators: vec![
+                ValidatorSeat { id: "v1".into(), org: "org-a".into(), provider: "hetzner".into() },
+                ValidatorSeat { id: "v2".into(), org: "org-b".into(), provider: "ovh".into() },
+                ValidatorSeat { id: "v3".into(), org: "org-c".into(), provider: "baremetal".into() },
+                ValidatorSeat { id: "v4".into(), org: "org-d".into(), provider: "hetzner".into() },
+            ],
+        }))
+    } else {
+        None
+    };
+
+    let state =
+        Arc::new(NodeState::new(mode, producer, consensus).expect("failed to initialize muanode"));
     let app = build_router(state);
     let addr: SocketAddr = bind.parse().expect("invalid MUABASE_BIND_ADDR");
     println!("muanode listening on http://{addr} (mode={mode:?})");

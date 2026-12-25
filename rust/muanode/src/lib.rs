@@ -10,7 +10,8 @@
 
 use axum::{
     extract::{Query, State},
-    http::StatusCode,
+    http::{header, StatusCode},
+    response::IntoResponse,
     routing::{get, post},
     Json, Router,
 };
@@ -281,10 +282,20 @@ async fn live_sql_handler(
     Ok(Json(json!({ "rows": rows })))
 }
 
+async fn diff_sse_handler(State(state): State<Arc<NodeState>>) -> impl IntoResponse {
+    let mut rx = state.diff_bus.subscribe();
+    let body = match rx.try_recv() {
+        Ok(payload) => format!("event: diff_proof\ndata: {payload}\n\n"),
+        Err(_) => "event: keepalive\ndata: {}\n\n".to_string(),
+    };
+    ([(header::CONTENT_TYPE, "text/event-stream")], body)
+}
+
 pub fn build_router(state: Arc<NodeState>) -> Router {
     Router::new()
         .route("/native/status", get(status_handler))
         .route("/native/proof/state", get(proof_handler))
+        .route("/native/events/diff", get(diff_sse_handler))
         .route("/native/sql", post(live_sql_handler))
         .with_state(state)
 }
