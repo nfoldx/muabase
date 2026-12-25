@@ -18,6 +18,30 @@ Welcome, AI coding agent! This repository is **Muabase**, a verifiable, real-tim
    node tools/muabase-cli/bin/muabase.mjs setup --target all --dry-run
    ```
 
+## Rust-Native Trust-Tiered Architecture & Decisions (`nfoldx`)
+
+Muabase is organized under `github.com/nfoldx` into a strict **Zone 1 Verifiable Core** (`veritrie`, `verivm`, `veripack`) powering the Rust-native **`muanode`** and explicit outer trust tiers:
+
+```mermaid
+flowchart LR
+    VPack["nfoldx/veripack (Canonical Float-Free Codec)"] --> Node["muanode + muabase_core"]
+    VVm["nfoldx/verivm (Stock Wasmtime + Wasmi Oracle)"] --> Node
+    VTrie["nfoldx/veritrie (Rust COW-ART + Merkle Proofs)"] --> Node
+    Node -->|"state_proof.v1 + MUA1"| Watch["mua-watch (Falsifiable Edge)"]
+    Node -->|"proof_receipt.v1"| Attest["mua-attest (Attested Edge)"]
+    Node -->|"diff_proof.v1"| Replica["mua-replica (Auditable Replica)"]
+```
+
+- **Strict `Veri-` naming:** Reserve `Veri-` strictly for Zone 1 provable primitives (`veritrie`, `verivm`, `veripack`). Never use `Veri-` on outer tiers (`mua-watch`, `mua-attest`, `mua-replica`) and never use `VeriTime`.
+- **Clean cutovers only (zero legacy shims):** `muabase.intent.v1` encodes canonical `VeriPack` bytes + explicit `trust_tier` (`VERIFIABLE`, `FALSIFIABLE`, `ATTESTED`, `ACCOUNTABLE`, `AUDITABLE`, `PROBABILISTIC`, `OPAQUE`). `rust/Cargo.toml` `default-members` runs the 7 Rust-native crates (`mua-attest`, `mua-replica`, `mua-watch`, `muabase-cli`, `muabase_core`, `muanode`, `muatest`).
+- **Stock Wasm engines only:** `verivm` wraps stock `wasmtime` (fast path) + stock `wasmi` (oracle) with `wasmparser` float rejection; never fork `libwasmtime`.
+- **Verification before committing:**
+  ```bash
+  cargo test --manifest-path rust/Cargo.toml -j 4
+  node --test tools/test-*.mjs
+  node tools/generate-llms-full.mjs --check
+  ```
+
 ## Hard Rules (Never Violate)
 
 - **Never hallucinate Wasm service slugs**: Use only the 15 canonical slugs (`tokens`, `lease`, `staged-tx`, `evals`, `claims`, `riskpool`, `payrails`, `netting`, `yields`, `auth-delg`, `creds`, `waqf`, `escrow`, `custody`, `groups`). `packages/user/Branding` remains solely an upstream host-name utility for `Homepage`/`Supervisor`/`Sites` and is not a canonical protocol service. Never use presentation terms (`ijarah`, `bayyinah`, `takaful`, `zakat_vault`) or legacy slugs (`claimcouncil`, `creditclear`, `tokenstream`, `mutualshield`, `takaful`, `auth-delegate`, `ext-vault`, `settle`, `guilds`, `subgroups`, `fractals`, or upstream `Branding` as a protocol service).
