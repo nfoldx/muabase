@@ -316,3 +316,29 @@ pub fn verify_intent_ack(expected: &[u8; 32], provided: &[u8; 32]) -> Result<(),
     }
     Ok(())
 }
+
+/// Deterministic on-chain intent verification helper for consequential Wasm actions:
+/// recomputes the canonical `VeriPack` `muabase.intent.v1` digest and enforces exact equality.
+#[allow(clippy::too_many_arguments)]
+pub fn verify_action_intent_ack(
+    service: &str,
+    action: &str,
+    trust_tier: TrustTier,
+    custody_mode: CustodyMode,
+    reversibility: ReversibilityKind,
+    params: &BTreeMap<String, String>,
+    flows: &[IntentFlowLine],
+    provided: &[u8; 32],
+) -> Result<[u8; 32], String> {
+    let expected = compute_intent_hash(
+        service,
+        action,
+        trust_tier,
+        custody_mode,
+        reversibility,
+        params,
+        flows,
+    )?;
+    verify_intent_ack(&expected, provided)?;
+    Ok(expected)
+}

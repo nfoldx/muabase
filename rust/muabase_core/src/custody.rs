@@ -78,6 +78,86 @@ impl SolvencyStatus {
     }
 }
 
+/// Attestation proof provenance for external edges (`mua-attest`: TEE, zkTLS, OIDC, CPA reserve).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AttestationEvidenceKind {
+    TeeQuote,
+    ZkTlsReceipt,
+    OidcJwt,
+    CpaReserveProof,
+}
+
+/// Structured proof-receipt envelope bound to `payrails::confirmSettlement` and `custody::attestReserve`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProofReceiptEnvelope {
+    pub version: String,
+    pub evidence_kind: AttestationEvidenceKind,
+    pub attester_account: String,
+    pub domain_badge: String,
+    pub subject_digest: [u8; 32],
+    pub transcript_hash: [u8; 32],
+    pub attested_at_sec: u64,
+    pub challenge_window_sec: u64,
+}
+
+/// Result of an optimistic fraud challenge against an attested reserve or settlement receipt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChallengeOutcome {
+    RejectedChallenge(&'static str),
+    Upheld {
+        new_solvency_status: SolvencyStatus,
+        revoke_domain_badge: String,
+        revoked_attester: String,
+    },
+}
+
+pub const PROOF_RECEIPT_VERSION: &str = "muabase.proof_receipt.v1";
+
+pub fn validate_proof_receipt_envelope(env: &ProofReceiptEnvelope) -> Result<(), String> {
+    if env.version != PROOF_RECEIPT_VERSION {
+        return Err(format!("Unsupported proof receipt version '{}'", env.version));
+    }
+    if env.attester_account.trim().is_empty() {
+        return Err("attester_account cannot be empty".into());
+    }
+    if env.domain_badge.trim().is_empty() {
+        return Err("domain_badge cannot be empty".into());
+    }
+    validate_non_zero_digest(&env.subject_digest, "subject_digest")?;
+    validate_non_zero_digest(&env.transcript_hash, "transcript_hash")?;
+    if env.challenge_window_sec == 0 {
+        return Err("challenge_window_sec must be > 0".into());
+    }
+    Ok(())
+}
+
+/// Optimistic challenge hook for `custody::attestReserve` and `payrails::confirmSettlement`.
+/// When a challenger submits a contradicting non-zero `counter_proof_hash` inside the active
+/// challenge window, trips `FROZEN_SHORTFALL` (keeping depositor exits open) and emits the
+/// badge-revocation target for `creds::revokeDomainBadgeByRecall`.
+pub fn evaluate_optimistic_challenge(
+    env: &ProofReceiptEnvelope,
+    counter_proof_hash: &[u8; 32],
+    now_sec: u64,
+) -> Result<ChallengeOutcome, String> {
+    validate_proof_receipt_envelope(env)?;
+    validate_non_zero_digest(counter_proof_hash, "counter_proof_hash")?;
+    let deadline = env.attested_at_sec.saturating_add(env.challenge_window_sec);
+    if now_sec > deadline {
+        return Ok(ChallengeOutcome::RejectedChallenge("Challenge window expired"));
+    }
+    if counter_proof_hash == &env.transcript_hash {
+        return Ok(ChallengeOutcome::RejectedChallenge(
+            "Counter-proof matches original transcript",
+        ));
+    }
+    Ok(ChallengeOutcome::Upheld {
+        new_solvency_status: SolvencyStatus::FrozenShortfall,
+        revoke_domain_badge: env.domain_badge.clone(),
+        revoked_attester: env.attester_account.clone(),
+    })
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CompartmentLedger {
     pub custodian: String,

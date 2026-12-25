@@ -43,10 +43,12 @@ pub use condorcet::{
 };
 pub use custody::{
     approve_recovery_request, assert_solvent_for_inflow_or_fee, build_prudential_snapshot,
-    build_recovery_request, evaluate_solvency, execute_recovery_request, purify_float_interest,
-    validate_compartment_transfer, validate_shura_custody_policy, CompartmentKind,
-    CompartmentLedger, PrudentialSnapshot, RecoveryKind, RecoveryRequest, RecoveryRole,
-    ReserveAttestation, ShuraCustodyPolicy, SolvencyStatus,
+    build_recovery_request, evaluate_optimistic_challenge, evaluate_solvency,
+    execute_recovery_request, purify_float_interest, validate_compartment_transfer,
+    validate_proof_receipt_envelope, validate_shura_custody_policy, AttestationEvidenceKind,
+    ChallengeOutcome, CompartmentKind, CompartmentLedger, ProofReceiptEnvelope,
+    PrudentialSnapshot, RecoveryKind, RecoveryRequest, RecoveryRole, ReserveAttestation,
+    ShuraCustodyPolicy, SolvencyStatus, PROOF_RECEIPT_VERSION,
 };
 pub use groups::{
     apply_delegate_vote, apply_recall_vote, gmp_partition, normalize_circle_bounds,
@@ -56,9 +58,9 @@ pub use groups::{
     MAX_CIRCLE_SIZE_HARD_CAP, MAX_CONCENTRIC_DEPTH, MIN_RECALL_QUORUM,
 };
 pub use intent::{
-    build_intent_preview, canonical_intent_payload, compute_intent_hash, verify_intent_ack,
-    CanonicalIntentV1, CustodyMode, IntentFlowLine, IntentPreview, ReversibilityKind, TrustTier,
-    INTENT_SPEC_VERSION,
+    build_intent_preview, canonical_intent_payload, compute_intent_hash, verify_action_intent_ack,
+    verify_intent_ack, CanonicalIntentV1, CustodyMode, IntentFlowLine, IntentPreview,
+    ReversibilityKind, TrustTier, INTENT_SPEC_VERSION,
 };
 pub use ledger::{JournalEntry, JournalLine};
 pub use privacy::{
@@ -735,6 +737,60 @@ mod tests {
         assert!(verify_intent_ack(&preview.intent_hash, &preview.intent_hash).is_ok());
         assert!(verify_intent_ack(&preview.intent_hash, &[0u8; 32]).is_err());
         assert!(verify_intent_ack(&preview.intent_hash, &[0x22; 32]).is_err());
+        assert_eq!(
+            verify_action_intent_ack(
+                service,
+                action,
+                trust_tier,
+                custody_mode,
+                reversibility,
+                &preview.params,
+                &preview.flows,
+                &preview.intent_hash,
+            )
+            .unwrap(),
+            preview.intent_hash
+        );
+        assert!(verify_action_intent_ack(
+            service,
+            action,
+            trust_tier,
+            custody_mode,
+            reversibility,
+            &preview.params,
+            &preview.flows,
+            &[0x22; 32],
+        )
+        .is_err());
+
+        // Optimistic challenge hook for custody::attestReserve & payrails::confirmSettlement
+        let env = ProofReceiptEnvelope {
+            version: PROOF_RECEIPT_VERSION.into(),
+            evidence_kind: AttestationEvidenceKind::CpaReserveProof,
+            attester_account: "cpa-auditor-1".into(),
+            domain_badge: "cpa-auditor".into(),
+            subject_digest: [0x33; 32],
+            transcript_hash: [0x44; 32],
+            attested_at_sec: 1_000,
+            challenge_window_sec: 3_600,
+        };
+        assert!(validate_proof_receipt_envelope(&env).is_ok());
+        assert_eq!(
+            evaluate_optimistic_challenge(&env, &[0x55; 32], 2_000).unwrap(),
+            ChallengeOutcome::Upheld {
+                new_solvency_status: SolvencyStatus::FrozenShortfall,
+                revoke_domain_badge: "cpa-auditor".into(),
+                revoked_attester: "cpa-auditor-1".into(),
+            }
+        );
+        assert!(matches!(
+            evaluate_optimistic_challenge(&env, &[0x55; 32], 5_000).unwrap(),
+            ChallengeOutcome::RejectedChallenge(_)
+        ));
+        assert!(matches!(
+            evaluate_optimistic_challenge(&env, &[0x44; 32], 2_000).unwrap(),
+            ChallengeOutcome::RejectedChallenge(_)
+        ));
 
         for case in vectors["governedSplits"]["valid"].as_array().unwrap() {
             let split = compute_governed_commercial_split(
