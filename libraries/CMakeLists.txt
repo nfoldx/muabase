@@ -9,7 +9,7 @@ if(DEFINED IS_NATIVE)
   endif()
   option(MUABASE_USE_LOCAL_VERITRIE "Use sibling ../veritrie checkout from nfoldx workspace" ${_default_local_veritrie})
   set(VERITRIE_GIT_REPOSITORY "https://github.com/nfoldx/veritrie.git" CACHE STRING "VeriTrie repository URL")
-  set(VERITRIE_GIT_TAG "24f79383e07989db777da9ce282230b1e4db0a27" CACHE STRING "Pinned VeriTrie 40-char commit SHA")
+  set(VERITRIE_GIT_TAG "548f6e6df2f6bfc2f1c11bb2b251c3574542f207" CACHE STRING "Pinned VeriTrie 40-char commit SHA")
 
   if(MUABASE_USE_LOCAL_VERITRIE)
     add_subdirectory("${_nfoldx_local_veritrie}" "${CMAKE_BINARY_DIR}/veritrie")
