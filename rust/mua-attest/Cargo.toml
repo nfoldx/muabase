@@ -1,0 +1,11 @@
+[package]
+name = "mua-attest"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Attested edge bridge: TEE / zkTLS / OIDC & reserve-attestation proof-receipt envelopes and optimistic fraud challenges"
+
+[dependencies]
+muabase_core = { path = "../muabase_core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
