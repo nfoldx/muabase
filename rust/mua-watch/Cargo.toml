@@ -1,0 +1,10 @@
+[package]
+name = "mua-watch"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Falsifiable edge watcher: monotonic blockNum, MUA1 L1/L2 equivocation detection, verivm.trace.v1 replay verification, and content-hashed sites manifests"
+
+[dependencies]
+muabase_core = { path = "../muabase_core" }
+verivm = { path = "../../../verivm" }
