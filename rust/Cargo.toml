@@ -34,24 +34,13 @@ members = [
 ]
 
 default-members = [
-    "cargo-psibase",
-    "fracpack",
-    "gen-cpp-doc",
-    "md2man",
     "mua-attest",
     "mua-replica",
     "mua-watch",
     "muabase-cli",
     "muabase_core",
-    "muabase_test",
     "muanode",
     "muatest",
-    "psibase_macros",
-    "psibase",
-    "psibase_plugin",
-    "reserved-names",
-    "test_fracpack",
-    "test_fracpack_macros",
 ]
 
 [workspace.package]
