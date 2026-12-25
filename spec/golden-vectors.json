@@ -4,6 +4,7 @@
     "input": {
       "service": "payrails",
       "action": "createZakatRemittanceSplit",
+      "trustTier": "VERIFIABLE",
       "custodyMode": "WADIAH_TRUST",
       "reversibility": "REVERSIBLE",
       "params": {
@@ -25,8 +26,8 @@
         }
       ]
     },
-    "expectedPreimage": "muabase.intent.v1\nservice=payrails\naction=createZakatRemittanceSplit\ncustody_mode=WADIAH_TRUST\nreversibility=REVERSIBLE\nparams=attestation_id=1&corridor_jurisdiction=TR&mode=ZAKAT_TAMLIK_100&protocol_fee_deduction=0&recipient_commitment_hash=0x1111111111111111111111111111111111111111111111111111111111111111&sadaqah_tip_amount=0&settlement_track=CUSTODIAL_ATOMIC&zakat_principal_amount=100000\nflows=donor->custody-tr:100000:ZAKAT_TRUST\n",
-    "expectedHashHex": "b44f08325c5a924b0b62ae90c9a648f90e2f072509f6cd8a0545a28139d5064a"
+    "expectedPreimage": "muabase.intent.v1\nservice=payrails\naction=createZakatRemittanceSplit\ntrust_tier=VERIFIABLE\ncustody_mode=WADIAH_TRUST\nreversibility=REVERSIBLE\nparams=attestation_id=1&corridor_jurisdiction=TR&mode=ZAKAT_TAMLIK_100&protocol_fee_deduction=0&recipient_commitment_hash=0x1111111111111111111111111111111111111111111111111111111111111111&sadaqah_tip_amount=0&settlement_track=CUSTODIAL_ATOMIC&zakat_principal_amount=100000\nflows=donor->custody-tr:100000:ZAKAT_TRUST\n",
+    "expectedHashHex": "ded596ec7bc5aa2ed0b5e060d7bf2522642cf696589bf76c8995fbfaceb1641e"
   },
   "governedSplits": {
     "valid": [

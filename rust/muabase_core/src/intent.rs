@@ -13,6 +13,47 @@ use std::collections::BTreeMap;
 /// Canonical version header included in every `intent_hash` preimage.
 pub const INTENT_SPEC_VERSION: &str = "muabase.intent.v1";
 
+/// Explicit trust tier classification for `muabase.intent.v1` and service/blueprint metadata.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TrustTier {
+    Verifiable,
+    Falsifiable,
+    Attested,
+    Accountable,
+    Auditable,
+    Probabilistic,
+    Opaque,
+}
+
+impl TrustTier {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Verifiable => "VERIFIABLE",
+            Self::Falsifiable => "FALSIFIABLE",
+            Self::Attested => "ATTESTED",
+            Self::Accountable => "ACCOUNTABLE",
+            Self::Auditable => "AUDITABLE",
+            Self::Probabilistic => "PROBABILISTIC",
+            Self::Opaque => "OPAQUE",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        match raw.trim() {
+            "VERIFIABLE" => Ok(Self::Verifiable),
+            "FALSIFIABLE" => Ok(Self::Falsifiable),
+            "ATTESTED" => Ok(Self::Attested),
+            "ACCOUNTABLE" => Ok(Self::Accountable),
+            "AUDITABLE" => Ok(Self::Auditable),
+            "PROBABILISTIC" => Ok(Self::Probabilistic),
+            "OPAQUE" => Ok(Self::Opaque),
+            other => Err(format!(
+                "Invalid TrustTier '{other}' (expected VERIFIABLE, FALSIFIABLE, ATTESTED, ACCOUNTABLE, AUDITABLE, PROBABILISTIC, or OPAQUE)"
+            )),
+        }
+    }
+}
+
 /// Deployment custody posture governing asset control and recourse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CustodyMode {
@@ -87,6 +128,7 @@ pub struct IntentPreview {
     pub version: String,
     pub service: String,
     pub action: String,
+    pub trust_tier: TrustTier,
     pub custody_mode: CustodyMode,
     pub reversibility: ReversibilityKind,
     pub params: BTreeMap<String, String>,
@@ -114,6 +156,7 @@ fn validate_segment(val: &str, field: &str, forbid_delims: bool) -> Result<Strin
 pub fn canonical_intent_payload(
     service: &str,
     action: &str,
+    trust_tier: TrustTier,
     custody_mode: CustodyMode,
     reversibility: ReversibilityKind,
     params: &BTreeMap<String, String>,
@@ -150,7 +193,8 @@ pub fn canonical_intent_payload(
     let flows_str = flow_parts.join(";");
 
     Ok(format!(
-        "{INTENT_SPEC_VERSION}\nservice={service}\naction={action}\ncustody_mode={}\nreversibility={}\nparams={params_str}\nflows={flows_str}\n",
+        "{INTENT_SPEC_VERSION}\nservice={service}\naction={action}\ntrust_tier={}\ncustody_mode={}\nreversibility={}\nparams={params_str}\nflows={flows_str}\n",
+        trust_tier.as_str(),
         custody_mode.as_str(),
         reversibility.as_str(),
     ))
@@ -160,12 +204,21 @@ pub fn canonical_intent_payload(
 pub fn compute_intent_hash(
     service: &str,
     action: &str,
+    trust_tier: TrustTier,
     custody_mode: CustodyMode,
     reversibility: ReversibilityKind,
     params: &BTreeMap<String, String>,
     flows: &[IntentFlowLine],
 ) -> Result<[u8; 32], String> {
-    let payload = canonical_intent_payload(service, action, custody_mode, reversibility, params, flows)?;
+    let payload = canonical_intent_payload(
+        service,
+        action,
+        trust_tier,
+        custody_mode,
+        reversibility,
+        params,
+        flows,
+    )?;
     Ok(sha256_bytes(payload.as_bytes()))
 }
 
@@ -174,6 +227,7 @@ pub fn compute_intent_hash(
 pub fn build_intent_preview(
     service: impl Into<String>,
     action: impl Into<String>,
+    trust_tier: TrustTier,
     custody_mode: CustodyMode,
     reversibility: ReversibilityKind,
     params: BTreeMap<String, String>,
@@ -183,11 +237,20 @@ pub fn build_intent_preview(
 ) -> Result<IntentPreview, String> {
     let service = service.into();
     let action = action.into();
-    let intent_hash = compute_intent_hash(&service, &action, custody_mode, reversibility, &params, &flows)?;
+    let intent_hash = compute_intent_hash(
+        &service,
+        &action,
+        trust_tier,
+        custody_mode,
+        reversibility,
+        &params,
+        &flows,
+    )?;
     Ok(IntentPreview {
         version: INTENT_SPEC_VERSION.to_string(),
         service: service.trim().to_string(),
         action: action.trim().to_string(),
+        trust_tier,
         custody_mode,
         reversibility,
         params,

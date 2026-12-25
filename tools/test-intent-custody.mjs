@@ -29,10 +29,15 @@ test("GIVEN spec/golden-vectors.json intentV1 WHEN serialized and hashed THEN ma
 
   const preview = previewIntent(input);
   assert.equal(preview.version, INTENT_SPEC_VERSION);
+  assert.equal(preview.trustTier, "VERIFIABLE");
   assert.equal(preview.intentHash, `0x${expectedHashHex}`);
   assert.equal(preview.intentHashHex, expectedHashHex);
   assert.ok(preview.systemGuarantees.length > 0);
   assert.ok(preview.userChoices.length > 0);
+  assert.throws(
+    () => canonicalIntentPayload({ ...input, trustTier: "UNTRUSTED_TIER" }),
+    /Invalid TrustTier/,
+  );
 });
 
 test("GIVEN spec/golden-vectors.json solvencyCases WHEN evaluating solvency THEN returns SOLVENT, FROZEN_SHORTFALL, or FROZEN_STALE while keeping depositor exits open", () => {

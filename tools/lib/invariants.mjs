@@ -12,6 +12,16 @@ export const MAX_GOVERNED_SAAS_FEE_BPS = 500;
 export const DEFAULT_SAAS_FEE_BPS = 300;
 export const DEFAULT_RISK_POOL_FEE_BPS = 400;
 
+export const VALID_TRUST_TIERS = Object.freeze([
+  "VERIFIABLE",
+  "FALSIFIABLE",
+  "ATTESTED",
+  "ACCOUNTABLE",
+  "AUDITABLE",
+  "PROBABILISTIC",
+  "OPAQUE",
+]);
+
 export const VALID_CUSTODY_MODES = Object.freeze([
   "SELF_CUSTODY",
   "SHURA_CO_CUSTODY",
@@ -43,6 +53,7 @@ export const SEGREGATED_TRUST_COMPARTMENTS = new Set([
   "ESCROW_ADL",
 ]);
 
+const TRUST_TIER_SET = new Set(VALID_TRUST_TIERS);
 const CUSTODY_MODE_SET = new Set(VALID_CUSTODY_MODES);
 const REVERSIBILITY_SET = new Set(VALID_REVERSIBILITY_KINDS);
 const COMPARTMENT_SET = new Set(VALID_COMPARTMENT_KINDS);
@@ -84,6 +95,12 @@ function validateIntentSegment(val, field, forbidDelims = false) {
 function normalizeIntentInput(input = {}) {
   const service = validateIntentSegment(input.service, "service", true);
   const action = validateIntentSegment(input.action, "action", true);
+  const trustTier = String(input.trustTier ?? input.trust_tier ?? "VERIFIABLE").trim();
+  if (!TRUST_TIER_SET.has(trustTier)) {
+    throw new Error(
+      `Invalid TrustTier '${trustTier}' (expected ${VALID_TRUST_TIERS.join(", ")})`,
+    );
+  }
   const custodyMode = String(input.custodyMode ?? input.custody_mode ?? "").trim();
   if (!CUSTODY_MODE_SET.has(custodyMode)) {
     throw new Error(
@@ -129,6 +146,7 @@ function normalizeIntentInput(input = {}) {
   return {
     service,
     action,
+    trustTier,
     custodyMode,
     reversibility,
     sortedParams,
@@ -139,6 +157,7 @@ function normalizeIntentInput(input = {}) {
 function serializeCanonicalIntent({
   service,
   action,
+  trustTier,
   custodyMode,
   reversibility,
   sortedParams,
@@ -150,7 +169,7 @@ function serializeCanonicalIntent({
   const flowsStr = normalizedFlows
     .map((f) => `${f.from}->${f.to}:${f.amount}:${f.compartment}`)
     .join(";");
-  return `${INTENT_SPEC_VERSION}\nservice=${service}\naction=${action}\ncustody_mode=${custodyMode}\nreversibility=${reversibility}\nparams=${paramsStr}\nflows=${flowsStr}\n`;
+  return `${INTENT_SPEC_VERSION}\nservice=${service}\naction=${action}\ntrust_tier=${trustTier}\ncustody_mode=${custodyMode}\nreversibility=${reversibility}\nparams=${paramsStr}\nflows=${flowsStr}\n`;
 }
 
 /**
@@ -223,6 +242,7 @@ export function previewIntent(input = {}) {
     version: INTENT_SPEC_VERSION,
     service: normalized.service,
     action: normalized.action,
+    trustTier: normalized.trustTier,
     custodyMode: normalized.custodyMode,
     reversibility: normalized.reversibility,
     params: normalized.sortedParams,

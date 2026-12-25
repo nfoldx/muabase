@@ -57,7 +57,7 @@ pub use groups::{
 };
 pub use intent::{
     build_intent_preview, canonical_intent_payload, compute_intent_hash, verify_intent_ack,
-    CustodyMode, IntentFlowLine, IntentPreview, ReversibilityKind, INTENT_SPEC_VERSION,
+    CustodyMode, IntentFlowLine, IntentPreview, ReversibilityKind, TrustTier, INTENT_SPEC_VERSION,
 };
 pub use ledger::{JournalEntry, JournalLine};
 pub use privacy::{
@@ -692,18 +692,27 @@ mod tests {
 
         let service = input["service"].as_str().unwrap();
         let action = input["action"].as_str().unwrap();
+        let trust_tier = TrustTier::parse(input["trustTier"].as_str().unwrap()).unwrap();
         let custody_mode = CustodyMode::parse(input["custodyMode"].as_str().unwrap()).unwrap();
         let reversibility =
             ReversibilityKind::parse(input["reversibility"].as_str().unwrap()).unwrap();
 
-        let preimage =
-            canonical_intent_payload(service, action, custody_mode, reversibility, &params, &flows)
-                .unwrap();
+        let preimage = canonical_intent_payload(
+            service,
+            action,
+            trust_tier,
+            custody_mode,
+            reversibility,
+            &params,
+            &flows,
+        )
+        .unwrap();
         assert_eq!(preimage, intent_vec["expectedPreimage"].as_str().unwrap());
 
         let preview = build_intent_preview(
             service,
             action,
+            trust_tier,
             custody_mode,
             reversibility,
             params,
@@ -714,6 +723,7 @@ mod tests {
         .unwrap();
 
         assert_eq!(preview.version, INTENT_SPEC_VERSION);
+        assert_eq!(preview.trust_tier, TrustTier::Verifiable);
         assert_eq!(
             to_hex(&preview.intent_hash),
             intent_vec["expectedHashHex"].as_str().unwrap()

@@ -8,6 +8,15 @@
 
 export const INTENT_SPEC_VERSION = "muabase.intent.v1" as const;
 
+export type TrustTier =
+  | "VERIFIABLE"
+  | "FALSIFIABLE"
+  | "ATTESTED"
+  | "ACCOUNTABLE"
+  | "AUDITABLE"
+  | "PROBABILISTIC"
+  | "OPAQUE";
+
 export type CustodyMode = "SELF_CUSTODY" | "SHURA_CO_CUSTODY" | "WADIAH_TRUST";
 
 export type ReversibilityKind =
@@ -26,6 +35,7 @@ export interface IntentFlowLine {
 export interface IntentPayloadInput {
   service: string;
   action: string;
+  trustTier?: TrustTier;
   custodyMode: CustodyMode;
   reversibility: ReversibilityKind;
   params?: Record<string, string>;
@@ -41,6 +51,7 @@ export interface IntentPreview {
   version: typeof INTENT_SPEC_VERSION;
   service: string;
   action: string;
+  trustTier: TrustTier;
   custodyMode: CustodyMode;
   reversibility: ReversibilityKind;
   params: Record<string, string>;
@@ -49,6 +60,16 @@ export interface IntentPreview {
   userChoices: string[];
   intentHash: string;
 }
+
+const VALID_TRUST_TIERS = new Set<TrustTier>([
+  "VERIFIABLE",
+  "FALSIFIABLE",
+  "ATTESTED",
+  "ACCOUNTABLE",
+  "AUDITABLE",
+  "PROBABILISTIC",
+  "OPAQUE",
+]);
 
 const VALID_CUSTODY_MODES = new Set<CustodyMode>([
   "SELF_CUSTODY",
@@ -167,6 +188,16 @@ function validateSegment(val: string, field: string, forbidDelims: boolean): str
   return trimmed;
 }
 
+function validateTrustTier(trustTier: TrustTier | undefined): TrustTier {
+  const tier = trustTier ?? "VERIFIABLE";
+  if (!VALID_TRUST_TIERS.has(tier)) {
+    throw new Error(
+      `Invalid TrustTier '${String(tier)}' (expected VERIFIABLE, FALSIFIABLE, ATTESTED, ACCOUNTABLE, AUDITABLE, PROBABILISTIC, or OPAQUE)`,
+    );
+  }
+  return tier;
+}
+
 function validateCustodyAndReversibility(
   custodyMode: CustodyMode,
   reversibility: ReversibilityKind,
@@ -218,6 +249,7 @@ function normalizeCleanParams(params: Record<string, string> = {}): Record<strin
  * Serializes the exact UTF-8 canonical preimage shared byte-for-byte between Rust and TypeScript.
  */
 export function canonicalIntentPayload(input: IntentPayloadInput): string {
+  const trustTier = validateTrustTier(input.trustTier);
   validateCustodyAndReversibility(input.custodyMode, input.reversibility);
   const service = validateSegment(input.service, "service", true);
   const action = validateSegment(input.action, "action", true);
@@ -245,6 +277,7 @@ export function canonicalIntentPayload(input: IntentPayloadInput): string {
     `${INTENT_SPEC_VERSION}\n` +
     `service=${service}\n` +
     `action=${action}\n` +
+    `trust_tier=${trustTier}\n` +
     `custody_mode=${input.custodyMode}\n` +
     `reversibility=${input.reversibility}\n` +
     `params=${paramsStr}\n` +
@@ -282,11 +315,13 @@ export async function computeIntentHashAsync(input: IntentPayloadInput): Promise
  * Synchronously builds a complete `IntentPreview` separating system invariants from user choices.
  */
 export function previewIntent(input: IntentPreviewInput): IntentPreview {
+  const trustTier = validateTrustTier(input.trustTier);
   const intentHash = computeIntentHash(input);
   return {
     version: INTENT_SPEC_VERSION,
     service: input.service.trim(),
     action: input.action.trim(),
+    trustTier,
     custodyMode: input.custodyMode,
     reversibility: input.reversibility,
     params: normalizeCleanParams(input.params ?? {}),
@@ -306,11 +341,13 @@ export function previewIntent(input: IntentPreviewInput): IntentPreview {
  * Asynchronously builds a complete `IntentPreview` using Web Crypto when available.
  */
 export async function previewIntentAsync(input: IntentPreviewInput): Promise<IntentPreview> {
+  const trustTier = validateTrustTier(input.trustTier);
   const intentHash = await computeIntentHashAsync(input);
   return {
     version: INTENT_SPEC_VERSION,
     service: input.service.trim(),
     action: input.action.trim(),
+    trustTier,
     custodyMode: input.custodyMode,
     reversibility: input.reversibility,
     params: normalizeCleanParams(input.params ?? {}),
