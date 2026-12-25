@@ -1,0 +1,9 @@
+[package]
+name = "mua-replica"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Auditable tier read replica fed by verified veritrie.diff_proof.v1 state transitions"
+
+[dependencies]
+veritrie = { path = "../../../veritrie" }
