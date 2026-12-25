@@ -1,0 +1,16 @@
+[package]
+name = "muabase-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Unified Muabase CLI: muabase build (folding cargo-psibase), muabase snapshot, and muabase audit"
+
+[[bin]]
+name = "muabase"
+path = "src/main.rs"
+
+[dependencies]
+clap = { workspace = true }
+muabase_core = { path = "../muabase_core" }
+serde_json = { workspace = true }
+veritrie = { path = "../../../veritrie" }
