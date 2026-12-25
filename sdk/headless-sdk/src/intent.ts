@@ -245,62 +245,118 @@ function normalizeCleanParams(params: Record<string, string> = {}): Record<strin
   return clean;
 }
 
+const TRUST_TIER_TAGS: Record<TrustTier, number> = {
+  VERIFIABLE: 0,
+  FALSIFIABLE: 1,
+  ATTESTED: 2,
+  ACCOUNTABLE: 3,
+  AUDITABLE: 4,
+  PROBABILISTIC: 5,
+  OPAQUE: 6,
+};
+
+const CUSTODY_MODE_TAGS: Record<CustodyMode, number> = {
+  SELF_CUSTODY: 0,
+  SHURA_CO_CUSTODY: 1,
+  WADIAH_TRUST: 2,
+};
+
+const REVERSIBILITY_TAGS: Record<ReversibilityKind, number> = {
+  REVERSIBLE: 0,
+  TIMELOCKED_MIGRATION: 1,
+  IRREVERSIBLE_CORPUS_LOCK: 2,
+  DISPUTE_FREEZABLE: 3,
+};
+
+const TEXT_ENCODER = new TextEncoder();
+
+function encodeVeriPackU32(parts: Uint8Array[], n: number): void {
+  const b = new Uint8Array(4);
+  new DataView(b.buffer).setUint32(0, n, true);
+  parts.push(b);
+}
+
+function encodeVeriPackU64(parts: Uint8Array[], n: bigint): void {
+  const b = new Uint8Array(8);
+  new DataView(b.buffer).setBigUint64(0, n, true);
+  parts.push(b);
+}
+
+function encodeVeriPackString(parts: Uint8Array[], str: string): void {
+  const bytes = TEXT_ENCODER.encode(str);
+  encodeVeriPackU32(parts, bytes.length);
+  parts.push(bytes);
+}
+
+function concatParts(parts: Uint8Array[]): Uint8Array {
+  let total = 0;
+  for (const p of parts) total += p.length;
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const p of parts) {
+    out.set(p, offset);
+    offset += p.length;
+  }
+  return out;
+}
+
 /**
- * Serializes the exact UTF-8 canonical preimage shared byte-for-byte between Rust and TypeScript.
+ * Serializes the exact canonical `VeriPack` bytes shared byte-for-byte between Rust and TypeScript.
  */
-export function canonicalIntentPayload(input: IntentPayloadInput): string {
+export function canonicalIntentPayload(input: IntentPayloadInput): Uint8Array {
   const trustTier = validateTrustTier(input.trustTier);
   validateCustodyAndReversibility(input.custodyMode, input.reversibility);
   const service = validateSegment(input.service, "service", true);
   const action = validateSegment(input.action, "action", true);
 
   const cleanParams = normalizeCleanParams(input.params ?? {});
-  const paramsStr = Object.entries(cleanParams)
-    .map(([k, v]) => `${k}=${v}`)
-    .join("&");
-
+  const paramEntries = Object.entries(cleanParams);
   const flows = input.flows ?? [];
-  const flowParts: string[] = [];
+
+  const parts: Uint8Array[] = [];
+  encodeVeriPackString(parts, INTENT_SPEC_VERSION);
+  encodeVeriPackString(parts, service);
+  encodeVeriPackString(parts, action);
+  parts.push(new Uint8Array([TRUST_TIER_TAGS[trustTier]]));
+  parts.push(new Uint8Array([CUSTODY_MODE_TAGS[input.custodyMode]]));
+  parts.push(new Uint8Array([REVERSIBILITY_TAGS[input.reversibility]]));
+
+  encodeVeriPackU32(parts, paramEntries.length);
+  for (const [k, v] of paramEntries) {
+    encodeVeriPackString(parts, k);
+    encodeVeriPackString(parts, v);
+  }
+
+  encodeVeriPackU32(parts, flows.length);
   for (const f of flows) {
     const from = validateSegment(f.from, "flow.from", false);
     const to = validateSegment(f.to, "flow.to", false);
     const comp = validateSegment(f.compartment, "flow.compartment", false);
-    if (from.includes("->") || to.includes(":") || comp.includes(";")) {
-      throw new Error("flow segments cannot contain delimiter sequences");
-    }
-    const amt = validateFlowAmount(f.amount);
-    flowParts.push(`${from}->${to}:${amt}:${comp}`);
+    const amt = BigInt(validateFlowAmount(f.amount));
+    encodeVeriPackString(parts, from);
+    encodeVeriPackString(parts, to);
+    encodeVeriPackU64(parts, amt);
+    encodeVeriPackString(parts, comp);
   }
-  const flowsStr = flowParts.join(";");
 
-  return (
-    `${INTENT_SPEC_VERSION}\n` +
-    `service=${service}\n` +
-    `action=${action}\n` +
-    `trust_tier=${trustTier}\n` +
-    `custody_mode=${input.custodyMode}\n` +
-    `reversibility=${input.reversibility}\n` +
-    `params=${paramsStr}\n` +
-    `flows=${flowsStr}\n`
-  );
+  return concatParts(parts);
 }
 
 /**
- * Synchronously computes the `0x`-prefixed 64 lowercase hex SHA-256 `muabase.intent.v1` digest.
+ * Synchronously computes the `0x`-prefixed 64 lowercase hex SHA-256 `muabase.intent.v1` digest
+ * over canonical `VeriPack` bytes.
  */
 export function computeIntentHash(input: IntentPayloadInput): string {
-  const payload = canonicalIntentPayload(input);
-  const bytes = new TextEncoder().encode(payload);
+  const bytes = canonicalIntentPayload(input);
   return `0x${sha256BytesSync(bytes)}`;
 }
 
 /**
- * Asynchronously computes the `0x`-prefixed 64 lowercase hex SHA-256 `muabase.intent.v1` digest,
- * preferring Web Crypto `crypto.subtle.digest` when available.
+ * Asynchronously computes the `0x`-prefixed 64 lowercase hex SHA-256 `muabase.intent.v1` digest
+ * over canonical `VeriPack` bytes, preferring Web Crypto `crypto.subtle.digest` when available.
  */
 export async function computeIntentHashAsync(input: IntentPayloadInput): Promise<string> {
-  const payload = canonicalIntentPayload(input);
-  const bytes = new TextEncoder().encode(payload);
+  const bytes = canonicalIntentPayload(input);
   if (globalThis.crypto?.subtle?.digest) {
     const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
     const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join(

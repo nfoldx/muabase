@@ -41,7 +41,7 @@ const HASH_33 = "0x" + "33".repeat(32);
 test("IntentPreview matches spec/golden-vectors.json & rust/muabase_core/src/intent.rs byte-for-byte (sync + async + Payrails preview)", async () => {
   const {
     input: vectorInput,
-    expectedPreimage,
+    expectedVeriPackHex,
     expectedHashHex,
   } = GOLDEN_VECTORS.intentV1;
   const input = {
@@ -50,13 +50,14 @@ test("IntentPreview matches spec/golden-vectors.json & rust/muabase_core/src/int
     userChoices: ["Donor selected CUSTODIAL_ATOMIC in TR corridor"],
   };
 
-  assert.equal(canonicalIntentPayload(input), expectedPreimage);
+  assert.equal(Buffer.from(canonicalIntentPayload(input)).toString("hex"), expectedVeriPackHex);
   assert.equal(computeIntentHash(input), `0x${expectedHashHex}`);
   assert.equal(await computeIntentHashAsync(input), `0x${expectedHashHex}`);
 
   const previewSync = previewIntent(input);
   const previewAsync = await previewIntentAsync(input);
   assert.equal(previewSync.version, INTENT_SPEC_VERSION);
+  assert.equal(previewSync.trustTier, "VERIFIABLE");
   assert.equal(previewSync.intentHash, `0x${expectedHashHex}`);
   assert.equal(previewAsync.intentHash, `0x${expectedHashHex}`);
   verifyIntentAck(previewSync.intentHash, previewSync.intentHash);
@@ -82,30 +83,22 @@ test("IntentPreview matches spec/golden-vectors.json & rust/muabase_core/src/int
   });
   assert.equal(payrailsPreview.intentHash, `0x${expectedHashHex}`);
 
-  // Delimiter rejection parity with muabase_core::intent
+  // Invalid trustTier / custodyMode rejection parity with muabase_core::intent
   assert.throws(
     () =>
       canonicalIntentPayload({
         ...input,
-        flows: [{ from: "a->b", to: "c", amount: 1, compartment: "ZAKAT_TRUST" }],
+        trustTier: /** @type {any} */ ("INVALID_TIER"),
       }),
-    /delimiter/,
+    /Invalid TrustTier/,
   );
   assert.throws(
     () =>
       canonicalIntentPayload({
         ...input,
-        flows: [{ from: "a", to: "b:c", amount: 1, compartment: "ZAKAT_TRUST" }],
+        custodyMode: /** @type {any} */ ("INVALID_CUSTODY"),
       }),
-    /delimiter/,
-  );
-  assert.throws(
-    () =>
-      canonicalIntentPayload({
-        ...input,
-        flows: [{ from: "a", to: "b", amount: 1, compartment: "X;Y" }],
-      }),
-    /delimiter/,
+    /Invalid CustodyMode/,
   );
 });
 

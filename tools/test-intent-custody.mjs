@@ -21,9 +21,9 @@ const NON_ZERO_DIGEST = "0x" + "a".repeat(64);
 const ZERO_DIGEST = "0x" + "0".repeat(64);
 
 test("GIVEN spec/golden-vectors.json intentV1 WHEN serialized and hashed THEN matches rust/muabase_core byte-for-byte", () => {
-  const { input, expectedPreimage, expectedHashHex } = GOLDEN_VECTORS.intentV1;
+  const { input, expectedVeriPackHex, expectedHashHex } = GOLDEN_VECTORS.intentV1;
 
-  assert.equal(canonicalIntentPayload(input), expectedPreimage);
+  assert.equal(canonicalIntentPayload(input).toString("hex"), expectedVeriPackHex);
   assert.equal(computeIntentHash(input), expectedHashHex);
   assert.equal(computeIntentHash(input, true), `0x${expectedHashHex}`);
 

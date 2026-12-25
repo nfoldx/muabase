@@ -9,6 +9,7 @@ use crate::codec::{sha256_bytes, to_hex};
 use crate::validation::validate_non_zero_digest;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use veripack::VeriPack;
 
 /// Canonical version header included in every `intent_hash` preimage.
 pub const INTENT_SPEC_VERSION: &str = "muabase.intent.v1";
@@ -26,6 +27,18 @@ pub enum TrustTier {
 }
 
 impl TrustTier {
+    pub fn as_u8(&self) -> u8 {
+        match self {
+            Self::Verifiable => 0,
+            Self::Falsifiable => 1,
+            Self::Attested => 2,
+            Self::Accountable => 3,
+            Self::Auditable => 4,
+            Self::Probabilistic => 5,
+            Self::Opaque => 6,
+        }
+    }
+
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Verifiable => "VERIFIABLE",
@@ -63,6 +76,14 @@ pub enum CustodyMode {
 }
 
 impl CustodyMode {
+    pub fn as_u8(&self) -> u8 {
+        match self {
+            Self::SelfCustody => 0,
+            Self::ShuraCoCustody => 1,
+            Self::WadiahTrust => 2,
+        }
+    }
+
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::SelfCustody => "SELF_CUSTODY",
@@ -93,6 +114,15 @@ pub enum ReversibilityKind {
 }
 
 impl ReversibilityKind {
+    pub fn as_u8(&self) -> u8 {
+        match self {
+            Self::Reversible => 0,
+            Self::TimelockedMigration => 1,
+            Self::IrreversibleCorpusLock => 2,
+            Self::DisputeFreezable => 3,
+        }
+    }
+
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Reversible => "REVERSIBLE",
@@ -114,12 +144,25 @@ impl ReversibilityKind {
 }
 
 /// Exact integer value transfer leg surfaced in `IntentPreview` and hashed into `intent_hash`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, VeriPack)]
 pub struct IntentFlowLine {
     pub from: String,
     pub to: String,
     pub amount: u64,
     pub compartment: String,
+}
+
+/// Canonical `VeriPack`-encoded `muabase.intent.v1` payload hashed into `intent_hash`.
+#[derive(Debug, Clone, PartialEq, Eq, VeriPack)]
+pub struct CanonicalIntentV1 {
+    pub version: String,
+    pub service: String,
+    pub action: String,
+    pub trust_tier: u8,
+    pub custody_mode: u8,
+    pub reversibility: u8,
+    pub params: BTreeMap<String, String>,
+    pub flows: Vec<IntentFlowLine>,
 }
 
 /// Legible, unmanipulated pre-flight consequence receipt bound to a deterministic SHA-256 digest.
@@ -152,7 +195,7 @@ fn validate_segment(val: &str, field: &str, forbid_delims: bool) -> Result<Strin
     Ok(trimmed.to_string())
 }
 
-/// Serializes the exact UTF-8 canonical preimage shared byte-for-byte between Rust and TypeScript.
+/// Serializes the exact canonical `VeriPack` bytes shared byte-for-byte between Rust and TypeScript.
 pub fn canonical_intent_payload(
     service: &str,
     action: &str,
@@ -161,7 +204,7 @@ pub fn canonical_intent_payload(
     reversibility: ReversibilityKind,
     params: &BTreeMap<String, String>,
     flows: &[IntentFlowLine],
-) -> Result<String, String> {
+) -> Result<Vec<u8>, String> {
     let service = validate_segment(service, "service", true)?;
     let action = validate_segment(action, "action", true)?;
 
@@ -174,33 +217,33 @@ pub fn canonical_intent_payload(
         clean_params.insert(ck, v.trim().to_string());
     }
 
-    let params_str = clean_params
-        .iter()
-        .map(|(k, v)| format!("{k}={v}"))
-        .collect::<Vec<_>>()
-        .join("&");
-
-    let mut flow_parts = Vec::with_capacity(flows.len());
+    let mut clean_flows = Vec::with_capacity(flows.len());
     for f in flows {
         let from = validate_segment(&f.from, "flow.from", false)?;
         let to = validate_segment(&f.to, "flow.to", false)?;
         let comp = validate_segment(&f.compartment, "flow.compartment", false)?;
-        if from.contains("->") || to.contains(':') || comp.contains(';') {
-            return Err("flow segments cannot contain delimiter sequences".into());
-        }
-        flow_parts.push(format!("{from}->{to}:{}:{comp}", f.amount));
+        clean_flows.push(IntentFlowLine {
+            from,
+            to,
+            amount: f.amount,
+            compartment: comp,
+        });
     }
-    let flows_str = flow_parts.join(";");
 
-    Ok(format!(
-        "{INTENT_SPEC_VERSION}\nservice={service}\naction={action}\ntrust_tier={}\ncustody_mode={}\nreversibility={}\nparams={params_str}\nflows={flows_str}\n",
-        trust_tier.as_str(),
-        custody_mode.as_str(),
-        reversibility.as_str(),
-    ))
+    let canonical = CanonicalIntentV1 {
+        version: INTENT_SPEC_VERSION.to_string(),
+        service,
+        action,
+        trust_tier: trust_tier.as_u8(),
+        custody_mode: custody_mode.as_u8(),
+        reversibility: reversibility.as_u8(),
+        params: clean_params,
+        flows: clean_flows,
+    };
+    Ok(canonical.to_veripack_bytes())
 }
 
-/// Computes the deterministic 32-byte `muabase.intent.v1` SHA-256 digest.
+/// Computes the deterministic 32-byte `muabase.intent.v1` SHA-256 digest over canonical `VeriPack` bytes.
 pub fn compute_intent_hash(
     service: &str,
     action: &str,
@@ -219,7 +262,7 @@ pub fn compute_intent_hash(
         params,
         flows,
     )?;
-    Ok(sha256_bytes(payload.as_bytes()))
+    Ok(sha256_bytes(&payload))
 }
 
 /// Builds a complete `IntentPreview` separating locked system invariants from the user's explicit choices.

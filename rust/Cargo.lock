@@ -2556,6 +2556,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "veripack",
 ]
 
 [[package]]
@@ -5052,6 +5053,23 @@ name = "vec_mut_scan"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "68ed610a8d5e63d9c0e31300e8fdb55104c5f21e422743a9dc74848fa8317fd2"
+
+[[package]]
+name = "veripack"
+version = "0.1.0"
+dependencies = [
+ "sha2",
+ "veripack-derive",
+]
+
+[[package]]
+name = "veripack-derive"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.87",
+]
 
 [[package]]
 name = "version_check"

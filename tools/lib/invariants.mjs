@@ -154,6 +154,47 @@ function normalizeIntentInput(input = {}) {
   };
 }
 
+const TRUST_TIER_TAGS = Object.freeze({
+  VERIFIABLE: 0,
+  FALSIFIABLE: 1,
+  ATTESTED: 2,
+  ACCOUNTABLE: 3,
+  AUDITABLE: 4,
+  PROBABILISTIC: 5,
+  OPAQUE: 6,
+});
+
+const CUSTODY_MODE_TAGS = Object.freeze({
+  SELF_CUSTODY: 0,
+  SHURA_CO_CUSTODY: 1,
+  WADIAH_TRUST: 2,
+});
+
+const REVERSIBILITY_TAGS = Object.freeze({
+  REVERSIBLE: 0,
+  TIMELOCKED_MIGRATION: 1,
+  IRREVERSIBLE_CORPUS_LOCK: 2,
+  DISPUTE_FREEZABLE: 3,
+});
+
+function writeVpU32(parts, n) {
+  const b = Buffer.alloc(4);
+  b.writeUInt32LE(n, 0);
+  parts.push(b);
+}
+
+function writeVpU64(parts, n) {
+  const b = Buffer.alloc(8);
+  b.writeBigUInt64LE(BigInt(n), 0);
+  parts.push(b);
+}
+
+function writeVpString(parts, s) {
+  const b = Buffer.from(s, "utf8");
+  writeVpU32(parts, b.length);
+  parts.push(b);
+}
+
 function serializeCanonicalIntent({
   service,
   action,
@@ -163,29 +204,47 @@ function serializeCanonicalIntent({
   sortedParams,
   normalizedFlows,
 }) {
-  const paramsStr = Object.entries(sortedParams)
-    .map(([k, v]) => `${k}=${v}`)
-    .join("&");
-  const flowsStr = normalizedFlows
-    .map((f) => `${f.from}->${f.to}:${f.amount}:${f.compartment}`)
-    .join(";");
-  return `${INTENT_SPEC_VERSION}\nservice=${service}\naction=${action}\ntrust_tier=${trustTier}\ncustody_mode=${custodyMode}\nreversibility=${reversibility}\nparams=${paramsStr}\nflows=${flowsStr}\n`;
+  const parts = [];
+  writeVpString(parts, INTENT_SPEC_VERSION);
+  writeVpString(parts, service);
+  writeVpString(parts, action);
+  parts.push(Buffer.from([TRUST_TIER_TAGS[trustTier]]));
+  parts.push(Buffer.from([CUSTODY_MODE_TAGS[custodyMode]]));
+  parts.push(Buffer.from([REVERSIBILITY_TAGS[reversibility]]));
+
+  const paramEntries = Object.entries(sortedParams);
+  writeVpU32(parts, paramEntries.length);
+  for (const [k, v] of paramEntries) {
+    writeVpString(parts, k);
+    writeVpString(parts, v);
+  }
+
+  writeVpU32(parts, normalizedFlows.length);
+  for (const f of normalizedFlows) {
+    writeVpString(parts, f.from);
+    writeVpString(parts, f.to);
+    writeVpU64(parts, f.amount);
+    writeVpString(parts, f.compartment);
+  }
+
+  return Buffer.concat(parts);
 }
 
 /**
- * Serializes the exact UTF-8 `muabase.intent.v1` canonical preimage matching `rust/muabase_core/src/intent.rs` byte-for-byte.
+ * Serializes the exact canonical `VeriPack` bytes matching `rust/muabase_core/src/intent.rs` byte-for-byte.
  */
 export function canonicalIntentPayload(input = {}) {
   return serializeCanonicalIntent(normalizeIntentInput(input));
 }
 
 /**
- * Computes the deterministic 32-byte `muabase.intent.v1` SHA-256 hex digest.
+ * Computes the deterministic 32-byte `muabase.intent.v1` SHA-256 hex digest over canonical `VeriPack` bytes.
  * Defaults to 64 lowercase hex chars matching `rust/muabase_core::to_hex`; pass `prefix0x = true` for `0x` prefix.
  */
 export function computeIntentHash(input = {}, prefix0x = false) {
   const payload = canonicalIntentPayload(input);
-  return sha256Hex(payload, Boolean(prefix0x));
+  const hex = createHash("sha256").update(payload).digest("hex");
+  return prefix0x ? `0x${hex}` : hex;
 }
 
 function buildDefaultIntentNarratives({ service, action, custodyMode, reversibility, sortedParams, normalizedFlows }) {
@@ -226,8 +285,9 @@ function buildDefaultIntentNarratives({ service, action, custodyMode, reversibil
  */
 export function previewIntent(input = {}) {
   const normalized = normalizeIntentInput(input);
-  const canonicalPayload = serializeCanonicalIntent(normalized);
-  const intentHashHex = sha256Hex(canonicalPayload, false);
+  const canonicalPayloadBytes = serializeCanonicalIntent(normalized);
+  const canonicalPayload = canonicalPayloadBytes.toString("hex");
+  const intentHashHex = createHash("sha256").update(canonicalPayloadBytes).digest("hex");
   const defaults = buildDefaultIntentNarratives(normalized);
   const systemGuarantees =
     Array.isArray(input.systemGuarantees) && input.systemGuarantees.length > 0

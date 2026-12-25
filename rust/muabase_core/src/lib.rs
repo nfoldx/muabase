@@ -57,7 +57,8 @@ pub use groups::{
 };
 pub use intent::{
     build_intent_preview, canonical_intent_payload, compute_intent_hash, verify_intent_ack,
-    CustodyMode, IntentFlowLine, IntentPreview, ReversibilityKind, TrustTier, INTENT_SPEC_VERSION,
+    CanonicalIntentV1, CustodyMode, IntentFlowLine, IntentPreview, ReversibilityKind, TrustTier,
+    INTENT_SPEC_VERSION,
 };
 pub use ledger::{JournalEntry, JournalLine};
 pub use privacy::{
@@ -707,7 +708,10 @@ mod tests {
             &flows,
         )
         .unwrap();
-        assert_eq!(preimage, intent_vec["expectedPreimage"].as_str().unwrap());
+        assert_eq!(
+            to_hex(&preimage),
+            intent_vec["expectedVeriPackHex"].as_str().unwrap()
+        );
 
         let preview = build_intent_preview(
             service,
