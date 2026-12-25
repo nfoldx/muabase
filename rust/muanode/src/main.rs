@@ -26,8 +26,13 @@ async fn main() {
         None
     };
 
-    let state =
-        Arc::new(NodeState::new(mode, producer, consensus).expect("failed to initialize muanode"));
+    let state = Arc::new(match std::env::var("MUABASE_DATA_DIR") {
+        Ok(dir) if !dir.trim().is_empty() => {
+            NodeState::open_with_dwal(dir, mode, producer, consensus)
+                .expect("failed to initialize muanode with DWAL")
+        }
+        _ => NodeState::new(mode, producer, consensus).expect("failed to initialize muanode"),
+    });
     let app = build_router(state);
     let addr: SocketAddr = bind.parse().expect("invalid MUABASE_BIND_ADDR");
     println!("muanode listening on http://{addr} (mode={mode:?})");
