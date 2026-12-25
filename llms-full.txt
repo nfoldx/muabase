@@ -22,7 +22,7 @@
   - `doc/REGULATORY_THESIS.md` — Software-as-Free-Speech, Continuous Solvency & Toil Automation Thesis
   - `doc/src/default-apps/sites.md` — Verifiable On-Chain Frontends (`sites`) & CSP Isolation
   - `bench/README.md` — Reproducible Storage, Fanout & Merkle Benchmarks
-  - `libraries/veritrie/README.md` — VeriTrie Hermetic Storage Engine Architecture & Trade-offs
+  - `../veritrie/README.md` — VeriTrie Hermetic Storage Engine Architecture & Trade-offs
   - `doc/AGENT_SETUP.md` — One-Command Multi-Agent & MCP Setup Guide
   - `doc/BUILD_FROM_SOURCE.md` — Building Muabase from Source
   - `CONTRIBUTING.md` — Contributing Guide & Fast Local Checks
@@ -74,18 +74,18 @@
   - `sdk/headless-sdk/src/react/useMuabaseSql.ts`
   - `sdk/headless-sdk/src/react/useMuabaseTable.ts`
 - **Part 7: Core Engine Interfaces (`veritrie` C++20 Headers & `muabase_core` Rust)** (28 files, `--section core`)
-  - `libraries/veritrie/include/veritrie/chunked_merkle.hpp`
-  - `libraries/veritrie/include/veritrie/cow_art.hpp`
-  - `libraries/veritrie/include/veritrie/dax_extent.hpp`
-  - `libraries/veritrie/include/veritrie/dwal.hpp`
-  - `libraries/veritrie/include/veritrie/live_sql.hpp`
-  - `libraries/veritrie/include/veritrie/node_mode.hpp`
-  - `libraries/veritrie/include/veritrie/pinned_handle.hpp`
-  - `libraries/veritrie/include/veritrie/proof.hpp`
-  - `libraries/veritrie/include/veritrie/realtime_bus.hpp`
-  - `libraries/veritrie/include/veritrie/sal.hpp`
-  - `libraries/veritrie/include/veritrie/store.hpp`
-  - `libraries/veritrie/include/veritrie/tx_session.hpp`
+  - `../veritrie/include/veritrie/chunked_merkle.hpp`
+  - `../veritrie/include/veritrie/cow_art.hpp`
+  - `../veritrie/include/veritrie/dax_extent.hpp`
+  - `../veritrie/include/veritrie/dwal.hpp`
+  - `../veritrie/include/veritrie/live_sql.hpp`
+  - `../veritrie/include/veritrie/node_mode.hpp`
+  - `../veritrie/include/veritrie/pinned_handle.hpp`
+  - `../veritrie/include/veritrie/proof.hpp`
+  - `../veritrie/include/veritrie/realtime_bus.hpp`
+  - `../veritrie/include/veritrie/sal.hpp`
+  - `../veritrie/include/veritrie/store.hpp`
+  - `../veritrie/include/veritrie/tx_session.hpp`
   - `rust/muabase_core/src/attestation.rs`
   - `rust/muabase_core/src/codec.rs`
   - `rust/muabase_core/src/compliance.rs`
@@ -1265,6 +1265,27 @@ Extend an existing test, doc, or diagram when one covers the area; add a new one
       }
     },
     "intentSpecVersion": "muabase.intent.v1",
+    "trustTiers": [
+      "VERIFIABLE",
+      "FALSIFIABLE",
+      "ATTESTED",
+      "ACCOUNTABLE",
+      "AUDITABLE",
+      "PROBABILISTIC",
+      "OPAQUE"
+    ],
+    "deploymentProfiles": {
+      "coreKernel": {
+        "trustTier": "VERIFIABLE",
+        "description": "Minimal Zone 1 verifiable kernel services required for identity, credentials, governance circles, explicit intent staging, full-reserve custody, and RWA asset pools.",
+        "services": ["auth-delg", "creds", "staged-tx", "groups", "custody", "tokens"]
+      },
+      "optInDomain": {
+        "trustTier": "VERIFIABLE",
+        "description": "Opt-in Zone 1 domain services layered on coreKernel without altering the 15 canonical Wasm service slugs.",
+        "services": ["lease", "payrails", "netting", "yields", "evals", "claims", "riskpool", "waqf", "escrow"]
+      }
+    },
     "custodyModes": ["SELF_CUSTODY", "SHURA_CO_CUSTODY", "WADIAH_TRUST"],
     "compartments": [
       "WADIAH_DEPOSIT",
@@ -1319,6 +1340,8 @@ Extend an existing test, doc, or diagram when one covers the area; add a new one
       "id": "rental",
       "slug": "fashion-guild",
       "category": "marketplace",
+      "trustTier": "VERIFIABLE",
+      "edgeTrustTiers": ["FALSIFIABLE", "ATTESTED", "AUDITABLE"],
       "title": "P2P Luxury / Equipment Rental (93%/4%/3% Split)",
       "users": "Asset Owners, Borrowers, Peer Arbitrators",
       "services": ["tokens", "lease", "payrails", "riskpool", "claims", "staged-tx", "creds", "custody"],
@@ -1332,6 +1355,8 @@ Extend an existing test, doc, or diagram when one covers the area; add a new one
       "id": "dining",
       "slug": "beli-competitor",
       "category": "curation",
+      "trustTier": "VERIFIABLE",
+      "edgeTrustTiers": ["FALSIFIABLE", "ATTESTED", "AUDITABLE"],
       "title": "Verified Dining & Curation (Bayyinah + Condorcet)",
       "users": "Diners, Critics, Tastemakers, Supper Club Hosts",
       "services": ["staged-tx", "evals", "lease", "creds", "payrails", "groups", "auth-delg"],
@@ -1345,6 +1370,8 @@ Extend an existing test, doc, or diagram when one covers the area; add a new one
       "id": "coop",
       "slug": "mizanvest",
       "category": "cooperative",
+      "trustTier": "VERIFIABLE",
+      "edgeTrustTiers": ["FALSIFIABLE", "ATTESTED", "AUDITABLE"],
       "title": "Real Estate & Solar Co-Op + B2B Invoice Netting",
       "users": "Co-op Members, Property Managers, Investors",
       "services": ["tokens", "yields", "auth-delg", "netting", "custody", "creds"],
@@ -1358,6 +1385,8 @@ Extend an existing test, doc, or diagram when one covers the area; add a new one
       "id": "forecasting",
       "slug": "irfan-markets",
       "category": "forecasting",
+      "trustTier": "VERIFIABLE",
+      "edgeTrustTiers": ["FALSIFIABLE", "PROBABILISTIC", "AUDITABLE"],
       "title": "Positive-Sum Ethical Forecasting (Principal-Protected)",
       "users": "Forecasters, Analysts, Oracles",
       "services": ["evals", "yields", "staged-tx", "auth-delg", "creds", "payrails", "custody"],
@@ -1371,6 +1400,8 @@ Extend an existing test, doc, or diagram when one covers the area; add a new one
       "id": "humanitarian",
       "slug": "humanitarian-corridor",
       "category": "humanitarian",
+      "trustTier": "VERIFIABLE",
+      "edgeTrustTiers": ["FALSIFIABLE", "ATTESTED", "ACCOUNTABLE"],
       "title": "Zero-Fee Zakat Tamlik 100% Humanitarian Corridor",
       "users": "Donors, Diaspora Relief, Bridge Desks, Verifiers",
       "services": ["netting", "staged-tx", "payrails", "creds"],
@@ -1384,6 +1415,8 @@ Extend an existing test, doc, or diagram when one covers the area; add a new one
       "id": "waqf",
       "slug": "waqf-masjid-treasury",
       "category": "endowment",
+      "trustTier": "VERIFIABLE",
+      "edgeTrustTiers": ["FALSIFIABLE", "ACCOUNTABLE", "AUDITABLE"],
       "title": "Programmable Waqf & Public Square Treasury OS",
       "users": "Endowment Founders, Masjid Boards, Treasurers, Auditors",
       "services": ["waqf", "groups", "auth-delg", "staged-tx", "evals", "payrails", "creds", "custody"],
@@ -1397,6 +1430,8 @@ Extend an existing test, doc, or diagram when one covers the area; add a new one
       "id": "escrow",
       "slug": "escrow-tahkim",
       "category": "b2b-escrow",
+      "trustTier": "VERIFIABLE",
+      "edgeTrustTiers": ["FALSIFIABLE", "ATTESTED", "ACCOUNTABLE"],
       "title": "Commercial Milestone Escrow + 2-of-3 Tahkim Arbitration",
       "users": "SMEs, Suppliers, Investors, Scholars, Arbitrators",
       "services": ["escrow", "staged-tx", "creds", "custody"],
@@ -1410,6 +1445,8 @@ Extend an existing test, doc, or diagram when one covers the area; add a new one
       "id": "amanah",
       "slug": "amanah-cooperative",
       "category": "custody",
+      "trustTier": "VERIFIABLE",
+      "edgeTrustTiers": ["FALSIFIABLE", "ATTESTED", "ACCOUNTABLE", "AUDITABLE"],
       "title": "Amanah Full-Reserve Custody & Shura Co-Custody Cooperative",
       "users": "Depositors, Amin Custodians, CPA Auditors, Guardian Circles",
       "services": ["custody", "creds", "groups", "staged-tx", "payrails", "waqf"],
@@ -1423,6 +1460,8 @@ Extend an existing test, doc, or diagram when one covers the area; add a new one
       "id": "blank",
       "slug": "blank",
       "category": "starter",
+      "trustTier": "VERIFIABLE",
+      "edgeTrustTiers": ["FALSIFIABLE", "AUDITABLE"],
       "title": "Minimal Zero-Middleware Muabase Starter",
       "users": "Developers & AI Agents",
       "services": ["tokens", "lease", "custody"],
@@ -2469,7 +2508,7 @@ End-to-end client-to-node numbers reported by throughput-focused embedded databa
 
 ---
 
-### FILE: `libraries/veritrie/README.md`
+### FILE: `../veritrie/README.md`
 > VeriTrie Hermetic Storage Engine Architecture & Trade-offs
 
 # VeriTrie (`libraries/veritrie`)
@@ -8256,6 +8295,15 @@ export * from "./react/useMuabaseTable.js";
 
 export const INTENT_SPEC_VERSION = "muabase.intent.v1" as const;
 
+export type TrustTier =
+  | "VERIFIABLE"
+  | "FALSIFIABLE"
+  | "ATTESTED"
+  | "ACCOUNTABLE"
+  | "AUDITABLE"
+  | "PROBABILISTIC"
+  | "OPAQUE";
+
 export type CustodyMode = "SELF_CUSTODY" | "SHURA_CO_CUSTODY" | "WADIAH_TRUST";
 
 export type ReversibilityKind =
@@ -8274,6 +8322,7 @@ export interface IntentFlowLine {
 export interface IntentPayloadInput {
   service: string;
   action: string;
+  trustTier?: TrustTier;
   custodyMode: CustodyMode;
   reversibility: ReversibilityKind;
   params?: Record<string, string>;
@@ -8289,6 +8338,7 @@ export interface IntentPreview {
   version: typeof INTENT_SPEC_VERSION;
   service: string;
   action: string;
+  trustTier: TrustTier;
   custodyMode: CustodyMode;
   reversibility: ReversibilityKind;
   params: Record<string, string>;
@@ -8297,6 +8347,16 @@ export interface IntentPreview {
   userChoices: string[];
   intentHash: string;
 }
+
+const VALID_TRUST_TIERS = new Set<TrustTier>([
+  "VERIFIABLE",
+  "FALSIFIABLE",
+  "ATTESTED",
+  "ACCOUNTABLE",
+  "AUDITABLE",
+  "PROBABILISTIC",
+  "OPAQUE",
+]);
 
 const VALID_CUSTODY_MODES = new Set<CustodyMode>([
   "SELF_CUSTODY",
@@ -8415,6 +8475,16 @@ function validateSegment(val: string, field: string, forbidDelims: boolean): str
   return trimmed;
 }
 
+function validateTrustTier(trustTier: TrustTier | undefined): TrustTier {
+  const tier = trustTier ?? "VERIFIABLE";
+  if (!VALID_TRUST_TIERS.has(tier)) {
+    throw new Error(
+      `Invalid TrustTier '${String(tier)}' (expected VERIFIABLE, FALSIFIABLE, ATTESTED, ACCOUNTABLE, AUDITABLE, PROBABILISTIC, or OPAQUE)`,
+    );
+  }
+  return tier;
+}
+
 function validateCustodyAndReversibility(
   custodyMode: CustodyMode,
   reversibility: ReversibilityKind,
@@ -8466,6 +8536,7 @@ function normalizeCleanParams(params: Record<string, string> = {}): Record<strin
  * Serializes the exact UTF-8 canonical preimage shared byte-for-byte between Rust and TypeScript.
  */
 export function canonicalIntentPayload(input: IntentPayloadInput): string {
+  const trustTier = validateTrustTier(input.trustTier);
   validateCustodyAndReversibility(input.custodyMode, input.reversibility);
   const service = validateSegment(input.service, "service", true);
   const action = validateSegment(input.action, "action", true);
@@ -8493,6 +8564,7 @@ export function canonicalIntentPayload(input: IntentPayloadInput): string {
     `${INTENT_SPEC_VERSION}\n` +
     `service=${service}\n` +
     `action=${action}\n` +
+    `trust_tier=${trustTier}\n` +
     `custody_mode=${input.custodyMode}\n` +
     `reversibility=${input.reversibility}\n` +
     `params=${paramsStr}\n` +
@@ -8530,11 +8602,13 @@ export async function computeIntentHashAsync(input: IntentPayloadInput): Promise
  * Synchronously builds a complete `IntentPreview` separating system invariants from user choices.
  */
 export function previewIntent(input: IntentPreviewInput): IntentPreview {
+  const trustTier = validateTrustTier(input.trustTier);
   const intentHash = computeIntentHash(input);
   return {
     version: INTENT_SPEC_VERSION,
     service: input.service.trim(),
     action: input.action.trim(),
+    trustTier,
     custodyMode: input.custodyMode,
     reversibility: input.reversibility,
     params: normalizeCleanParams(input.params ?? {}),
@@ -8554,11 +8628,13 @@ export function previewIntent(input: IntentPreviewInput): IntentPreview {
  * Asynchronously builds a complete `IntentPreview` using Web Crypto when available.
  */
 export async function previewIntentAsync(input: IntentPreviewInput): Promise<IntentPreview> {
+  const trustTier = validateTrustTier(input.trustTier);
   const intentHash = await computeIntentHashAsync(input);
   return {
     version: INTENT_SPEC_VERSION,
     service: input.service.trim(),
     action: input.action.trim(),
+    trustTier,
     custodyMode: input.custodyMode,
     reversibility: input.reversibility,
     params: normalizeCleanParams(input.params ?? {}),
@@ -16505,7 +16581,7 @@ export function useMuabaseTable<T = any>({
 ================================================================================
 ---
 
-### FILE: `libraries/veritrie/include/veritrie/chunked_merkle.hpp`
+### FILE: `../veritrie/include/veritrie/chunked_merkle.hpp`
 
 ```cpp
 #pragma once
@@ -16576,7 +16652,7 @@ namespace veritrie
 
 ---
 
-### FILE: `libraries/veritrie/include/veritrie/cow_art.hpp`
+### FILE: `../veritrie/include/veritrie/cow_art.hpp`
 
 ```cpp
 #pragma once
@@ -16746,7 +16822,7 @@ namespace veritrie
 
 ---
 
-### FILE: `libraries/veritrie/include/veritrie/dax_extent.hpp`
+### FILE: `../veritrie/include/veritrie/dax_extent.hpp`
 
 ```cpp
 #pragma once
@@ -16859,7 +16935,7 @@ namespace veritrie
 
 ---
 
-### FILE: `libraries/veritrie/include/veritrie/dwal.hpp`
+### FILE: `../veritrie/include/veritrie/dwal.hpp`
 
 ```cpp
 #pragma once
@@ -16969,7 +17045,7 @@ namespace veritrie
 
 ---
 
-### FILE: `libraries/veritrie/include/veritrie/live_sql.hpp`
+### FILE: `../veritrie/include/veritrie/live_sql.hpp`
 
 ```cpp
 #pragma once
@@ -17162,7 +17238,7 @@ namespace veritrie
 
 ---
 
-### FILE: `libraries/veritrie/include/veritrie/node_mode.hpp`
+### FILE: `../veritrie/include/veritrie/node_mode.hpp`
 
 ```cpp
 #pragma once
@@ -17251,7 +17327,7 @@ namespace veritrie
 
 ---
 
-### FILE: `libraries/veritrie/include/veritrie/pinned_handle.hpp`
+### FILE: `../veritrie/include/veritrie/pinned_handle.hpp`
 
 ```cpp
 #pragma once
@@ -17371,7 +17447,7 @@ namespace veritrie
 
 ---
 
-### FILE: `libraries/veritrie/include/veritrie/proof.hpp`
+### FILE: `../veritrie/include/veritrie/proof.hpp`
 
 ```cpp
 #pragma once
@@ -17724,7 +17800,7 @@ namespace veritrie
 
 ---
 
-### FILE: `libraries/veritrie/include/veritrie/realtime_bus.hpp`
+### FILE: `../veritrie/include/veritrie/realtime_bus.hpp`
 
 ```cpp
 #pragma once
@@ -17872,7 +17948,7 @@ namespace veritrie
 
 ---
 
-### FILE: `libraries/veritrie/include/veritrie/sal.hpp`
+### FILE: `../veritrie/include/veritrie/sal.hpp`
 
 ```cpp
 #pragma once
@@ -18093,7 +18169,7 @@ namespace veritrie
 
 ---
 
-### FILE: `libraries/veritrie/include/veritrie/store.hpp`
+### FILE: `../veritrie/include/veritrie/store.hpp`
 
 ```cpp
 #pragma once
@@ -18377,7 +18453,7 @@ namespace veritrie
 
 ---
 
-### FILE: `libraries/veritrie/include/veritrie/tx_session.hpp`
+### FILE: `../veritrie/include/veritrie/tx_session.hpp`
 
 ```cpp
 #pragma once
@@ -20251,6 +20327,47 @@ use std::collections::BTreeMap;
 /// Canonical version header included in every `intent_hash` preimage.
 pub const INTENT_SPEC_VERSION: &str = "muabase.intent.v1";
 
+/// Explicit trust tier classification for `muabase.intent.v1` and service/blueprint metadata.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TrustTier {
+    Verifiable,
+    Falsifiable,
+    Attested,
+    Accountable,
+    Auditable,
+    Probabilistic,
+    Opaque,
+}
+
+impl TrustTier {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Verifiable => "VERIFIABLE",
+            Self::Falsifiable => "FALSIFIABLE",
+            Self::Attested => "ATTESTED",
+            Self::Accountable => "ACCOUNTABLE",
+            Self::Auditable => "AUDITABLE",
+            Self::Probabilistic => "PROBABILISTIC",
+            Self::Opaque => "OPAQUE",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        match raw.trim() {
+            "VERIFIABLE" => Ok(Self::Verifiable),
+            "FALSIFIABLE" => Ok(Self::Falsifiable),
+            "ATTESTED" => Ok(Self::Attested),
+            "ACCOUNTABLE" => Ok(Self::Accountable),
+            "AUDITABLE" => Ok(Self::Auditable),
+            "PROBABILISTIC" => Ok(Self::Probabilistic),
+            "OPAQUE" => Ok(Self::Opaque),
+            other => Err(format!(
+                "Invalid TrustTier '{other}' (expected VERIFIABLE, FALSIFIABLE, ATTESTED, ACCOUNTABLE, AUDITABLE, PROBABILISTIC, or OPAQUE)"
+            )),
+        }
+    }
+}
+
 /// Deployment custody posture governing asset control and recourse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CustodyMode {
@@ -20325,6 +20442,7 @@ pub struct IntentPreview {
     pub version: String,
     pub service: String,
     pub action: String,
+    pub trust_tier: TrustTier,
     pub custody_mode: CustodyMode,
     pub reversibility: ReversibilityKind,
     pub params: BTreeMap<String, String>,
@@ -20352,6 +20470,7 @@ fn validate_segment(val: &str, field: &str, forbid_delims: bool) -> Result<Strin
 pub fn canonical_intent_payload(
     service: &str,
     action: &str,
+    trust_tier: TrustTier,
     custody_mode: CustodyMode,
     reversibility: ReversibilityKind,
     params: &BTreeMap<String, String>,
@@ -20388,7 +20507,8 @@ pub fn canonical_intent_payload(
     let flows_str = flow_parts.join(";");
 
     Ok(format!(
-        "{INTENT_SPEC_VERSION}\nservice={service}\naction={action}\ncustody_mode={}\nreversibility={}\nparams={params_str}\nflows={flows_str}\n",
+        "{INTENT_SPEC_VERSION}\nservice={service}\naction={action}\ntrust_tier={}\ncustody_mode={}\nreversibility={}\nparams={params_str}\nflows={flows_str}\n",
+        trust_tier.as_str(),
         custody_mode.as_str(),
         reversibility.as_str(),
     ))
@@ -20398,12 +20518,21 @@ pub fn canonical_intent_payload(
 pub fn compute_intent_hash(
     service: &str,
     action: &str,
+    trust_tier: TrustTier,
     custody_mode: CustodyMode,
     reversibility: ReversibilityKind,
     params: &BTreeMap<String, String>,
     flows: &[IntentFlowLine],
 ) -> Result<[u8; 32], String> {
-    let payload = canonical_intent_payload(service, action, custody_mode, reversibility, params, flows)?;
+    let payload = canonical_intent_payload(
+        service,
+        action,
+        trust_tier,
+        custody_mode,
+        reversibility,
+        params,
+        flows,
+    )?;
     Ok(sha256_bytes(payload.as_bytes()))
 }
 
@@ -20412,6 +20541,7 @@ pub fn compute_intent_hash(
 pub fn build_intent_preview(
     service: impl Into<String>,
     action: impl Into<String>,
+    trust_tier: TrustTier,
     custody_mode: CustodyMode,
     reversibility: ReversibilityKind,
     params: BTreeMap<String, String>,
@@ -20421,11 +20551,20 @@ pub fn build_intent_preview(
 ) -> Result<IntentPreview, String> {
     let service = service.into();
     let action = action.into();
-    let intent_hash = compute_intent_hash(&service, &action, custody_mode, reversibility, &params, &flows)?;
+    let intent_hash = compute_intent_hash(
+        &service,
+        &action,
+        trust_tier,
+        custody_mode,
+        reversibility,
+        &params,
+        &flows,
+    )?;
     Ok(IntentPreview {
         version: INTENT_SPEC_VERSION.to_string(),
         service: service.trim().to_string(),
         action: action.trim().to_string(),
+        trust_tier,
         custody_mode,
         reversibility,
         params,
@@ -20646,7 +20785,7 @@ pub use groups::{
 };
 pub use intent::{
     build_intent_preview, canonical_intent_payload, compute_intent_hash, verify_intent_ack,
-    CustodyMode, IntentFlowLine, IntentPreview, ReversibilityKind, INTENT_SPEC_VERSION,
+    CustodyMode, IntentFlowLine, IntentPreview, ReversibilityKind, TrustTier, INTENT_SPEC_VERSION,
 };
 pub use ledger::{JournalEntry, JournalLine};
 pub use privacy::{
@@ -21281,18 +21420,27 @@ mod tests {
 
         let service = input["service"].as_str().unwrap();
         let action = input["action"].as_str().unwrap();
+        let trust_tier = TrustTier::parse(input["trustTier"].as_str().unwrap()).unwrap();
         let custody_mode = CustodyMode::parse(input["custodyMode"].as_str().unwrap()).unwrap();
         let reversibility =
             ReversibilityKind::parse(input["reversibility"].as_str().unwrap()).unwrap();
 
-        let preimage =
-            canonical_intent_payload(service, action, custody_mode, reversibility, &params, &flows)
-                .unwrap();
+        let preimage = canonical_intent_payload(
+            service,
+            action,
+            trust_tier,
+            custody_mode,
+            reversibility,
+            &params,
+            &flows,
+        )
+        .unwrap();
         assert_eq!(preimage, intent_vec["expectedPreimage"].as_str().unwrap());
 
         let preview = build_intent_preview(
             service,
             action,
+            trust_tier,
             custody_mode,
             reversibility,
             params,
@@ -21303,6 +21451,7 @@ mod tests {
         .unwrap();
 
         assert_eq!(preview.version, INTENT_SPEC_VERSION);
+        assert_eq!(preview.trust_tier, TrustTier::Verifiable);
         assert_eq!(
             to_hex(&preview.intent_hash),
             intent_vec["expectedHashHex"].as_str().unwrap()

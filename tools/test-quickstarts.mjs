@@ -315,6 +315,33 @@ test('GIVEN spec/protocol-manifest.json and blueprints/manifest.json WHEN audite
   assert.equal(manifest.services.length, 15);
   assert.equal(manifest.terminology.length, 30);
 
+  const expectedTrustTiers = [
+    'VERIFIABLE',
+    'FALSIFIABLE',
+    'ATTESTED',
+    'ACCOUNTABLE',
+    'AUDITABLE',
+    'PROBABILISTIC',
+    'OPAQUE',
+  ];
+  assert.deepEqual(manifest.invariants?.trustTiers, expectedTrustTiers);
+  const coreProfile = manifest.invariants?.deploymentProfiles?.coreKernel?.services ?? [];
+  const domainProfile = manifest.invariants?.deploymentProfiles?.optInDomain?.services ?? [];
+  assert.equal(coreProfile.length + domainProfile.length, 15);
+  assert.deepEqual(
+    new Set([...coreProfile, ...domainProfile]),
+    CANONICAL_SERVICE_SLUGS,
+    'deploymentProfiles must partition all 15 canonical service slugs cleanly',
+  );
+  const bpManifest = JSON.parse(readFileSync('blueprints/manifest.json', 'utf8'));
+  const trustTierSet = new Set(expectedTrustTiers);
+  for (const bp of bpManifest.blueprints) {
+    assert.ok(trustTierSet.has(bp.trustTier), `Blueprint '${bp.id}' has invalid trustTier '${bp.trustTier}'`);
+    for (const et of bp.edgeTrustTiers ?? []) {
+      assert.ok(trustTierSet.has(et), `Blueprint '${bp.id}' has invalid edgeTrustTier '${et}'`);
+    }
+  }
+
   for (const termEntry of manifest.terminology) {
     assert.ok(
       CANONICAL_SERVICE_SLUGS.has(termEntry.service),
