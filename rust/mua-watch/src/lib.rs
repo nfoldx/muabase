@@ -5,7 +5,8 @@
 //! - Replay `verivm.trace.v1` witnesses on `verivm` (`wasmtime` + `wasmi` oracle) to detect execution fraud.
 //! - Verify content-hashed `sites` manifests so static UI assets cannot silently drift.
 
-use muabase_core::sha256_bytes;
+use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+use muabase_core::{from_hex, sha256_bytes, to_hex};
 use std::collections::BTreeMap;
 use verivm::{Digest32, VeriVm, VeriVmError};
 
@@ -32,6 +33,22 @@ pub enum WatchAlert {
     MissingSignature {
         block_num: u32,
     },
+    InvalidSignature {
+        block_num: u32,
+    },
+}
+
+/// Canonical header signing payload matching `tools/verify-merkle-proof.mjs` and SDK `merkle.ts`:
+/// `muabase.header.v1:<blockNum>:<blockIdHex>:<producer>:<stateRootHex>`
+pub fn header_signature_payload(anchor: &WatchedAnchor) -> Vec<u8> {
+    format!(
+        "muabase.header.v1:{}:{}:{}:{}",
+        anchor.block_num,
+        to_hex(&anchor.block_id),
+        anchor.producer,
+        to_hex(&anchor.state_root),
+    )
+    .into_bytes()
 }
 
 /// Stateful watcher enforcing monotonicity and detecting `MUA1` equivocation across anchors.
@@ -44,6 +61,38 @@ pub struct AnchorWatcher {
 impl AnchorWatcher {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Observe a signed anchor. When `verifying_key` is provided, enforces real Ed25519
+    /// cryptographic verification of `anchor.header_signature` over `header_signature_payload`.
+    pub fn observe_verified(
+        &mut self,
+        anchor: WatchedAnchor,
+        verifying_key: Option<&VerifyingKey>,
+    ) -> Result<(), WatchAlert> {
+        if anchor.header_signature.trim().is_empty() {
+            return Err(WatchAlert::MissingSignature {
+                block_num: anchor.block_num,
+            });
+        }
+        if let Some(vk) = verifying_key {
+            let sig_bytes = from_hex(&anchor.header_signature)
+                .map_err(|_| WatchAlert::InvalidSignature {
+                    block_num: anchor.block_num,
+                })?;
+            let sig = Signature::from_slice(&sig_bytes).map_err(|_| {
+                WatchAlert::InvalidSignature {
+                    block_num: anchor.block_num,
+                }
+            })?;
+            let payload = header_signature_payload(&anchor);
+            if vk.verify(&payload, &sig).is_err() {
+                return Err(WatchAlert::InvalidSignature {
+                    block_num: anchor.block_num,
+                });
+            }
+        }
+        self.observe(anchor)
     }
 
     /// Observe a signed anchor. Returns `Err(WatchAlert)` on missing signature, rollback, or equivocation.
@@ -171,6 +220,35 @@ mod tests {
         nosig.block_num = 101;
         nosig.header_signature = String::new();
         assert!(matches!(w.observe(nosig), Err(WatchAlert::MissingSignature { block_num: 101 })));
+    }
+
+    #[test]
+    fn watcher_enforces_ed25519_header_signature_cryptographically() {
+        use ed25519_dalek::{Signer, SigningKey};
+
+        let sk = SigningKey::from_bytes(&[0x42u8; 32]);
+        let vk = sk.verifying_key();
+        let mut anchor = WatchedAnchor {
+            block_num: 200,
+            block_id: [0x11; 32],
+            state_root: [0xaa; 32],
+            producer: "muanode-prod-1".into(),
+            header_signature: String::new(),
+        };
+        let payload = header_signature_payload(&anchor);
+        let sig = sk.sign(&payload);
+        anchor.header_signature = to_hex(&sig.to_bytes());
+
+        let mut w = AnchorWatcher::new();
+        assert!(w.observe_verified(anchor.clone(), Some(&vk)).is_ok());
+
+        let mut forged = anchor;
+        forged.block_num = 201;
+        forged.header_signature = to_hex(&[0u8; 64]);
+        assert!(matches!(
+            w.observe_verified(forged, Some(&vk)),
+            Err(WatchAlert::InvalidSignature { block_num: 201 })
+        ));
     }
 
     #[test]

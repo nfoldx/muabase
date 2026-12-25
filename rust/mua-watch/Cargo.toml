@@ -6,5 +6,6 @@ license.workspace = true
 description = "Falsifiable edge watcher: monotonic blockNum, MUA1 L1/L2 equivocation detection, verivm.trace.v1 replay verification, and content-hashed sites manifests"
 
 [dependencies]
+ed25519-dalek = "2"
 muabase_core = { path = "../muabase_core" }
 verivm = { path = "../../../verivm" }
