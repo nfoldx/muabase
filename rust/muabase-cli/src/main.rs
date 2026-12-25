@@ -22,6 +22,8 @@ enum Commands {
     Build {
         #[arg(long, default_value = ".")]
         manifest_dir: String,
+        #[arg(long, default_value_t = false)]
+        dry_run: bool,
     },
     /// Export or inspect a deterministic veritrie snapshot (replaces programs/snapshot)
     Snapshot {
@@ -68,8 +70,32 @@ pub fn run_audit(
 fn main() {
     let cli = Cli::parse();
     match cli.command {
-        Commands::Build { manifest_dir } => {
-            println!("muabase build: target=wasm32-wasip1 manifest_dir={manifest_dir}");
+        Commands::Build {
+            manifest_dir,
+            dry_run,
+        } => {
+            let manifest_path = std::path::Path::new(&manifest_dir).join("Cargo.toml");
+            if dry_run {
+                println!(
+                    "cargo build --release --target wasm32-wasip1 --manifest-path {}",
+                    manifest_path.display()
+                );
+            } else {
+                let status = std::process::Command::new("cargo")
+                    .args([
+                        "build",
+                        "--release",
+                        "--target",
+                        "wasm32-wasip1",
+                        "--manifest-path",
+                    ])
+                    .arg(&manifest_path)
+                    .status()
+                    .expect("failed to invoke cargo");
+                if !status.success() {
+                    std::process::exit(status.code().unwrap_or(1));
+                }
+            }
         }
         Commands::Snapshot { key, value } => {
             let art = CowArt::new();
