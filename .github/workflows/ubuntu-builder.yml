@@ -55,13 +55,13 @@ jobs:
           echo $BUILDER_IMAGE
           bash ${GITHUB_WORKSPACE}/.github/scripts/build.sh ${GITHUB_WORKSPACE} "$BUILDER_IMAGE" ${{ matrix.ubuntu-version }}
       - name: Upload psidk-ubuntu-${{ matrix.ubuntu-version }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: psidk-ubuntu-${{ matrix.ubuntu-version }}
           path: build/psidk-ubuntu-${{ matrix.ubuntu-version }}.tar.gz
       - name: Upload psidk-book
         if: ${{ matrix.ubuntu-version == '2404' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: psidk-book
           path: psidk-book.tar.gz
