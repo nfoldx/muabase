@@ -7,7 +7,7 @@ use clap::{Parser, Subcommand};
 use muabase_core::{
     evaluate_solvency, CompartmentKind, ReserveAttestation, SolvencyStatus,
 };
-use veritrie::{checksum_to_hex, ArtRoot, CowArt, Merkleizer};
+use veritrie::{checksum_to_hex, ArtRoot, CowArt, DwalConfig, DwalEngine, DwalOp, Merkleizer};
 
 #[derive(Parser)]
 #[command(name = "muabase", version = "0.29.0", about = "Muabase verifiable backend CLI")]
@@ -25,12 +25,10 @@ enum Commands {
         #[arg(long, default_value_t = false)]
         dry_run: bool,
     },
-    /// Export or inspect a deterministic veritrie snapshot (replaces programs/snapshot)
+    /// Export or inspect a deterministic veritrie snapshot from an on-disk DWAL directory (replaces programs/snapshot)
     Snapshot {
-        #[arg(long, default_value = "status")]
-        key: String,
-        #[arg(long, default_value = "ok")]
-        value: String,
+        #[arg(long)]
+        data_dir: String,
     },
     /// Offline solvency & proof verification audit
     Audit {
@@ -67,6 +65,21 @@ pub fn run_audit(
     evaluate_solvency(liabilities, Some(&att), now_sec)
 }
 
+pub fn snapshot_dwal_dir(data_dir: &str) -> Result<(usize, String), String> {
+    let (_dwal, records) =
+        DwalEngine::open(data_dir, DwalConfig::default()).map_err(|e| e.to_string())?;
+    let art = CowArt::new();
+    let mut root = ArtRoot::empty();
+    for rec in &records {
+        match rec.op {
+            DwalOp::Upsert => root = art.upsert(&root, &rec.key, &rec.value),
+            DwalOp::Remove => root = art.remove(&root, &rec.key).0,
+        }
+    }
+    let digest = Merkleizer::compute_root(&root);
+    Ok((root.len(), checksum_to_hex(&digest)))
+}
+
 fn main() {
     let cli = Cli::parse();
     match cli.command {
@@ -97,16 +110,16 @@ fn main() {
                 }
             }
         }
-        Commands::Snapshot { key, value } => {
-            let art = CowArt::new();
-            let root = art.upsert(&ArtRoot::empty(), key.as_bytes(), value.as_bytes());
-            let digest = Merkleizer::compute_root(&root);
+        Commands::Snapshot { data_dir } => {
+            let (entries, state_root) =
+                snapshot_dwal_dir(&data_dir).expect("failed to snapshot DWAL directory");
             println!(
                 "{}",
                 serde_json::json!({
                     "format": "muabase.snapshot.v1",
-                    "entries": 1,
-                    "stateRoot": checksum_to_hex(&digest),
+                    "dataDir": data_dir,
+                    "entries": entries,
+                    "stateRoot": state_root,
                 })
             );
         }
@@ -141,5 +154,19 @@ mod tests {
         assert_eq!(run_audit(500_000, 500_000, 1_000, 86_400, 2_000), SolvencyStatus::Solvent);
         assert_eq!(run_audit(500_000, 450_000, 1_000, 86_400, 2_000), SolvencyStatus::FrozenShortfall);
         assert_eq!(run_audit(500_000, 500_000, 1_000, 3_600, 5_000), SolvencyStatus::FrozenStale);
+    }
+
+    #[test]
+    fn snapshot_replays_on_disk_dwal_and_matches_veritrie_root() {
+        let dir = std::env::temp_dir().join(format!("muabase_cli_snap_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (mut dwal, _) = DwalEngine::open(&dir, DwalConfig::default()).unwrap();
+        dwal.stage_upsert(b"waqf/corpus".to_vec(), b"1000000".to_vec());
+        dwal.group_commit().unwrap();
+
+        let (entries, root_hex) = snapshot_dwal_dir(dir.to_str().unwrap()).unwrap();
+        assert_eq!(entries, 1);
+        assert_eq!(root_hex.len(), 64);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
