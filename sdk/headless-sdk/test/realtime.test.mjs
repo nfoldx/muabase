@@ -73,3 +73,42 @@ test("GIVEN a native action gateway call WHEN server returns 422 ACTION_REVERTED
     globalThis.fetch = originalFetch;
   }
 });
+
+test("GIVEN Ed25519 signed state_proof.v1 WHEN verified via SDK verifyStateProof and verifyAnchorHeaderAsync THEN valid passes and forgery or rollback fails", async () => {
+  const {
+    buildSingleEntryReceiptProof,
+    verifyStateProof,
+    verifyAnchorHeaderAsync,
+    bytesToHex,
+  } = await import("../dist/merkle.js");
+
+  const kp = await globalThis.crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]);
+  const proof = await buildSingleEntryReceiptProof({
+    keyUtf8: "custody/solvency/1",
+    receiptPayload: { status: "SOLVENT", verifiedReserve: 500000 },
+    blockNum: 100,
+    producer: "muanode-prod-1",
+  });
+  const payload = new TextEncoder().encode(
+    `muabase.header.v1:${proof.anchor.blockNum}:${proof.anchor.blockId}:${proof.anchor.producer}:${proof.anchor.stateRoot}`,
+  );
+  const sigBuf = await globalThis.crypto.subtle.sign("Ed25519", kp.privateKey, payload);
+  proof.anchor.headerSignature = bytesToHex(new Uint8Array(sigBuf));
+
+  const ok = await verifyStateProof(proof, {
+    publicKey: kp.publicKey,
+    minBlockNum: 100,
+    expectedProducer: "muanode-prod-1",
+  });
+  assert.equal(ok.valid, true);
+  assert.equal(ok.blockNum, 100);
+
+  const rollback = await verifyStateProof(proof, { publicKey: kp.publicKey, minBlockNum: 101 });
+  assert.equal(rollback.valid, false);
+  assert.match(rollback.reason ?? "", /rollback/i);
+
+  const forged = structuredClone(proof);
+  forged.anchor.headerSignature = "00".repeat(64);
+  const badSig = await verifyAnchorHeaderAsync(forged.anchor, { publicKey: kp.publicKey });
+  assert.equal(badSig.valid, false);
+});
