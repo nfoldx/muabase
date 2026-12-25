@@ -22,7 +22,7 @@ import {
 test("GIVEN Studio studio-cloud.ts and tools/lib/cloud.mjs WHEN evaluating Hybrid BFT, IntentPreview hashes, and Exit Bundles THEN Studio matches CLI/MCP 1:1", async () => {
   assert.deepEqual(
     STUDIO_ENVIRONMENT_PROFILES.map((p) => p.label),
-    ["Local psinode", "Managed Cloud (anchor)", "Hybrid BFT", "Sandbox"],
+    ["Local muanode", "Managed Cloud (anchor)", "Hybrid BFT", "Sandbox"],
   );
 
   const cliManifest = buildCloudManifest({

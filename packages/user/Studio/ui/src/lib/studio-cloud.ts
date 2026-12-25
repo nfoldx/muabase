@@ -48,8 +48,8 @@ export interface StudioEnvironmentProfile {
 export const STUDIO_ENVIRONMENT_PROFILES: readonly StudioEnvironmentProfile[] = [
     {
         id: "local",
-        label: "Local psinode",
-        shortLabel: "Local psinode",
+        label: "Local muanode",
+        shortLabel: "Local muanode",
         executionMode: "standalone",
         defaultEndpoint: "http://localhost:8080",
         defaultCloudApiEndpoint: "https://api.cloud.muabase.dev",
@@ -666,10 +666,36 @@ export async function buildStudioCloudIntentPreview(input: {
         compareUtf8Bytes(a[0], b[0]),
     );
     const sortedParams: Record<string, string> = Object.fromEntries(sortedEntries);
-    const paramsStr = sortedEntries.map(([k, v]) => `${k}=${v}`).join("&");
 
-    const canonicalPayload = `${INTENT_SPEC_VERSION}\nservice=${CLOUD_MANIFEST_VERSION}\naction=${input.action.trim()}\ncustody_mode=${chosenCustody}\nreversibility=${reversibility}\nparams=${paramsStr}\nflows=\n`;
-    const intentHashHex = await sha256HexUtf8(canonicalPayload, false);
+    const enc = new TextEncoder();
+    const vpStr = (s: string): Uint8Array => {
+        const b = enc.encode(s);
+        return concatBytes([u32le(b.length), b]);
+    };
+    const custodyTag =
+        chosenCustody === "SELF_CUSTODY" ? 0 : chosenCustody === "SHURA_CO_CUSTODY" ? 1 : 2;
+    const revTag =
+        reversibility === "REVERSIBLE"
+            ? 0
+            : reversibility === "TIMELOCKED_MIGRATION"
+              ? 1
+              : reversibility === "IRREVERSIBLE_CORPUS_LOCK"
+                ? 2
+                : 3;
+    const vpParts: Uint8Array[] = [
+        vpStr(INTENT_SPEC_VERSION),
+        vpStr(CLOUD_MANIFEST_VERSION),
+        vpStr(input.action.trim()),
+        new Uint8Array([0, custodyTag, revTag]),
+        u32le(sortedEntries.length),
+    ];
+    for (const [k, v] of sortedEntries) {
+        vpParts.push(vpStr(k), vpStr(v));
+    }
+    vpParts.push(u32le(0)); // flows: []
+    const canonicalPayloadBytes = concatBytes(vpParts);
+    const canonicalPayload = bytesToHex(canonicalPayloadBytes);
+    const intentHashHex = bytesToHex(await sha256Bytes(canonicalPayloadBytes));
 
     const systemGuarantees = [
         "Zero protocol-author keys exist in software, cloud control-plane, or on-chain state.",

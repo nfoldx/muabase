@@ -583,7 +583,7 @@ This app runs directly on **Muabase** (VeriTrie Wasm-in-Database on \`psibase\`)
     "src/client.ts": `import { createMuabaseClient } from "@muabase/headless-sdk";
 
 export const muabase = createMuabaseClient({
-  endpoint: process.env.NEXT_PUBLIC_PSIBASE_RPC_URL || "${endpoint}",
+  endpoint: process.env.NEXT_PUBLIC_MUABASE_RPC_URL || "${endpoint}",
   transport: "${transport}",
   locale: "${locale}",
   account: "${account}",

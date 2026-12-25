@@ -12,7 +12,7 @@ import type {
 const SHA256_HEX_RE = /^(?:0x)?([0-9a-fA-F]{64})$/;
 const ZERO_SHA256_HEX = "0".repeat(64);
 const ISO_CORRIDOR_RE = /^[A-Z]{2}$/;
-const PSIBASE_ACCOUNT_RE = /^[a-z][a-z0-9-]{0,17}$/;
+const MUABASE_ACCOUNT_RE = /^[a-z][a-z0-9-]{0,17}$/;
 
 export const BPS_DENOMINATOR = 10_000;
 export const DEFAULT_SAAS_FEE_BPS = 300;
@@ -81,7 +81,7 @@ export function assertValidSha256Commitment(
 
 export function assertNamespace(namespace: string): string {
   const trimmed = typeof namespace === "string" ? namespace.trim() : "";
-  if (!PSIBASE_ACCOUNT_RE.test(trimmed)) {
+  if (!MUABASE_ACCOUNT_RE.test(trimmed)) {
     throw new Error(
       `namespace '${namespace}' must be a valid Psibase account name (1-18 lowercase letters, digits, or hyphens starting with a letter)`,
     );
