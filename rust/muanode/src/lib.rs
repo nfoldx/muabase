@@ -15,18 +15,20 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
+use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 use muabase_core::{
-    authorize_live_sql, execute_live_sql, parse_live_sql, ServiceAbiSchema,
+    authorize_live_sql, execute_live_sql, from_hex, parse_live_sql, to_hex, ServiceAbiSchema,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, RwLock};
+use std::path::Path;
+use std::sync::{Arc, Mutex, RwLock};
 use tokio::sync::broadcast;
 use veritrie::{
     anchored_diff_proof_to_json, anchored_proof_to_json, checksum_to_hex, AnchoredDiffProof,
-    AnchoredMerkleProof, ArtRoot, BlockHeaderAnchor, Checksum256, CowArt, Merkleizer, PinLane,
-    PinnedStatePool, ValueTag, PROOF_VERSION,
+    AnchoredMerkleProof, ArtRoot, BlockHeaderAnchor, Checksum256, CowArt, DwalConfig, DwalEngine,
+    DwalOp, Merkleizer, PinLane, PinnedStatePool, ValueTag, PROOF_VERSION,
 };
 use verivm::VeriVm;
 
@@ -119,6 +121,8 @@ pub struct NodeState {
     pub table_rows: RwLock<BTreeMap<String, Vec<Value>>>,
     pub diff_bus: broadcast::Sender<String>,
     pub consensus: Option<Arc<dyn ConsensusEngine>>,
+    signing_key: SigningKey,
+    dwal: Mutex<Option<DwalEngine>>,
 }
 
 impl NodeState {
@@ -126,6 +130,43 @@ impl NodeState {
         mode: NodeMode,
         producer: impl Into<String>,
         consensus: Option<Arc<dyn ConsensusEngine>>,
+    ) -> Result<Self, String> {
+        Self::new_with_key_and_dwal(mode, producer, consensus, SigningKey::from_bytes(&[0x42u8; 32]), None)
+    }
+
+    pub fn open_with_dwal<P: AsRef<Path>>(
+        dir: P,
+        mode: NodeMode,
+        producer: impl Into<String>,
+        consensus: Option<Arc<dyn ConsensusEngine>>,
+    ) -> Result<Self, String> {
+        let (dwal, recovered) =
+            DwalEngine::open(dir, DwalConfig::default()).map_err(|e| e.to_string())?;
+        let mut node = Self::new_with_key_and_dwal(
+            mode,
+            producer,
+            consensus,
+            SigningKey::from_bytes(&[0x42u8; 32]),
+            Some(dwal),
+        )?;
+        let mut root = ArtRoot::empty();
+        for rec in &recovered {
+            match rec.op {
+                DwalOp::Upsert => root = node.art.upsert(&root, &rec.key, &rec.value),
+                DwalOp::Remove => root = node.art.remove(&root, &rec.key).0,
+            }
+        }
+        *node.root.get_mut().unwrap() = root;
+        *node.block_num.get_mut().unwrap() = recovered.len() as u32;
+        Ok(node)
+    }
+
+    fn new_with_key_and_dwal(
+        mode: NodeMode,
+        producer: impl Into<String>,
+        consensus: Option<Arc<dyn ConsensusEngine>>,
+        signing_key: SigningKey,
+        dwal: Option<DwalEngine>,
     ) -> Result<Self, String> {
         if mode == NodeMode::Bft {
             let eng = consensus
@@ -147,7 +188,24 @@ impl NodeState {
             table_rows: RwLock::new(BTreeMap::new()),
             diff_bus: tx,
             consensus,
+            signing_key,
+            dwal: Mutex::new(dwal),
         })
+    }
+
+    pub fn verifying_key(&self) -> VerifyingKey {
+        self.signing_key.verifying_key()
+    }
+
+    fn sign_header(&self, block_num: u32, block_id: &str, state_root: &Checksum256) -> String {
+        let payload = format!(
+            "muabase.header.v1:{block_num}:{}:{}:{}",
+            block_id.to_lowercase(),
+            self.producer,
+            checksum_to_hex(state_root),
+        );
+        let sig = self.signing_key.sign(payload.as_bytes());
+        to_hex(&sig.to_bytes())
     }
 
     pub fn commit_kv(&self, key: &[u8], value: &[u8]) -> Result<AnchoredDiffProof, String> {
@@ -158,14 +216,22 @@ impl NodeState {
         let post_hash = Merkleizer::compute_root(&post_root);
         let next_block = *num_guard + 1;
 
-        let header_sig = match &self.consensus {
-            Some(eng) if self.mode == NodeMode::Bft => eng.propose_block(next_block, post_hash)?,
-            _ => format!("muanode-{:?}-sig-{next_block}", self.mode),
-        };
+        if let Some(dwal) = self.dwal.lock().unwrap().as_mut() {
+            dwal.stage_upsert(key.to_vec(), value.to_vec());
+            dwal.group_commit().map_err(|e| e.to_string())?;
+        }
+
+        if let Some(eng) = &self.consensus {
+            if self.mode == NodeMode::Bft {
+                let _qc = eng.propose_block(next_block, post_hash)?;
+            }
+        }
+        let block_id = format!("{next_block:08x}{}", &checksum_to_hex(&post_hash)[8..]);
+        let header_sig = self.sign_header(next_block, &block_id, &post_hash);
 
         let anchor = BlockHeaderAnchor {
             block_num: next_block,
-            block_id: format!("{next_block:08x}{}", &checksum_to_hex(&post_hash)[8..]),
+            block_id,
             producer: self.producer.clone(),
             state_root: post_hash,
             header_signature: header_sig,
@@ -183,12 +249,14 @@ impl NodeState {
         let block_num = *self.block_num.read().unwrap();
         let _pin = self.pin_pool.try_pin(root_snap.clone(), lane)?;
         let state_root = Merkleizer::compute_root(&root_snap);
+        let block_id = format!("{block_num:08x}{}", &checksum_to_hex(&state_root)[8..]);
+        let header_signature = self.sign_header(block_num, &block_id, &state_root);
         let anchor = BlockHeaderAnchor {
             block_num,
-            block_id: format!("{block_num:08x}{}", &checksum_to_hex(&state_root)[8..]),
+            block_id,
             producer: self.producer.clone(),
             state_root,
-            header_signature: format!("muanode-{:?}-sig-{block_num}", self.mode),
+            header_signature,
         };
         if let Some(val) = self.art.get(&root_snap, key) {
             Some(AnchoredMerkleProof {
@@ -291,12 +359,51 @@ async fn diff_sse_handler(State(state): State<Arc<NodeState>>) -> impl IntoRespo
     ([(header::CONTENT_TYPE, "text/event-stream")], body)
 }
 
+#[derive(Deserialize)]
+struct ExecWasmRequest {
+    wasm_hex: String,
+    entrypoint: String,
+    arg0: i32,
+    arg1: i32,
+    fuel_limit: u64,
+}
+
+async fn exec_wasm_handler(
+    State(state): State<Arc<NodeState>>,
+    Json(req): Json<ExecWasmRequest>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let wasm = from_hex(&req.wasm_hex).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    let pre = Merkleizer::compute_root(&state.root.read().unwrap());
+    let tx_root = verivm::sha256_bytes(&wasm);
+    let trace = state
+        .vm
+        .execute_and_verify_oracle(
+            &wasm,
+            &req.entrypoint,
+            req.arg0,
+            req.arg1,
+            req.fuel_limit,
+            pre,
+            tx_root,
+            pre,
+        )
+        .map_err(|e| (StatusCode::BAD_REQUEST, format!("{e:?}")))?;
+    Ok(Json(json!({
+        "version": trace.version,
+        "resultI32": trace.result_i32,
+        "fuelUsed": trace.fuel_used,
+        "dynamicFuelUsed": trace.dynamic_fuel_used,
+        "traceCommitment": to_hex(&trace.trace_commitment),
+    })))
+}
+
 pub fn build_router(state: Arc<NodeState>) -> Router {
     Router::new()
         .route("/native/status", get(status_handler))
         .route("/native/proof/state", get(proof_handler))
         .route("/native/events/diff", get(diff_sse_handler))
         .route("/native/sql", post(live_sql_handler))
+        .route("/native/exec", post(exec_wasm_handler))
         .with_state(state)
 }
 
@@ -345,7 +452,32 @@ mod tests {
         });
         let bft_node = NodeState::new(NodeMode::Bft, "v1", Some(good_bft)).unwrap();
         let d = bft_node.commit_kv(b"waqf/corpus", b"1000000").unwrap();
-        assert!(d.anchor.header_signature.starts_with("bft-qc:1:4:"));
+        assert_eq!(d.anchor.header_signature.len(), 128); // 64-byte Ed25519 hex signature
+
+        // Verify real Ed25519 header_signature cryptographically
+        use ed25519_dalek::{Signature, Verifier};
+        let sig_bytes = from_hex(&d.anchor.header_signature).unwrap();
+        let sig = Signature::from_slice(&sig_bytes).unwrap();
+        let payload = format!(
+            "muabase.header.v1:{}:{}:{}:{}",
+            d.anchor.block_num,
+            d.anchor.block_id,
+            d.anchor.producer,
+            checksum_to_hex(&d.anchor.state_root),
+        );
+        assert!(bft_node.verifying_key().verify(payload.as_bytes(), &sig).is_ok());
+
+        // Verify on-disk DWAL persistence and crash recovery
+        let dir = std::env::temp_dir().join(format!("muanode_dwal_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let expected_root = {
+            let persistent = NodeState::open_with_dwal(&dir, NodeMode::Anchor, "p1", None).unwrap();
+            persistent.commit_kv(b"custody/reserve", b"500000").unwrap().anchor.state_root
+        };
+        let reopened = NodeState::open_with_dwal(&dir, NodeMode::Anchor, "p1", None).unwrap();
+        assert_eq!(*reopened.block_num.read().unwrap(), 1);
+        assert_eq!(Merkleizer::compute_root(&reopened.root.read().unwrap()), expected_root);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
