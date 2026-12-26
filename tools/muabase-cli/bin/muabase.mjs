@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve, basename, dirname, join } from "node:path";
 import { parseArgs as nodeParseArgs } from "node:util";
 import {
@@ -13,6 +13,7 @@ import {
   computeCommercialSplitCents,
   computeGovernedCommercialSplit,
   computeZakatTamlikSplit,
+  diffServiceAbi,
   previewIntent,
 } from "../../lib/invariants.mjs";
 import {
@@ -62,6 +63,8 @@ Commands:
                           export-snapshot         Export & verify portable VeriTrie exit bundle (--out <file>)
   gen <abi.json>          Generate strict TypeScript client (public tables, #[view]s, branded unit types)
                           --out <dir> (default: ./src/generated)
+  schema-diff <old> <new> Diff two muabase.service_abi.v1 JSON schemas (exits 2 on breaking changes)
+  branch <name>           Fork an isolated local preview branch from a data dir (--from <dir> --out <dir>)
   doctor                  Check Node, psinode connectivity, MCP handshake, and installed agent configs
   services                List all 15 canonical Wasm services, VeriTrie tables, and actions
   invariants              Print hardcoded mathematical invariants and unit conventions
@@ -782,6 +785,58 @@ async function main() {
     case "cloud":
       await runCloudCommand(rest, flags);
       return;
+
+    case "schema-diff": {
+      const [oldPath, newPath] = rest;
+      if (!oldPath || !newPath) {
+        throw new Error("Usage: muabase schema-diff <old-abi.json> <new-abi.json> [--json]");
+      }
+      const oldAbi = JSON.parse(readFileSync(resolve(oldPath), "utf8"));
+      const newAbi = JSON.parse(readFileSync(resolve(newPath), "utf8"));
+      const report = diffServiceAbi(oldAbi, newAbi);
+      emit(report, flags.json, [
+        `Schema Diff (${report.service}): ${report.changes.length} change(s)`,
+        `  Breaking: ${report.isBreaking} | Requires IntentPreview: ${report.requiresIntentPreview}`,
+        ...report.changes.map((c) => `  - [${c.kind}] ${c.target}: ${c.detail}`),
+      ]);
+      if (report.isBreaking) {
+        process.exit(2);
+      }
+      return;
+    }
+
+    case "branch": {
+      const branchName = (rest[0] || flags.name || "").trim();
+      const fromDir = rest[1] || flags.dataDir;
+      const outDir = flags.out || (branchName ? resolve(".muabase", "branches", branchName) : "");
+      if (!branchName || !fromDir) {
+        throw new Error("Usage: muabase branch <name> <from-data-dir> [--out <dir>] [--json]");
+      }
+      const resolvedFrom = resolve(fromDir);
+      const resolvedOut = resolve(outDir);
+      if (!existsSync(resolvedFrom)) {
+        throw new Error(`Source data directory not found: ${resolvedFrom}`);
+      }
+      mkdirSync(resolvedOut, { recursive: true });
+      cpSync(resolvedFrom, resolvedOut, { recursive: true, force: true });
+      const manifest = {
+        version: "muabase.branch.v1",
+        branchName,
+        parentDataDir: resolvedFrom,
+        outDir: resolvedOut,
+      };
+      writeFileSync(
+        join(resolvedOut, "branch-manifest.json"),
+        JSON.stringify(manifest, null, 2) + "\n",
+        "utf8",
+      );
+      emit(manifest, flags.json, [
+        `Created Muabase Preview Branch '${branchName}'`,
+        `  Parent: ${resolvedFrom}`,
+        `  Branch: ${resolvedOut}`,
+      ]);
+      return;
+    }
 
     case "mcp":
       startStdioServer({

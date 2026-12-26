@@ -1030,3 +1030,143 @@ export function resolveGraphqlUrl(endpoint, service, transport = "gateway") {
 export function resolveActionUrl(endpoint, service, action, transport = "gateway") {
   return resolveServiceUrl(endpoint, service, `/action/${action}`, transport);
 }
+
+/**
+ * Deterministic ABI migration analyzer mirroring `muabase_core::diff_service_abi`.
+ * Classifies changes as `additive_safe`, `breaking`, or `visibility_widened`
+ * (flagging `private -> public` or `requiresIntentPreview: true -> false`).
+ */
+export function diffServiceAbi(oldAbi, newAbi) {
+  const changes = [];
+  const oldTables = Array.isArray(oldAbi?.tables) ? oldAbi.tables : [];
+  const newTables = Array.isArray(newAbi?.tables) ? newAbi.tables : [];
+  const newTableMap = new Map(newTables.map((t) => [t.name, t]));
+  const oldTableMap = new Map(oldTables.map((t) => [t.name, t]));
+
+  for (const ot of oldTables) {
+    const nt = newTableMap.get(ot.name);
+    if (!nt) {
+      changes.push({
+        kind: "breaking",
+        target: `table:${ot.name}`,
+        detail: `Table '${ot.name}' was removed`,
+      });
+      continue;
+    }
+    const oldVis = ot.visibility || "private";
+    const newVis = nt.visibility || "private";
+    if (oldVis === "private" && newVis === "public") {
+      changes.push({
+        kind: "visibility_widened",
+        target: `table:${ot.name}`,
+        detail: `Table '${ot.name}' visibility widened from private to public (requires IntentPreview)`,
+      });
+    } else if (oldVis === "public" && newVis === "private") {
+      changes.push({
+        kind: "breaking",
+        target: `table:${ot.name}`,
+        detail: `Table '${ot.name}' visibility narrowed from public to private`,
+      });
+    }
+    if ((ot.primaryKey || ot.primary_key) !== (nt.primaryKey || nt.primary_key)) {
+      changes.push({
+        kind: "breaking",
+        target: `table:${ot.name}`,
+        detail: `Table '${ot.name}' primary key changed`,
+      });
+    }
+    const oldFields = Array.isArray(ot.fields) ? ot.fields : [];
+    const newFields = Array.isArray(nt.fields) ? nt.fields : [];
+    const newFieldMap = new Map(newFields.map((f) => [f.name, f]));
+    const oldFieldMap = new Map(oldFields.map((f) => [f.name, f]));
+    for (const ofld of oldFields) {
+      const nfld = newFieldMap.get(ofld.name);
+      if (!nfld) {
+        changes.push({
+          kind: "breaking",
+          target: `table:${ot.name}.${ofld.name}`,
+          detail: `Field '${ofld.name}' was removed`,
+        });
+      } else {
+        if (ofld.type !== nfld.type) {
+          changes.push({
+            kind: "breaking",
+            target: `table:${ot.name}.${ofld.name}`,
+            detail: `Field '${ofld.name}' type changed from ${ofld.type} to ${nfld.type}`,
+          });
+        }
+        if (Boolean(ofld.optional) && !Boolean(nfld.optional)) {
+          changes.push({
+            kind: "breaking",
+            target: `table:${ot.name}.${ofld.name}`,
+            detail: `Field '${ofld.name}' tightened from optional to required`,
+          });
+        }
+      }
+    }
+    for (const nfld of newFields) {
+      if (!oldFieldMap.has(nfld.name)) {
+        changes.push({
+          kind: nfld.optional ? "additive_safe" : "breaking",
+          target: `table:${nt.name}.${nfld.name}`,
+          detail: `Field '${nfld.name}' (${nfld.type}, optional=${Boolean(nfld.optional)}) added`,
+        });
+      }
+    }
+    const oldIdxs = new Set((ot.indexes || []).map((i) => i.name));
+    for (const nidx of nt.indexes || []) {
+      if (!oldIdxs.has(nidx.name)) {
+        changes.push({
+          kind: "additive_safe",
+          target: `index:${nt.name}.${nidx.name}`,
+          detail: `Secondary index '${nidx.name}' added`,
+        });
+      }
+    }
+  }
+
+  for (const nt of newTables) {
+    if (!oldTableMap.has(nt.name)) {
+      changes.push({
+        kind: "additive_safe",
+        target: `table:${nt.name}`,
+        detail: `New table '${nt.name}' added`,
+      });
+    }
+  }
+
+  const oldActions = Array.isArray(oldAbi?.actions) ? oldAbi.actions : [];
+  const newActions = Array.isArray(newAbi?.actions) ? newAbi.actions : [];
+  const newActMap = new Map(newActions.map((a) => [a.name, a]));
+  for (const oa of oldActions) {
+    const na = newActMap.get(oa.name);
+    if (!na) {
+      changes.push({
+        kind: "breaking",
+        target: `action:${oa.name}`,
+        detail: `Action '${oa.name}' was removed`,
+      });
+    } else {
+      const oldReq = oa.requiresIntentPreview ?? oa.requires_intent_preview ?? true;
+      const newReq = na.requiresIntentPreview ?? na.requires_intent_preview ?? true;
+      if (oldReq && !newReq) {
+        changes.push({
+          kind: "visibility_widened",
+          target: `action:${oa.name}`,
+          detail: `Action '${oa.name}' relaxed requiresIntentPreview from true to false`,
+        });
+      }
+    }
+  }
+
+  const isBreaking = changes.some((c) => c.kind === "breaking");
+  const requiresIntentPreview =
+    isBreaking || changes.some((c) => c.kind === "visibility_widened");
+
+  return {
+    service: newAbi?.service || oldAbi?.service || "",
+    changes,
+    isBreaking,
+    requiresIntentPreview,
+  };
+}

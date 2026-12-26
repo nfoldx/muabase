@@ -6,10 +6,13 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+const NPM_BIN = process.platform === "win32" ? "npm.cmd" : "npm";
+
 function packAndExtract(pkgDir, destDir) {
-  execFileSync("npm", ["pack", "--silent", "--pack-destination", destDir], {
+  execFileSync(NPM_BIN, ["pack", "--silent", "--pack-destination", destDir], {
     cwd: pkgDir,
     encoding: "utf8",
+    shell: process.platform === "win32",
   });
   const tgzName = readdirSync(destDir).find((f) => f.endsWith(".tgz"));
   assert.ok(tgzName, `expected .tgz output in ${destDir}`);
