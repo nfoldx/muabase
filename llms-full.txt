@@ -4,7 +4,7 @@
 > Muabase is a verifiable, real-time backend—fusing a deterministic WebAssembly application runtime, verifiable storage engine (`VeriTrie` / `libraries/veritrie`), live SQL-style/GraphQL/SSE subscriptions (`muabase.live_sql.v1`, zero SQL RLS), verifiable on-chain frontends (`sites`), offline SHA-256 Merkle proofs (`veritrie.state_proof.v1`), and `3f + 1` BFT consensus into one runtime with zero backend middleware.
 >
 > - Compact machine index: `llms.txt`
-> - Included authoritative sources: 86 files across 7 parts
+> - Included authoritative sources: 87 files across 7 parts
 > - Regenerate deterministically: `node tools/generate-llms-full.mjs` (verify with `--check`, slice with `--section`, or export multi-file folders with `--bundle <dir>`)
 
 ## Table of Contents
@@ -40,7 +40,7 @@
   - `blueprints/waqf-masjid-treasury.md` — Programmable Waqf & Public Square Treasury OS (`waqf`)
   - `blueprints/escrow-tahkim.md` — Commercial Milestone Escrow + 2-of-3 Tahkim Arbitration (`escrow`)
   - `blueprints/amanah-cooperative.md` — Amanah Full-Reserve Custody & Shura Co-Custody Cooperative (`amanah`)
-- **Part 6: `@muabase/headless-sdk` Public API & Service Clients** (32 files, `--section sdk`)
+- **Part 6: `@muabase/headless-sdk` Public API & Service Clients** (33 files, `--section sdk`)
   - `sdk/headless-sdk/src/auth.ts`
   - `sdk/headless-sdk/src/client.ts`
   - `sdk/headless-sdk/src/core.ts`
@@ -51,6 +51,7 @@
   - `sdk/headless-sdk/src/merkle.ts`
   - `sdk/headless-sdk/src/privacy.ts`
   - `sdk/headless-sdk/src/sql.ts`
+  - `sdk/headless-sdk/src/storage.ts`
   - `sdk/headless-sdk/src/stream.ts`
   - `sdk/headless-sdk/src/transport.ts`
   - `sdk/headless-sdk/src/types.ts`
@@ -6873,6 +6874,275 @@ export async function migrateOAuthAccount(
     ...(plan.profileEnvelope ? { profileEnvelope: plan.profileEnvelope } : {}),
   };
 }
+
+/**
+ * Zone 1 consequential canonical services that MUST ALWAYS step up to WebAuthn + IntentPreview
+ * (never delegated to ephemeral session keys).
+ */
+export const CONSEQUENTIAL_CANONICAL_SERVICES: ReadonlySet<string> = new Set([
+  "tokens",
+  "payrails",
+  "custody",
+  "waqf",
+  "escrow",
+  "netting",
+  "yields",
+  "riskpool",
+  "groups",
+]);
+
+/** Hard ceiling (24 hours) on ephemeral session key TTL in `auth-delg`. */
+export const MAX_SESSION_TTL_SEC = 86_400;
+
+export type SessionOriginKind =
+  | "web-authn-passkey"
+  | "o-auth-bridge"
+  | "magic-link-bridge"
+  | "guest-ephemeral";
+
+export interface SessionKeyRegistrationPayload {
+  account: string;
+  session_id_hash: string;
+  session_pubkey_spki: string;
+  origin_kind: SessionOriginKind;
+  allowed_services: string[];
+  allowed_methods: string[];
+  issued_at_sec: number;
+  expires_at_sec: number;
+  max_actions: number;
+}
+
+export class SessionStepUpRequiredError extends Error {
+  readonly service: string;
+  readonly method: string;
+  readonly reason: string;
+
+  constructor(service: string, method: string, reason: string) {
+    super(`WebAuthn + IntentPreview step-up required for ${service}::${method}: ${reason}`);
+    this.name = "SessionStepUpRequiredError";
+    this.service = service;
+    this.method = method;
+    this.reason = reason;
+  }
+}
+
+/**
+ * Computes a zero-PII salted SHA-256 commitment for magic-link emails or guest tokens
+ * so raw identifiers never touch consensus state.
+ */
+export async function deriveSessionOriginCommitment(params: {
+  kind: "magic-link" | "guest";
+  identifier: string;
+  appSalt: Uint8Array | string;
+}): Promise<string> {
+  const cleanId = typeof params.identifier === "string" ? params.identifier.trim().toLowerCase() : "";
+  if (!cleanId) {
+    throw new Error("Session origin identifier must be non-empty");
+  }
+  const saltBytes = normalizeAppSalt(params.appSalt);
+  const sep = new Uint8Array([0x1f]);
+  const domain =
+    params.kind === "magic-link" ? "muabase.magic_link.v1" : "muabase.guest_session.v1";
+  const preimage = concatBytes(
+    textEncoder.encode(domain),
+    sep,
+    textEncoder.encode(cleanId),
+    sep,
+    saltBytes,
+  );
+  return `0x${bytesToHex(await sha256Digest(preimage))}`;
+}
+
+/**
+ * Enforces the Zone 1 Consequential Action Gate client-side before signing with an ephemeral key.
+ * Defaults `requiresIntentPreview` to `true` (fail-closed) so apps must explicitly opt low-stakes
+ * custom actions into session-key execution.
+ */
+export function assertSessionKeyEligible(params: {
+  service: string;
+  method: string;
+  requiresIntentPreview?: boolean;
+  hasFinancialFlows?: boolean;
+}): void {
+  const service = params.service.trim();
+  const method = params.method.trim();
+  if (CONSEQUENTIAL_CANONICAL_SERVICES.has(service.toLowerCase())) {
+    throw new SessionStepUpRequiredError(
+      service,
+      method,
+      `consequential service '${service}' cannot use ephemeral session keys`,
+    );
+  }
+  const requiresPreview = params.requiresIntentPreview ?? true;
+  if (requiresPreview) {
+    throw new SessionStepUpRequiredError(
+      service,
+      method,
+      "action requires IntentPreview + WebAuthn confirmation",
+    );
+  }
+  if (params.hasFinancialFlows) {
+    throw new SessionStepUpRequiredError(
+      service,
+      method,
+      "actions with financial flows require WebAuthn + IntentPreview",
+    );
+  }
+}
+
+export interface EphemeralSessionHandle {
+  registration: SessionKeyRegistrationPayload;
+  publicKeySpki: Uint8Array;
+  /** Signs a low-stakes action digest with the non-extractable WebCrypto P-256 private key. */
+  signLowStakesDigest(
+    digest: Uint8Array,
+    actionMeta: {
+      service: string;
+      method: string;
+      requiresIntentPreview?: boolean;
+      hasFinancialFlows?: boolean;
+      nowSec?: number;
+    },
+  ): Promise<Uint8Array>;
+}
+
+/**
+ * Generates a non-extractable WebCrypto P-256 ephemeral session keypair and builds
+ * validated `auth-delg::registerSessionKey` wire arguments for low-stakes writes.
+ */
+export async function createEphemeralSessionKey(params: {
+  account: string;
+  originKind: SessionOriginKind;
+  originCommitment: string;
+  allowedServices: string[];
+  allowedMethods?: string[];
+  ttlSec?: number;
+  maxActions?: number;
+  nowSec?: number;
+}): Promise<EphemeralSessionHandle> {
+  const account = typeof params.account === "string" ? params.account.trim() : "";
+  if (!account || account.includes("@") || /\s/.test(account)) {
+    throw new Error("Session key account must be a non-empty zero-PII account name");
+  }
+  const originCommitment = assertValidSha256Commitment(
+    params.originCommitment,
+    "originCommitment",
+  );
+  const ttlSec = params.ttlSec ?? 3600;
+  if (!Number.isInteger(ttlSec) || ttlSec <= 0 || ttlSec > MAX_SESSION_TTL_SEC) {
+    throw new Error(`Session ttlSec must be an integer in [1, ${MAX_SESSION_TTL_SEC}]`);
+  }
+  const maxActions = params.maxActions ?? 100;
+  if (!Number.isInteger(maxActions) || maxActions <= 0) {
+    throw new Error("Session maxActions must be a positive integer");
+  }
+  const allowedServices: string[] = [];
+  for (const svc of params.allowedServices) {
+    const clean = typeof svc === "string" ? svc.trim() : "";
+    if (!clean) throw new Error("allowedServices cannot contain empty entries");
+    if (CONSEQUENTIAL_CANONICAL_SERVICES.has(clean.toLowerCase())) {
+      throw new Error(
+        `Consequential service '${clean}' cannot be delegated to an ephemeral session key; requires WebAuthn + IntentPreview`,
+      );
+    }
+    if (!allowedServices.includes(clean)) allowedServices.push(clean);
+  }
+  if (allowedServices.length === 0) {
+    throw new Error("allowedServices must include at least one low-stakes service");
+  }
+  const allowedMethods = (params.allowedMethods ?? []).map((m) => m.trim()).filter(Boolean);
+
+  const keyPair = await globalThis.crypto.subtle.generateKey(
+    { name: "ECDSA", namedCurve: "P-256" },
+    false, // non-extractable private key
+    ["sign", "verify"],
+  );
+  const spkiBuf = await globalThis.crypto.subtle.exportKey("spki", keyPair.publicKey);
+  const publicKeySpki = assertValidP256Spki(new Uint8Array(spkiBuf));
+
+  const sessionIdDigest = await sha256Digest(
+    concatBytes(
+      textEncoder.encode("muabase.session_key.v1"),
+      new Uint8Array([0x1f]),
+      textEncoder.encode(params.originKind),
+      new Uint8Array([0x1f]),
+      textEncoder.encode(originCommitment),
+      new Uint8Array([0x1f]),
+      publicKeySpki,
+    ),
+  );
+  const sessionIdHash = assertValidSha256Commitment(
+    `0x${bytesToHex(sessionIdDigest)}`,
+    "session_id_hash",
+  );
+
+  const issuedAt = params.nowSec ?? Math.floor(Date.now() / 1000);
+  const expiresAt = issuedAt + ttlSec;
+
+  const registration: SessionKeyRegistrationPayload = {
+    account,
+    session_id_hash: sessionIdHash,
+    session_pubkey_spki: bytesToHex(publicKeySpki),
+    origin_kind: params.originKind,
+    allowed_services: allowedServices,
+    allowed_methods: allowedMethods,
+    issued_at_sec: issuedAt,
+    expires_at_sec: expiresAt,
+    max_actions: maxActions,
+  };
+
+  let usedCount = 0;
+
+  return {
+    registration,
+    publicKeySpki,
+    async signLowStakesDigest(digest, actionMeta) {
+      assertSessionKeyEligible(actionMeta);
+      const now = actionMeta.nowSec ?? Math.floor(Date.now() / 1000);
+      if (now >= expiresAt) {
+        throw new SessionStepUpRequiredError(
+          actionMeta.service,
+          actionMeta.method,
+          "ephemeral session key expired",
+        );
+      }
+      if (usedCount >= maxActions) {
+        throw new SessionStepUpRequiredError(
+          actionMeta.service,
+          actionMeta.method,
+          "ephemeral session key action quota exhausted",
+        );
+      }
+      if (!allowedServices.includes(actionMeta.service)) {
+        throw new SessionStepUpRequiredError(
+          actionMeta.service,
+          actionMeta.method,
+          `service '${actionMeta.service}' not in session allowlist`,
+        );
+      }
+      if (
+        allowedMethods.length > 0 &&
+        !allowedMethods.includes(actionMeta.method) &&
+        !allowedMethods.includes(`${actionMeta.service}::${actionMeta.method}`)
+      ) {
+        throw new SessionStepUpRequiredError(
+          actionMeta.service,
+          actionMeta.method,
+          `method '${actionMeta.service}::${actionMeta.method}' not in session allowlist`,
+        );
+      }
+      const payload = new Uint8Array(new ArrayBuffer(digest.byteLength));
+      payload.set(digest);
+      const sig = await globalThis.crypto.subtle.sign(
+        { name: "ECDSA", hash: "SHA-256" },
+        keyPair.privateKey,
+        payload,
+      );
+      usedCount += 1;
+      return new Uint8Array(sig);
+    },
+  };
+}
 ```
 
 ---
@@ -7500,6 +7770,7 @@ export * from "./sql.js";
 export * from "./privacy.js";
 export * from "./merkle.js";
 export * from "./auth.js";
+export * from "./storage.js";
 ```
 
 ---
@@ -9445,7 +9716,22 @@ export interface SqlColumnRef {
   outputAlias?: string;
 }
 
+export type SqlJoinKind = "inner" | "left";
+
+export type SqlAggregateFunc = "COUNT" | "SUM" | "MIN" | "MAX";
+
+export interface SqlAggregateRef {
+  func: SqlAggregateFunc;
+  column?: SqlColumnRef;
+  outputAlias?: string;
+}
+
+export type SqlSelectItem =
+  | { kind: "column"; column: SqlColumnRef }
+  | { kind: "aggregate"; aggregate: SqlAggregateRef };
+
 export interface SqlJoinClause {
+  kind?: SqlJoinKind;
   table: string;
   alias?: string;
   left: SqlColumnRef;
@@ -9470,7 +9756,8 @@ export type SqlExpr =
 export type LiveSqlProjection =
   | { kind: "all" }
   | { kind: "tableAll"; tableOrAlias: string }
-  | { kind: "columns"; columns: SqlColumnRef[] };
+  | { kind: "columns"; columns: SqlColumnRef[] }
+  | { kind: "items"; items: SqlSelectItem[] };
 
 export type LiveSqlSource =
   | { kind: "table"; name: string; alias?: string }
@@ -9482,6 +9769,7 @@ export interface LiveSqlAst {
   source: LiveSqlSource;
   joins: SqlJoinClause[];
   where?: SqlExpr;
+  groupBy?: SqlColumnRef[];
   orderBy: SqlOrderBy[];
   limit?: number;
   offset?: number;
@@ -9922,21 +10210,71 @@ class SqlParser {
       return { kind: "tableAll", tableOrAlias };
     }
 
-    const columns: SqlColumnRef[] = [];
+    const items: SqlSelectItem[] = [];
+    let hasAgg = false;
     while (true) {
+      if (this.peek(0).kind === "ident" && this.peek(1).kind === "lparen") {
+        const fnUpper = this.peek(0).upper;
+        if (fnUpper === "AVG") {
+          throw new Error(
+            `AVG() is prohibited in ${LIVE_SQL_VERSION} because it produces floating-point values; use exact-integer SUM() and COUNT()`,
+          );
+        }
+        if (fnUpper !== "COUNT" && fnUpper !== "SUM" && fnUpper !== "MIN" && fnUpper !== "MAX") {
+          throw new Error(
+            `Unsupported SQL function '${fnUpper}(...)' in ${LIVE_SQL_VERSION}; supported: COUNT, SUM, MIN, MAX`,
+          );
+        }
+        this.advance(); // func
+        this.advance(); // (
+        let column: SqlColumnRef | undefined;
+        if (this.peek(0).kind === "star") {
+          if (fnUpper !== "COUNT") {
+            throw new Error(`Only COUNT(*) accepts '*' argument, not ${fnUpper}(*)`);
+          }
+          this.advance();
+        } else {
+          column = this.parseColumnRef();
+        }
+        if (this.peek(0).kind !== "rparen") {
+          throw new Error(`Expected ')' closing ${fnUpper}(...)`);
+        }
+        this.advance();
+        let outputAlias: string | undefined;
+        if (this.consumeKw("AS")) {
+          outputAlias = this.parseIdent("aggregate alias after AS").text;
+        }
+        hasAgg = true;
+        items.push({
+          kind: "aggregate",
+          aggregate: { func: fnUpper as SqlAggregateFunc, column, outputAlias },
+        });
+        if (this.peek(0).kind === "comma") {
+          this.advance();
+          continue;
+        }
+        break;
+      }
+
       const col = this.parseColumnRef();
       if (this.consumeKw("AS")) {
         const aliasTok = this.parseIdent("projection alias after AS");
         col.outputAlias = aliasTok.text;
       }
-      columns.push(col);
+      items.push({ kind: "column", column: col });
       if (this.peek(0).kind === "comma") {
         this.advance();
         continue;
       }
       break;
     }
-    return { kind: "columns", columns };
+    if (hasAgg) {
+      return { kind: "items", items };
+    }
+    return {
+      kind: "columns",
+      columns: items.map((it) => (it as { kind: "column"; column: SqlColumnRef }).column),
+    };
   }
 
   private parseSource(): LiveSqlSource {
@@ -9968,23 +10306,30 @@ class SqlParser {
   private parseJoins(source: LiveSqlSource): SqlJoinClause[] {
     const joins: SqlJoinClause[] = [];
     while (true) {
-      for (const kw of ["CROSS", "LEFT", "RIGHT", "FULL", "OUTER", "NATURAL"]) {
+      for (const kw of ["CROSS", "RIGHT", "FULL", "NATURAL"]) {
         if (this.matchKw(kw)) {
           throw new Error(
-            `Unbounded or outer joins (${kw}) are prohibited in ${LIVE_SQL_VERSION}; use bounded INNER JOIN`,
+            `Unbounded or unsupported join (${kw}) is prohibited in ${LIVE_SQL_VERSION}; use bounded INNER JOIN or LEFT JOIN`,
           );
         }
       }
-      if (!this.matchKw("INNER") && !this.matchKw("JOIN")) {
+      if (!this.matchKw("INNER") && !this.matchKw("LEFT") && !this.matchKw("JOIN")) {
         break;
       }
       if (source.kind === "view") {
         throw new Error("JOIN cannot be combined with a FROM view(...) call");
       }
       if (joins.length >= MAX_LIVE_SQL_JOINS) {
-        throw new Error(`Exceeded maximum of ${MAX_LIVE_SQL_JOINS} INNER JOIN clauses`);
+        throw new Error(`Exceeded maximum of ${MAX_LIVE_SQL_JOINS} JOIN clauses`);
       }
-      if (this.consumeKw("INNER")) {
+      let kind: SqlJoinKind = "inner";
+      if (this.consumeKw("LEFT")) {
+        this.consumeKw("OUTER");
+        if (!this.consumeKw("JOIN")) {
+          throw new Error("Expected JOIN after LEFT");
+        }
+        kind = "left";
+      } else if (this.consumeKw("INNER")) {
         if (!this.consumeKw("JOIN")) {
           throw new Error("Expected JOIN after INNER");
         }
@@ -10006,7 +10351,7 @@ class SqlParser {
       }
       this.advance();
       const right = this.parseColumnRef();
-      joins.push({ table: tblTok.text, alias, left, right });
+      joins.push({ kind, table: tblTok.text, alias, left, right });
     }
     return joins;
   }
@@ -10137,6 +10482,21 @@ class SqlParser {
     const joins = this.parseJoins(source);
     const where = this.consumeKw("WHERE") ? this.parseOr() : undefined;
 
+    const groupBy: SqlColumnRef[] = [];
+    if (this.consumeKw("GROUP")) {
+      if (!this.consumeKw("BY")) {
+        throw new Error("Expected BY after GROUP");
+      }
+      while (true) {
+        groupBy.push(this.parseColumnRef());
+        if (this.peek(0).kind === "comma") {
+          this.advance();
+          continue;
+        }
+        break;
+      }
+    }
+
     const orderBy: SqlOrderBy[] = [];
     if (this.consumeKw("ORDER")) {
       if (!this.consumeKw("BY")) {
@@ -10185,6 +10545,7 @@ class SqlParser {
       source,
       joins,
       where,
+      ...(groupBy.length > 0 ? { groupBy } : {}),
       orderBy,
       limit,
       offset,
@@ -10897,6 +11258,7 @@ export function evaluateLiveSql<T = Record<string, any>>(
     const rightRows = sources[join.table] ?? [];
     const next: RowSegment[][] = [];
     for (const segs of combined) {
+      let matched = false;
       for (const rrow of rightRows) {
         const candidate: RowSegment[] = [
           ...segs,
@@ -10905,8 +11267,12 @@ export function evaluateLiveSql<T = Record<string, any>>(
         const lv = getColFromSegments(candidate, join.left);
         const rv = getColFromSegments(candidate, join.right);
         if (compareRuntimeValues(lv, rv) === 0) {
+          matched = true;
           next.push(candidate);
         }
+      }
+      if (!matched && join.kind === "left") {
+        next.push([...segs, { tableName: join.table, alias: join.alias, row: {} }]);
       }
     }
     combined = next;
@@ -10914,6 +11280,118 @@ export function evaluateLiveSql<T = Record<string, any>>(
 
   if (ast.where) {
     combined = combined.filter((segs) => evalSqlExpr(ast.where!, segs, effectiveParams));
+  }
+
+  const hasGroupOrAgg =
+    (ast.groupBy && ast.groupBy.length > 0) || ast.projection.kind === "items";
+
+  if (hasGroupOrAgg) {
+    const groups = new Map<string, RowSegment[][]>();
+    const groupCols = ast.groupBy ?? [];
+    if (groupCols.length === 0) {
+      groups.set("", combined);
+    } else {
+      for (const segs of combined) {
+        const key = groupCols
+          .map((c) => {
+            const v = getColFromSegments(segs, c);
+            return typeof v === "bigint" ? `${v}n` : JSON.stringify(v ?? null);
+          })
+          .join("\x1f");
+        const bucket = groups.get(key);
+        if (bucket) bucket.push(segs);
+        else groups.set(key, [segs]);
+      }
+    }
+
+    const outRows: Record<string, any>[] = [];
+    for (const bucket of groups.values()) {
+      const sample = bucket[0];
+      const obj: Record<string, any> = {};
+      if (ast.projection.kind === "items") {
+        for (const item of ast.projection.items) {
+          if (item.kind === "column") {
+            const key = item.column.outputAlias ?? item.column.column;
+            obj[key] = sample ? (getColFromSegments(sample, item.column) ?? null) : null;
+          } else {
+            const agg = item.aggregate;
+            const key =
+              agg.outputAlias ??
+              `${agg.func.toLowerCase()}_${agg.column ? agg.column.column : "all"}`;
+            if (agg.func === "COUNT") {
+              obj[key] = agg.column
+                ? bucket.filter((s) => {
+                    const v = getColFromSegments(s, agg.column!);
+                    return v !== null && v !== undefined;
+                  }).length
+                : bucket.length;
+            } else if (agg.func === "SUM") {
+              let sum = 0n;
+              let seen = false;
+              for (const s of bucket) {
+                const v = getColFromSegments(s, agg.column!);
+                if (v === null || v === undefined) continue;
+                if (typeof v === "bigint") sum += v;
+                else if (typeof v === "number" && Number.isInteger(v)) sum += BigInt(v);
+                else throw new Error(`SUM(${agg.column!.column}) encountered non-integer value`);
+                seen = true;
+              }
+              obj[key] = !seen
+                ? null
+                : sum >= BigInt(Number.MIN_SAFE_INTEGER) && sum <= BigInt(Number.MAX_SAFE_INTEGER)
+                  ? Number(sum)
+                  : sum.toString();
+            } else {
+              let best: any = null;
+              for (const s of bucket) {
+                const v = getColFromSegments(s, agg.column!);
+                if (v === null || v === undefined) continue;
+                if (best === null) {
+                  best = v;
+                } else {
+                  const cmp = compareRuntimeValues(v, best);
+                  if ((agg.func === "MIN" && cmp === -1) || (agg.func === "MAX" && cmp === 1)) {
+                    best = v;
+                  }
+                }
+              }
+              obj[key] = best;
+            }
+          }
+        }
+      } else if (ast.projection.kind === "columns") {
+        for (const col of ast.projection.columns) {
+          const key = col.outputAlias ?? col.column;
+          obj[key] = sample ? (getColFromSegments(sample, col) ?? null) : null;
+        }
+      } else if (ast.projection.kind === "all" && sample) {
+        for (const seg of sample) {
+          Object.assign(obj, seg.row);
+        }
+      } else if (ast.projection.kind === "tableAll" && sample) {
+        const qualifier = ast.projection.tableOrAlias;
+        const seg = sample.find((s) => s.tableName === qualifier || s.alias === qualifier);
+        if (seg) Object.assign(obj, seg.row);
+      }
+      outRows.push(obj);
+    }
+
+    if (ast.orderBy.length > 0) {
+      outRows.sort((a, b) => {
+        for (const ord of ast.orderBy) {
+          const va = a[ord.column.column];
+          const vb = b[ord.column.column];
+          const aNull = va === null || va === undefined;
+          const bNull = vb === null || vb === undefined;
+          const cmp = aNull && bNull ? 0 : aNull ? 1 : bNull ? -1 : (compareRuntimeValues(va, vb) ?? 0);
+          if (cmp !== 0) return ord.descending ? -cmp : cmp;
+        }
+        return 0;
+      });
+    }
+    const start = ast.offset ?? 0;
+    const end = ast.limit !== undefined ? start + ast.limit : undefined;
+    return outRows.slice(start, end) as T[];
   }
 
   if (ast.orderBy.length > 0) {
@@ -11244,6 +11722,151 @@ export class LiveSqlSubscriptionCache<T = Record<string, any>> {
 
 ---
 
+### FILE: `sdk/headless-sdk/src/storage.ts`
+
+```typescript
+import { assertValidSha256Commitment } from "./guards.js";
+import {
+  fingerprintArtifact,
+  sealSelectiveDisclosureEnvelope,
+  type SelectiveDisclosureEnvelope,
+} from "./privacy.js";
+
+/**
+ * Zero-dependency verifiable S3 / Cloudflare R2 blob upload & download helpers.
+ * Raw blobs stay strictly off-chain (Private Edge); on-chain Wasm actions receive
+ * only the deterministic 32-byte `fingerprintArtifact` SHA-256 commitment.
+ */
+
+export interface VerifiedBlobUploadResult {
+  sha256Commitment: string;
+  objectKey: string;
+  contentLength: number;
+  contentType: string;
+  integrityVerified: true;
+}
+
+export interface EncryptedBlobUploadResult {
+  envelope: SelectiveDisclosureEnvelope;
+  blobCommitment: string;
+  plaintextCommitment: string;
+  objectKey: string;
+  contentLength: number;
+  integrityVerified: true;
+}
+
+const textEncoder = new TextEncoder();
+
+function toBytes(data: Uint8Array | string): Uint8Array<ArrayBuffer> {
+  const raw = typeof data === "string" ? textEncoder.encode(data) : data;
+  if (!(raw instanceof Uint8Array) || raw.byteLength === 0) {
+    throw new Error("Blob payload must be a non-empty string or Uint8Array");
+  }
+  const out = new Uint8Array(new ArrayBuffer(raw.byteLength));
+  out.set(raw);
+  return out;
+}
+
+/**
+ * Computes `fingerprintArtifact` SHA-256 commitment, uploads bytes via S3/R2 presigned PUT
+ * with `x-amz-content-sha256`, and returns a Zone-1-ready `Hex32` commitment.
+ */
+export async function uploadVerifiedBlob(params: {
+  presignedUrl: string;
+  data: Uint8Array | string;
+  contentType?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<VerifiedBlobUploadResult> {
+  const url = typeof params.presignedUrl === "string" ? params.presignedUrl.trim() : "";
+  if (!url) {
+    throw new Error("presignedUrl must be non-empty");
+  }
+  const bytes = toBytes(params.data);
+  const sha256Commitment = assertValidSha256Commitment(
+    await fingerprintArtifact(bytes, true),
+    "sha256Commitment",
+  );
+  const cleanHex = sha256Commitment.slice(2);
+  const contentType = params.contentType?.trim() || "application/octet-stream";
+  const doFetch = params.fetchImpl ?? globalThis.fetch;
+
+  const res = await doFetch(url, {
+    method: "PUT",
+    headers: {
+      "content-type": contentType,
+      "x-amz-content-sha256": cleanHex,
+    },
+    body: bytes,
+  });
+  if (!res.ok) {
+    throw new Error(`Blob upload failed with HTTP ${res.status}`);
+  }
+
+  return {
+    sha256Commitment,
+    objectKey: `blobs/${cleanHex}`,
+    contentLength: bytes.byteLength,
+    contentType,
+    integrityVerified: true,
+  };
+}
+
+/**
+ * Encrypts sensitive PII/document plaintext into a `SelectiveDisclosureEnvelope` (AES-256-GCM)
+ * before uploading ciphertext to S3/R2, so the object store never sees plaintext.
+ */
+export async function uploadEncryptedBlob(params: {
+  presignedUrl: string;
+  plaintext: string;
+  viewers: Array<{ viewerId: string; secret: Uint8Array }>;
+  fetchImpl?: typeof fetch;
+}): Promise<EncryptedBlobUploadResult> {
+  const envelope = await sealSelectiveDisclosureEnvelope(params.plaintext, params.viewers);
+  const envelopeJson = JSON.stringify(envelope);
+  const uploaded = await uploadVerifiedBlob({
+    presignedUrl: params.presignedUrl,
+    data: envelopeJson,
+    contentType: "application/json",
+    fetchImpl: params.fetchImpl,
+  });
+  return {
+    envelope,
+    blobCommitment: uploaded.sha256Commitment,
+    plaintextCommitment: envelope.commitmentHex,
+    objectKey: uploaded.objectKey,
+    contentLength: uploaded.contentLength,
+    integrityVerified: true,
+  };
+}
+
+/**
+ * Downloads a blob and verifies its SHA-256 digest against the on-chain `expectedCommitment`.
+ * Fails closed on any byte mismatch.
+ */
+export async function fetchVerifiedBlob(params: {
+  url: string;
+  expectedCommitment: string;
+  fetchImpl?: typeof fetch;
+}): Promise<Uint8Array> {
+  const expected = assertValidSha256Commitment(params.expectedCommitment, "expectedCommitment");
+  const doFetch = params.fetchImpl ?? globalThis.fetch;
+  const res = await doFetch(params.url, { method: "GET" });
+  if (!res.ok) {
+    throw new Error(`Blob download failed with HTTP ${res.status}`);
+  }
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  const actual = await fingerprintArtifact(bytes, true);
+  if (actual.toLowerCase() !== expected.toLowerCase()) {
+    throw new Error(
+      `Blob integrity verification failed: expected ${expected}, got ${actual}`,
+    );
+  }
+  return bytes;
+}
+```
+
+---
+
 ### FILE: `sdk/headless-sdk/src/stream.ts`
 
 ```typescript
@@ -11357,6 +11980,96 @@ export function parseTableUpdateEvent(rawData: string): TableUpdateEvent | null 
   } catch {
     return null;
   }
+}
+
+/**
+ * Ephemeral Realtime Presence & Broadcast (TrustTier::Opaque).
+ * Strictly isolated from durable `veritrie.diff_proof.v1` state transitions so UIs
+ * never confuse ephemeral multiplayer/typing events with settled consensus state.
+ */
+export interface EphemeralPresenceMember {
+  memberId: string;
+  state: Record<string, unknown>;
+  updatedAtSec: number;
+}
+
+export interface EphemeralBroadcastEnvelope {
+  room: string;
+  event: string;
+  sender: string;
+  payload: unknown;
+  readonly ephemeral: true;
+  readonly verifiable: false;
+  readonly trustTier: "OPAQUE";
+}
+
+export interface EphemeralRealtimeChannel {
+  readonly room: string;
+  readonly trustTier: "OPAQUE";
+  broadcast(event: string, sender: string, payload: unknown): Promise<EphemeralBroadcastEnvelope>;
+  listPresence(nowSec?: number): Promise<{
+    room: string;
+    members: EphemeralPresenceMember[];
+    ephemeral: true;
+    verifiable: false;
+    trustTier: "OPAQUE";
+  }>;
+}
+
+export function createEphemeralChannel(params: {
+  edgeEndpoint: string;
+  room: string;
+  fetchImpl?: typeof fetch;
+}): EphemeralRealtimeChannel {
+  const base = params.edgeEndpoint.replace(/\/+$/, "");
+  const room = params.room.trim();
+  if (!room) {
+    throw new Error("Ephemeral channel room must be non-empty");
+  }
+  const doFetch = params.fetchImpl ?? globalThis.fetch;
+
+  return {
+    room,
+    trustTier: "OPAQUE",
+    async broadcast(event, sender, payload) {
+      const res = await doFetch(`${base}/edge/realtime/broadcast`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ room, event, sender, payload }),
+      });
+      if (!res.ok) {
+        throw new Error(`Ephemeral broadcast failed with HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as Record<string, unknown>;
+      return {
+        room: String(data.room ?? room),
+        event: String(data.event ?? event),
+        sender: String(data.sender ?? sender),
+        payload: data.payload ?? payload,
+        ephemeral: true,
+        verifiable: false,
+        trustTier: "OPAQUE",
+      };
+    },
+    async listPresence(nowSec) {
+      const qs = new URLSearchParams({ room });
+      if (nowSec !== undefined) qs.set("now_sec", String(nowSec));
+      const res = await doFetch(`${base}/edge/realtime/presence?${qs.toString()}`, {
+        method: "GET",
+      });
+      if (!res.ok) {
+        throw new Error(`Ephemeral presence query failed with HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as { members?: EphemeralPresenceMember[] };
+      return {
+        room,
+        members: Array.isArray(data.members) ? data.members : [],
+        ephemeral: true,
+        verifiable: false,
+        trustTier: "OPAQUE",
+      };
+    },
+  };
 }
 ```
 
@@ -21232,9 +21945,11 @@ pub use sponsorship::{
     authorize_sponsored_usage, configure_sponsor_policy, SponsorAccountUsage, SponsorPolicy,
 };
 pub use sql::{
-    authorize_live_sql, execute_live_sql, execute_live_sql_on_rows, parse_live_sql,
-    referenced_tables, LiveSqlError, LiveSqlQuery, SqlColumnRef, SqlCompareOp, SqlExpr, SqlJoin,
-    SqlLiteral, SqlOrderBy, SqlProjection, SqlSource, LIVE_SQL_VERSION, MAX_LIVE_SQL_JOINS,
+    authorize_live_sql, execute_live_sql, execute_live_sql_on_rows, execute_live_sql_paged,
+    parse_live_sql, referenced_tables, select_best_index, LiveSqlError, LiveSqlPage, LiveSqlQuery,
+    SqlAggregate, SqlAggregateFunc, SqlColumnRef, SqlCompareOp, SqlExpr, SqlJoin, SqlJoinKind,
+    SqlLiteral, SqlOrderBy, SqlProjection, SqlSelectItem, SqlSource, LIVE_SQL_VERSION,
+    MAX_LIVE_SQL_GROUPS, MAX_LIVE_SQL_JOINS,
 };
 pub use triage::{
     apply_triage_vote, build_triage_receipt, create_triage_case, TriageCase, TriageReceipt,
@@ -21248,13 +21963,17 @@ pub use validation::{
     DEFAULT_SAAS_FEE_BPS, MAX_GOVERNED_SAAS_FEE_BPS, MIN_TANGIBLE_RATIO_BPS,
 };
 pub use views::{
-    AccessError, ActionAbi, FieldAbi, ScalarType, ServiceAbiSchema, TableAbi, TableAccessGate,
-    TableVisibility, ViewAbi, ViewContext, SERVICE_ABI_VERSION,
+    diff_service_abi, AbiChange, AbiDiffKind, AbiDiffReport, AccessError, ActionAbi, FieldAbi,
+    IndexAbi, ScalarType, ServiceAbiSchema, TableAbi, TableAccessGate, TableVisibility, ViewAbi,
+    ViewContext, SERVICE_ABI_VERSION,
 };
 pub use webauthn::{
-    encode_base64url_no_pad, register_passkey_policy, validate_p256_spki,
-    validate_webauthn_assertion, PasskeyRegistration, VerifiedWebAuthnEnvelope, WebAuthnAssertion,
-    MIN_AUTH_DATA_LEN, P256_SPKI_DER_LEN, P256_SPKI_PREFIX, WEBAUTHN_FLAG_UP, WEBAUTHN_FLAG_UV,
+    encode_base64url_no_pad, is_consequential_service, register_passkey_policy,
+    register_session_key_grant, validate_p256_spki, validate_session_key_authorization,
+    validate_webauthn_assertion, PasskeyRegistration, SessionKeyGrant, SessionOriginKind,
+    VerifiedWebAuthnEnvelope, WebAuthnAssertion, CONSEQUENTIAL_CANONICAL_SERVICES,
+    MAX_SESSION_TTL_SEC, MIN_AUTH_DATA_LEN, P256_SPKI_DER_LEN, P256_SPKI_PREFIX, WEBAUTHN_FLAG_UP,
+    WEBAUTHN_FLAG_UV,
 };
 
 #[cfg(test)]
@@ -22594,6 +23313,7 @@ use std::fmt;
 
 pub const LIVE_SQL_VERSION: &str = "muabase.live_sql.v1";
 pub const MAX_LIVE_SQL_JOINS: usize = 2;
+pub const MAX_LIVE_SQL_GROUPS: usize = 4096;
 
 const FORBIDDEN_KEYWORDS: &[&str] = &[
     "INSERT",
@@ -22674,15 +23394,49 @@ pub enum SqlSource {
     },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SqlJoinKind {
+    #[default]
+    Inner,
+    Left,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum SqlAggregateFunc {
+    Count,
+    Sum,
+    Min,
+    Max,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SqlAggregate {
+    pub func: SqlAggregateFunc,
+    /// `None` is permitted only for `COUNT(*)`.
+    pub column: Option<SqlColumnRef>,
+    pub output_alias: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SqlSelectItem {
+    Column(SqlColumnRef),
+    Aggregate(SqlAggregate),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SqlProjection {
     All,
     TableAll(String),
     Columns(Vec<SqlColumnRef>),
+    Items(Vec<SqlSelectItem>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SqlJoin {
+    #[serde(default)]
+    pub kind: SqlJoinKind,
     pub table: String,
     pub alias: Option<String>,
     pub left: SqlColumnRef,
@@ -22733,9 +23487,21 @@ pub struct LiveSqlQuery {
     pub source: SqlSource,
     pub joins: Vec<SqlJoin>,
     pub where_expr: Option<SqlExpr>,
+    #[serde(default)]
+    pub group_by: Vec<SqlColumnRef>,
     pub order_by: Vec<SqlOrderBy>,
     pub limit: Option<u64>,
     pub offset: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveSqlPage {
+    pub rows: Vec<Value>,
+    pub has_more: bool,
+    pub next_offset: Option<u64>,
+    pub total_matched: u64,
+    pub index_used: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23235,21 +24001,91 @@ impl Parser {
             return Ok(SqlProjection::TableAll(table_name));
         }
 
-        let mut cols = Vec::new();
+        let mut items = Vec::new();
+        let mut has_agg = false;
         loop {
+            if let TokKind::Ident(_, upper) = &self.peek(0).kind {
+                if matches!(self.peek(1).kind, TokKind::LParen) {
+                    let upper_owned = upper.clone();
+                    if upper_owned == "AVG" {
+                        return Err(LiveSqlError::FloatProhibited(
+                            "AVG() is prohibited in muabase.live_sql.v1 because it produces floating-point values; use exact-integer SUM() and COUNT()".into(),
+                        ));
+                    }
+                    let func = match upper_owned.as_str() {
+                        "COUNT" => SqlAggregateFunc::Count,
+                        "SUM" => SqlAggregateFunc::Sum,
+                        "MIN" => SqlAggregateFunc::Min,
+                        "MAX" => SqlAggregateFunc::Max,
+                        other => {
+                            return Err(LiveSqlError::Syntax(format!(
+                                "Unsupported SQL function '{other}(...)' in {LIVE_SQL_VERSION}; supported: COUNT, SUM, MIN, MAX"
+                            )));
+                        }
+                    };
+                    self.advance(); // func name
+                    self.advance(); // '('
+                    let column = if matches!(self.peek(0).kind, TokKind::Star) {
+                        if func != SqlAggregateFunc::Count {
+                            return Err(LiveSqlError::Syntax(format!(
+                                "Only COUNT(*) accepts '*' argument, not {upper_owned}(*)"
+                            )));
+                        }
+                        self.advance();
+                        None
+                    } else {
+                        Some(self.parse_column_ref()?)
+                    };
+                    if !matches!(self.peek(0).kind, TokKind::RParen) {
+                        return Err(LiveSqlError::Syntax(format!(
+                            "Expected ')' closing {upper_owned}(...)"
+                        )));
+                    }
+                    self.advance();
+                    let output_alias = if self.consume_kw("AS") {
+                        let (alias, _) = self.parse_ident("aggregate alias after AS")?;
+                        Some(alias)
+                    } else {
+                        None
+                    };
+                    has_agg = true;
+                    items.push(SqlSelectItem::Aggregate(SqlAggregate {
+                        func,
+                        column,
+                        output_alias,
+                    }));
+                    if matches!(self.peek(0).kind, TokKind::Comma) {
+                        self.advance();
+                        continue;
+                    }
+                    break;
+                }
+            }
+
             let mut col = self.parse_column_ref()?;
             if self.consume_kw("AS") {
                 let (alias, _) = self.parse_ident("projection alias after AS")?;
                 col.output_alias = Some(alias);
             }
-            cols.push(col);
+            items.push(SqlSelectItem::Column(col));
             if matches!(self.peek(0).kind, TokKind::Comma) {
                 self.advance();
                 continue;
             }
             break;
         }
-        Ok(SqlProjection::Columns(cols))
+        if has_agg {
+            Ok(SqlProjection::Items(items))
+        } else {
+            let cols = items
+                .into_iter()
+                .map(|it| match it {
+                    SqlSelectItem::Column(c) => c,
+                    SqlSelectItem::Aggregate(_) => unreachable!(),
+                })
+                .collect();
+            Ok(SqlProjection::Columns(cols))
+        }
     }
 
     fn parse_source(&mut self) -> Result<SqlSource, LiveSqlError> {
@@ -23284,14 +24120,14 @@ impl Parser {
     fn parse_joins(&mut self, source: &SqlSource) -> Result<Vec<SqlJoin>, LiveSqlError> {
         let mut joins = Vec::new();
         loop {
-            for disallowed in ["CROSS", "LEFT", "RIGHT", "FULL", "OUTER", "NATURAL"] {
+            for disallowed in ["CROSS", "RIGHT", "FULL", "NATURAL"] {
                 if self.match_kw(disallowed) {
                     return Err(LiveSqlError::UnboundedJoin(format!(
-                        "Unbounded or outer joins ({disallowed}) are prohibited in {LIVE_SQL_VERSION}; use bounded INNER JOIN"
+                        "Unbounded or unsupported join ({disallowed}) is prohibited in {LIVE_SQL_VERSION}; use bounded INNER JOIN or LEFT JOIN"
                     )));
                 }
             }
-            if !self.match_kw("INNER") && !self.match_kw("JOIN") {
+            if !self.match_kw("INNER") && !self.match_kw("LEFT") && !self.match_kw("JOIN") {
                 break;
             }
             if matches!(source, SqlSource::View { .. }) {
@@ -23301,16 +24137,25 @@ impl Parser {
             }
             if joins.len() >= MAX_LIVE_SQL_JOINS {
                 return Err(LiveSqlError::UnboundedJoin(format!(
-                    "Exceeded maximum of {MAX_LIVE_SQL_JOINS} INNER JOIN clauses"
+                    "Exceeded maximum of {MAX_LIVE_SQL_JOINS} JOIN clauses"
                 )));
             }
-            if self.consume_kw("INNER") {
+            let kind = if self.consume_kw("LEFT") {
+                let _ = self.consume_kw("OUTER");
+                if !self.consume_kw("JOIN") {
+                    return Err(LiveSqlError::Syntax("Expected JOIN after LEFT".into()));
+                }
+                SqlJoinKind::Left
+            } else if self.consume_kw("INNER") {
                 if !self.consume_kw("JOIN") {
                     return Err(LiveSqlError::Syntax("Expected JOIN after INNER".into()));
                 }
-            } else if !self.consume_kw("JOIN") {
+                SqlJoinKind::Inner
+            } else if self.consume_kw("JOIN") {
+                SqlJoinKind::Inner
+            } else {
                 return Err(LiveSqlError::Syntax("Expected JOIN".into()));
-            }
+            };
             let (table, upper) = self.parse_ident("joined table name")?;
             if CLAUSE_BOUNDARIES.contains(&upper.as_str()) {
                 return Err(LiveSqlError::Syntax(format!(
@@ -23333,6 +24178,7 @@ impl Parser {
             self.advance();
             let right = self.parse_column_ref()?;
             joins.push(SqlJoin {
+                kind,
                 table,
                 alias,
                 left,
@@ -23499,6 +24345,21 @@ impl Parser {
             None
         };
 
+        let mut group_by = Vec::new();
+        if self.consume_kw("GROUP") {
+            if !self.consume_kw("BY") {
+                return Err(LiveSqlError::Syntax("Expected BY after GROUP".into()));
+            }
+            loop {
+                group_by.push(self.parse_column_ref()?);
+                if matches!(self.peek(0).kind, TokKind::Comma) {
+                    self.advance();
+                    continue;
+                }
+                break;
+            }
+        }
+
         let mut order_by = Vec::new();
         if self.consume_kw("ORDER") {
             if !self.consume_kw("BY") {
@@ -23553,6 +24414,7 @@ impl Parser {
             source,
             joins,
             where_expr,
+            group_by,
             order_by,
             limit,
             offset,
@@ -23770,12 +24632,50 @@ fn validate_projection_and_order(
                 scope.resolve_col(col)?;
             }
         }
+        SqlProjection::Items(items) => {
+            for item in items {
+                match item {
+                    SqlSelectItem::Column(col) => {
+                        scope.resolve_col(col)?;
+                    }
+                    SqlSelectItem::Aggregate(agg) => {
+                        if let Some(col) = &agg.column {
+                            let f = scope.resolve_col(col)?;
+                            if agg.func == SqlAggregateFunc::Sum && !is_integer_scalar(&f.ty) {
+                                return Err(LiveSqlError::SchemaMismatch(format!(
+                                    "SUM() requires an exact integer column, got '{}' ({:?})",
+                                    f.name, f.ty
+                                )));
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
     if let Some(expr) = &query.where_expr {
         validate_expr_against_scope(expr, scope)?;
     }
+    for gb in &query.group_by {
+        scope.resolve_col(gb)?;
+    }
     for ord in &query.order_by {
-        scope.resolve_col(&ord.column)?;
+        // Allow ORDER BY to reference an aggregate output alias as well as table columns
+        let is_agg_alias = match &query.projection {
+            SqlProjection::Items(items) => ord.column.table_or_alias.is_none()
+                && items.iter().any(|it| match it {
+                    SqlSelectItem::Aggregate(a) => {
+                        a.output_alias.as_deref() == Some(ord.column.column.as_str())
+                    }
+                    SqlSelectItem::Column(c) => {
+                        c.output_alias.as_deref() == Some(ord.column.column.as_str())
+                    }
+                }),
+            _ => false,
+        };
+        if !is_agg_alias {
+            scope.resolve_col(&ord.column)?;
+        }
     }
     Ok(())
 }
@@ -23982,21 +24882,21 @@ fn compare_for_sort(a: &Value, b: &Value) -> Ordering {
 }
 
 struct CombinedRow<'a> {
-    segments: Vec<(&'a str, Option<&'a str>, &'a Map<String, Value>)>,
+    segments: Vec<(&'a str, Option<&'a str>, Option<&'a Map<String, Value>>)>,
 }
 
 impl<'a> CombinedRow<'a> {
     fn get(&self, col_ref: &SqlColumnRef) -> Option<&'a Value> {
         if let Some(q) = &col_ref.table_or_alias {
-            for (tname, alias, map) in &self.segments {
+            for (tname, alias, map_opt) in &self.segments {
                 if *tname == q || *alias == Some(q.as_str()) {
-                    return map.get(&col_ref.column);
+                    return map_opt.and_then(|m| m.get(&col_ref.column));
                 }
             }
             return None;
         }
-        for (_, _, map) in &self.segments {
-            if let Some(v) = map.get(&col_ref.column) {
+        for (_, _, map_opt) in &self.segments {
+            if let Some(v) = map_opt.and_then(|m| m.get(&col_ref.column)) {
                 return Some(v);
             }
         }
@@ -24004,9 +24904,9 @@ impl<'a> CombinedRow<'a> {
     }
 
     fn find_segment(&self, qualifier: &str) -> Option<&'a Map<String, Value>> {
-        for (tname, alias, map) in &self.segments {
+        for (tname, alias, map_opt) in &self.segments {
             if *tname == qualifier || *alias == Some(qualifier) {
-                return Some(*map);
+                return *map_opt;
             }
         }
         None
@@ -24014,9 +24914,11 @@ impl<'a> CombinedRow<'a> {
 
     fn to_merged_object(&self) -> Value {
         let mut out = Map::new();
-        for (_, _, map) in &self.segments {
-            for (k, v) in *map {
-                out.insert(k.clone(), v.clone());
+        for (_, _, map_opt) in &self.segments {
+            if let Some(map) = map_opt {
+                for (k, v) in *map {
+                    out.insert(k.clone(), v.clone());
+                }
             }
         }
         Value::Object(out)
@@ -24114,10 +25016,112 @@ fn eval_expr(expr: &SqlExpr, row: &CombinedRow<'_>) -> Result<bool, LiveSqlError
     }
 }
 
-fn execute_combined_rows(
+fn aggregate_default_name(agg: &SqlAggregate) -> String {
+    if let Some(alias) = &agg.output_alias {
+        return alias.clone();
+    }
+    let fn_name = match agg.func {
+        SqlAggregateFunc::Count => "count",
+        SqlAggregateFunc::Sum => "sum",
+        SqlAggregateFunc::Min => "min",
+        SqlAggregateFunc::Max => "max",
+    };
+    match &agg.column {
+        None => format!("{fn_name}_all"),
+        Some(c) => format!("{fn_name}_{}", c.column),
+    }
+}
+
+fn compute_aggregate(
+    agg: &SqlAggregate,
+    group_rows: &[&CombinedRow<'_>],
+) -> Result<Value, LiveSqlError> {
+    match agg.func {
+        SqlAggregateFunc::Count => {
+            let count: u64 = match &agg.column {
+                None => group_rows.len() as u64,
+                Some(col) => group_rows
+                    .iter()
+                    .filter(|r| matches!(r.get(col), Some(v) if !v.is_null()))
+                    .count() as u64,
+            };
+            Ok(Value::Number(count.into()))
+        }
+        SqlAggregateFunc::Sum => {
+            let col = agg.column.as_ref().ok_or_else(|| {
+                LiveSqlError::Syntax("SUM() requires a column argument".into())
+            })?;
+            let mut acc: i128 = 0;
+            let mut seen = false;
+            for r in group_rows {
+                if let Some(v) = r.get(col) {
+                    if v.is_null() {
+                        continue;
+                    }
+                    let n = json_to_int(v).ok_or_else(|| {
+                        LiveSqlError::SchemaMismatch(format!(
+                            "SUM({}) encountered non-integer value",
+                            col.column
+                        ))
+                    })?;
+                    acc = acc.checked_add(n).ok_or_else(|| {
+                        LiveSqlError::SchemaMismatch(format!(
+                            "SUM({}) overflowed exact 128-bit integer bounds",
+                            col.column
+                        ))
+                    })?;
+                    seen = true;
+                }
+            }
+            if !seen {
+                return Ok(Value::Null);
+            }
+            if acc >= 0 {
+                if let Ok(u) = u64::try_from(acc) {
+                    return Ok(Value::Number(u.into()));
+                }
+            } else if let Ok(i) = i64::try_from(acc) {
+                return Ok(Value::Number(i.into()));
+            }
+            Ok(Value::String(acc.to_string()))
+        }
+        SqlAggregateFunc::Min | SqlAggregateFunc::Max => {
+            let col = agg.column.as_ref().ok_or_else(|| {
+                LiveSqlError::Syntax("MIN()/MAX() requires a column argument".into())
+            })?;
+            let want = if agg.func == SqlAggregateFunc::Min {
+                Ordering::Less
+            } else {
+                Ordering::Greater
+            };
+            let mut best: Option<&Value> = None;
+            for r in group_rows {
+                if let Some(v) = r.get(col) {
+                    if v.is_null() {
+                        continue;
+                    }
+                    best = match best {
+                        None => Some(v),
+                        Some(cur) => {
+                            if compare_values(v, cur) == Some(want) {
+                                Some(v)
+                            } else {
+                                Some(cur)
+                            }
+                        }
+                    };
+                }
+            }
+            Ok(best.cloned().unwrap_or(Value::Null))
+        }
+    }
+}
+
+fn execute_combined_rows_with_meta(
     query: &LiveSqlQuery,
     rows: Vec<CombinedRow<'_>>,
-) -> Result<Vec<Value>, LiveSqlError> {
+    index_used: Option<String>,
+) -> Result<LiveSqlPage, LiveSqlError> {
     let mut filtered = Vec::new();
     for row in rows {
         if let Some(expr) = &query.where_expr {
@@ -24128,63 +25132,230 @@ fn execute_combined_rows(
         filtered.push(row);
     }
 
-    if !query.order_by.is_empty() {
-        filtered.sort_by(|a, b| {
-            for ord in &query.order_by {
-                let va = a.get(&ord.column).unwrap_or(&Value::Null);
-                let vb = b.get(&ord.column).unwrap_or(&Value::Null);
-                let cmp = compare_for_sort(va, vb);
-                if cmp != Ordering::Equal {
-                    return if ord.descending { cmp.reverse() } else { cmp };
+    let is_grouped_or_agg =
+        !query.group_by.is_empty() || matches!(query.projection, SqlProjection::Items(_));
+
+    let mut projected_all: Vec<Value> = if is_grouped_or_agg {
+        let mut groups: BTreeMap<String, Vec<&CombinedRow<'_>>> = BTreeMap::new();
+        if query.group_by.is_empty() {
+            groups.insert(String::new(), filtered.iter().collect());
+        } else {
+            for row in &filtered {
+                let mut key_parts = Vec::with_capacity(query.group_by.len());
+                for gb in &query.group_by {
+                    let v = row.get(gb).unwrap_or(&Value::Null);
+                    key_parts.push(v.to_string());
+                }
+                let group_key = key_parts.join("\x1f");
+                if !groups.contains_key(&group_key) && groups.len() >= MAX_LIVE_SQL_GROUPS {
+                    return Err(LiveSqlError::SchemaMismatch(format!(
+                        "GROUP BY exceeded maximum of {MAX_LIVE_SQL_GROUPS} groups"
+                    )));
+                }
+                groups.entry(group_key).or_default().push(row);
+            }
+        }
+
+        let mut out_rows = Vec::with_capacity(groups.len());
+        for (_k, group_rows) in groups {
+            let sample = group_rows.first().copied();
+            let mut map = Map::new();
+            match &query.projection {
+                SqlProjection::Items(items) => {
+                    for item in items {
+                        match item {
+                            SqlSelectItem::Column(col) => {
+                                let key = col
+                                    .output_alias
+                                    .as_deref()
+                                    .unwrap_or(col.column.as_str())
+                                    .to_string();
+                                let val = sample
+                                    .and_then(|r| r.get(col))
+                                    .cloned()
+                                    .unwrap_or(Value::Null);
+                                map.insert(key, val);
+                            }
+                            SqlSelectItem::Aggregate(agg) => {
+                                let key = aggregate_default_name(agg);
+                                let val = compute_aggregate(agg, &group_rows)?;
+                                map.insert(key, val);
+                            }
+                        }
+                    }
+                }
+                SqlProjection::Columns(cols) => {
+                    for col in cols {
+                        let key = col
+                            .output_alias
+                            .as_deref()
+                            .unwrap_or(col.column.as_str())
+                            .to_string();
+                        let val = sample
+                            .and_then(|r| r.get(col))
+                            .cloned()
+                            .unwrap_or(Value::Null);
+                        map.insert(key, val);
+                    }
+                }
+                SqlProjection::All => {
+                    if let Some(s) = sample {
+                        if let Value::Object(obj) = s.to_merged_object() {
+                            map = obj;
+                        }
+                    }
+                }
+                SqlProjection::TableAll(alias) => {
+                    if let Some(seg) = sample.and_then(|s| s.find_segment(alias)) {
+                        map = seg.clone();
+                    }
                 }
             }
-            Ordering::Equal
-        });
-    }
+            out_rows.push(Value::Object(map));
+        }
 
+        if !query.order_by.is_empty() {
+            out_rows.sort_by(|a, b| {
+                for ord in &query.order_by {
+                    let va = a.get(&ord.column.column).unwrap_or(&Value::Null);
+                    let vb = b.get(&ord.column.column).unwrap_or(&Value::Null);
+                    let cmp = compare_for_sort(va, vb);
+                    if cmp != Ordering::Equal {
+                        return if ord.descending { cmp.reverse() } else { cmp };
+                    }
+                }
+                Ordering::Equal
+            });
+        }
+        out_rows
+    } else {
+        if !query.order_by.is_empty() {
+            filtered.sort_by(|a, b| {
+                for ord in &query.order_by {
+                    let va = a.get(&ord.column).unwrap_or(&Value::Null);
+                    let vb = b.get(&ord.column).unwrap_or(&Value::Null);
+                    let cmp = compare_for_sort(va, vb);
+                    if cmp != Ordering::Equal {
+                        return if ord.descending { cmp.reverse() } else { cmp };
+                    }
+                }
+                Ordering::Equal
+            });
+        }
+        let mut out_rows = Vec::with_capacity(filtered.len());
+        for row in filtered {
+            let projected = match &query.projection {
+                SqlProjection::All => row.to_merged_object(),
+                SqlProjection::TableAll(alias) => Value::Object(
+                    row.find_segment(alias)
+                        .cloned()
+                        .unwrap_or_default(),
+                ),
+                SqlProjection::Columns(cols) => {
+                    let mut map = Map::new();
+                    for col in cols {
+                        let key = col
+                            .output_alias
+                            .as_deref()
+                            .unwrap_or(col.column.as_str())
+                            .to_string();
+                        let val = row.get(col).cloned().unwrap_or(Value::Null);
+                        map.insert(key, val);
+                    }
+                    Value::Object(map)
+                }
+                SqlProjection::Items(_) => unreachable!(),
+            };
+            out_rows.push(projected);
+        }
+        out_rows
+    };
+
+    let total_matched = projected_all.len() as u64;
     let offset = usize::try_from(query.offset.unwrap_or(0)).unwrap_or(usize::MAX);
     let limit = query
         .limit
         .map(|l| usize::try_from(l).unwrap_or(usize::MAX))
         .unwrap_or(usize::MAX);
 
-    let mut out = Vec::new();
-    for row in filtered.into_iter().skip(offset).take(limit) {
-        let projected = match &query.projection {
-            SqlProjection::All => row.to_merged_object(),
-            SqlProjection::TableAll(alias) => Value::Object(
-                row.find_segment(alias)
-                    .cloned()
-                    .ok_or_else(|| {
-                        LiveSqlError::SchemaMismatch(format!(
-                            "Unknown table or alias '{alias}' in SELECT {alias}.*"
-                        ))
-                    })?,
-            ),
-            SqlProjection::Columns(cols) => {
-                let mut map = Map::new();
-                for col in cols {
-                    let key = col
-                        .output_alias
-                        .as_deref()
-                        .unwrap_or(col.column.as_str())
-                        .to_string();
-                    let val = row.get(col).cloned().unwrap_or(Value::Null);
-                    map.insert(key, val);
-                }
-                Value::Object(map)
-            }
-        };
-        out.push(projected);
-    }
+    let page_rows: Vec<Value> = projected_all
+        .drain(..)
+        .skip(offset)
+        .take(limit)
+        .collect();
+    let end_idx = (offset as u64).saturating_add(page_rows.len() as u64);
+    let has_more = end_idx < total_matched;
+    let next_offset = if has_more { Some(end_idx) } else { None };
 
-    Ok(out)
+    Ok(LiveSqlPage {
+        rows: page_rows,
+        has_more,
+        next_offset,
+        total_matched,
+        index_used,
+    })
 }
 
-pub fn execute_live_sql(
-    query: &LiveSqlQuery,
-    tables: &BTreeMap<String, Vec<Value>>,
-) -> Result<Vec<Value>, LiveSqlError> {
+fn collect_equality_filter_cols(
+    expr: &SqlExpr,
+    primary_name: &str,
+    primary_alias: Option<&str>,
+    out: &mut BTreeSet<String>,
+) {
+    let matches_primary = |col: &SqlColumnRef| match &col.table_or_alias {
+        None => true,
+        Some(q) => q == primary_name || primary_alias == Some(q.as_str()),
+    };
+    match expr {
+        SqlExpr::And(l, r) => {
+            collect_equality_filter_cols(l, primary_name, primary_alias, out);
+            collect_equality_filter_cols(r, primary_name, primary_alias, out);
+        }
+        SqlExpr::Comparison {
+            column,
+            op: SqlCompareOp::Eq,
+            ..
+        } if matches_primary(column) => {
+            out.insert(column.column.clone());
+        }
+        SqlExpr::InList {
+            column,
+            negated: false,
+            ..
+        } if matches_primary(column) => {
+            out.insert(column.column.clone());
+        }
+        _ => {}
+    }
+}
+
+/// Selects the best matching primary or secondary index from `TableAbi` for a query's `WHERE` clause.
+pub fn select_best_index(abi: &ServiceAbiSchema, query: &LiveSqlQuery) -> Option<String> {
+    let SqlSource::Table { name, alias } = &query.source else {
+        return None;
+    };
+    let table = abi.table(name)?;
+    let mut eq_cols = BTreeSet::new();
+    if let Some(expr) = &query.where_expr {
+        collect_equality_filter_cols(expr, name, alias.as_deref(), &mut eq_cols);
+    }
+    if eq_cols.contains(&table.primary_key) {
+        return Some(format!("pk:{}", table.primary_key));
+    }
+    for idx in &table.indexes {
+        if let Some(first_field) = idx.fields.first() {
+            if eq_cols.contains(first_field) {
+                return Some(idx.name.clone());
+            }
+        }
+    }
+    None
+}
+
+fn build_joined_rows<'a>(
+    query: &'a LiveSqlQuery,
+    tables: &'a BTreeMap<String, Vec<Value>>,
+) -> Result<Vec<CombinedRow<'a>>, LiveSqlError> {
     let (primary_name, primary_alias) = match &query.source {
         SqlSource::Table { name, alias } => (name.as_str(), alias.as_deref()),
         SqlSource::View { name, .. } => {
@@ -24195,13 +25366,13 @@ pub fn execute_live_sql(
     };
 
     let primary_rows = tables.get(primary_name).map(Vec::as_slice).unwrap_or(&[]);
-    let mut combined: Vec<CombinedRow<'_>> = Vec::with_capacity(primary_rows.len());
+    let mut combined: Vec<CombinedRow<'a>> = Vec::with_capacity(primary_rows.len());
     for row in primary_rows {
         let map = row.as_object().ok_or_else(|| {
             LiveSqlError::SchemaMismatch(format!("Row in '{primary_name}' must be a JSON object"))
         })?;
         combined.push(CombinedRow {
-            segments: vec![(primary_name, primary_alias, map)],
+            segments: vec![(primary_name, primary_alias, Some(map))],
         });
     }
 
@@ -24209,6 +25380,7 @@ pub fn execute_live_sql(
         let join_rows = tables.get(&join.table).map(Vec::as_slice).unwrap_or(&[]);
         let mut next = Vec::new();
         for base in &combined {
+            let mut matched_any = false;
             for rrow in join_rows {
                 let rmap = rrow.as_object().ok_or_else(|| {
                     LiveSqlError::SchemaMismatch(format!(
@@ -24217,7 +25389,7 @@ pub fn execute_live_sql(
                     ))
                 })?;
                 let mut candidate_segments = base.segments.clone();
-                candidate_segments.push((join.table.as_str(), join.alias.as_deref(), rmap));
+                candidate_segments.push((join.table.as_str(), join.alias.as_deref(), Some(rmap)));
                 let candidate = CombinedRow {
                     segments: candidate_segments,
                 };
@@ -24225,15 +25397,40 @@ pub fn execute_live_sql(
                     (candidate.get(&join.left), candidate.get(&join.right))
                 {
                     if compare_values(lv, rv) == Some(Ordering::Equal) {
+                        matched_any = true;
                         next.push(candidate);
                     }
                 }
+            }
+            if !matched_any && join.kind == SqlJoinKind::Left {
+                let mut null_segments = base.segments.clone();
+                null_segments.push((join.table.as_str(), join.alias.as_deref(), None));
+                next.push(CombinedRow {
+                    segments: null_segments,
+                });
             }
         }
         combined = next;
     }
 
-    execute_combined_rows(query, combined)
+    Ok(combined)
+}
+
+pub fn execute_live_sql_paged(
+    query: &LiveSqlQuery,
+    tables: &BTreeMap<String, Vec<Value>>,
+    abi: Option<&ServiceAbiSchema>,
+) -> Result<LiveSqlPage, LiveSqlError> {
+    let combined = build_joined_rows(query, tables)?;
+    let index_used = abi.and_then(|s| select_best_index(s, query));
+    execute_combined_rows_with_meta(query, combined, index_used)
+}
+
+pub fn execute_live_sql(
+    query: &LiveSqlQuery,
+    tables: &BTreeMap<String, Vec<Value>>,
+) -> Result<Vec<Value>, LiveSqlError> {
+    Ok(execute_live_sql_paged(query, tables, None)?.rows)
 }
 
 pub fn execute_live_sql_on_rows(
@@ -24248,16 +25445,16 @@ pub fn execute_live_sql_on_rows(
             LiveSqlError::SchemaMismatch(format!("Row in '{source_name}' must be a JSON object"))
         })?;
         combined.push(CombinedRow {
-            segments: vec![(source_name, source_alias, map)],
+            segments: vec![(source_name, source_alias, Some(map))],
         });
     }
-    execute_combined_rows(query, combined)
+    Ok(execute_combined_rows_with_meta(query, combined, None)?.rows)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::views::{TableAbi, TableVisibility, ViewAbi};
+    use crate::views::{IndexAbi, TableAbi, TableVisibility, ViewAbi};
     use serde_json::json;
 
     fn sample_abi() -> ServiceAbiSchema {
@@ -24283,6 +25480,7 @@ mod tests {
                     optional: false,
                 },
             ],
+            indexes: vec![],
         });
         abi.tables.push(TableAbi {
             name: "LeaseTable".into(),
@@ -24315,6 +25513,11 @@ mod tests {
                     optional: false,
                 },
             ],
+            indexes: vec![IndexAbi {
+                name: "idx_lease_status".into(),
+                fields: vec!["status".into()],
+                unique: false,
+            }],
         });
         abi.tables.push(TableAbi {
             name: "PrivateSettlementTable".into(),
@@ -24337,6 +25540,7 @@ mod tests {
                     optional: false,
                 },
             ],
+            indexes: vec![],
         });
         abi.views.push(ViewAbi {
             name: "mySettlements".into(),
@@ -24451,6 +25655,85 @@ mod tests {
             parse_live_sql("SELECT * FROM LeaseTable; SELECT * FROM AssetPoolTable"),
             Err(LiveSqlError::Syntax(_))
         ));
+        assert!(matches!(
+            parse_live_sql("SELECT AVG(rent_cents) FROM LeaseTable"),
+            Err(LiveSqlError::FloatProhibited(_))
+        ));
+    }
+
+    #[test]
+    fn given_left_join_aggregates_and_pagination_when_executed_then_exact_integer_results_and_index_hints_work() {
+        let abi = sample_abi();
+        let mut tables = BTreeMap::new();
+        tables.insert(
+            "AssetPoolTable".into(),
+            vec![
+                json!({"token_id": 1042, "title": "Camera Kit", "tangible_ratio_bps": 10000}),
+                json!({"token_id": 1088, "title": "Solar Inverter", "tangible_ratio_bps": 10000}),
+                json!({"token_id": 1099, "title": "Idle Tractor", "tangible_ratio_bps": 10000}),
+            ],
+        );
+        tables.insert(
+            "LeaseTable".into(),
+            vec![
+                json!({"id": 1, "token_id": 1042, "lessee": "alice", "rent_cents": 18000, "status": "ACTIVE"}),
+                json!({"id": 2, "token_id": 1042, "lessee": "bob", "rent_cents": 12000, "status": "ACTIVE"}),
+                json!({"id": 3, "token_id": 1088, "lessee": "carol", "rent_cents": 25000, "status": "GRACE"}),
+            ],
+        );
+
+        // LEFT JOIN preserves unmatched AssetPoolTable row with null right-hand columns
+        let lj = parse_live_sql(
+            "SELECT p.token_id, p.title, l.lessee \
+             FROM AssetPoolTable p \
+             LEFT JOIN LeaseTable l ON p.token_id = l.token_id \
+             ORDER BY p.token_id ASC",
+        )
+        .unwrap();
+        authorize_live_sql(&abi, &lj, "alice").unwrap();
+        let lj_rows = execute_live_sql(&lj, &tables).unwrap();
+        assert_eq!(lj_rows.len(), 4);
+        assert_eq!(lj_rows[3]["token_id"], 1099);
+        assert!(lj_rows[3]["lessee"].is_null());
+
+        // LEFT JOIN against private table still rejected with 403
+        let bad_lj = parse_live_sql(
+            "SELECT p.token_id FROM AssetPoolTable p LEFT JOIN PrivateSettlementTable s ON p.token_id = s.id",
+        )
+        .unwrap();
+        assert_eq!(authorize_live_sql(&abi, &bad_lj, "alice").unwrap_err().status_code(), 403);
+
+        // GROUP BY + COUNT(*) + SUM(rent_cents) + MIN + MAX
+        let agg_q = parse_live_sql(
+            "SELECT status, COUNT(*) AS lease_count, SUM(rent_cents) AS total_rent, MAX(rent_cents) AS max_rent \
+             FROM LeaseTable \
+             GROUP BY status \
+             ORDER BY total_rent DESC",
+        )
+        .unwrap();
+        authorize_live_sql(&abi, &agg_q, "alice").unwrap();
+        let agg_rows = execute_live_sql(&agg_q, &tables).unwrap();
+        assert_eq!(agg_rows.len(), 2);
+        assert_eq!(agg_rows[0]["status"], "ACTIVE");
+        assert_eq!(agg_rows[0]["lease_count"], 2);
+        assert_eq!(agg_rows[0]["total_rent"], 30000);
+        assert_eq!(agg_rows[0]["max_rent"], 18000);
+
+        // SUM on string column rejected
+        let bad_sum = parse_live_sql("SELECT SUM(status) FROM LeaseTable").unwrap();
+        assert!(authorize_live_sql(&abi, &bad_sum, "alice").is_err());
+
+        // Pagination metadata + secondary index hint
+        let paged_q = parse_live_sql(
+            "SELECT id, rent_cents FROM LeaseTable WHERE status = 'ACTIVE' ORDER BY id ASC LIMIT 1 OFFSET 0",
+        )
+        .unwrap();
+        let page = execute_live_sql_paged(&paged_q, &tables, Some(&abi)).unwrap();
+        assert_eq!(page.rows.len(), 1);
+        assert!(page.has_more);
+        assert_eq!(page.next_offset, Some(1));
+        assert_eq!(page.total_matched, 2);
+        assert_eq!(page.index_used.as_deref(), Some("idx_lease_status"));
     }
 }
 ```
@@ -24878,12 +26161,27 @@ pub struct FieldAbi {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct IndexAbi {
+    pub name: String,
+    pub fields: Vec<String>,
+    #[serde(default)]
+    pub unique: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TableAbi {
     pub name: String,
     #[serde(default)]
     pub visibility: TableVisibility,
     pub primary_key: String,
     pub fields: Vec<FieldAbi>,
+    #[serde(default)]
+    pub indexes: Vec<IndexAbi>,
+}
+
+fn default_requires_intent_preview() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -24892,6 +26190,10 @@ pub struct ActionAbi {
     pub name: String,
     pub params: Vec<FieldAbi>,
     pub returns: Option<ScalarType>,
+    /// Defaults to `true` (fail-closed): consequential actions require WebAuthn + `IntentPreview`.
+    /// Must be explicitly set `false` for low-stakes actions eligible for ephemeral session keys.
+    #[serde(default = "default_requires_intent_preview")]
+    pub requires_intent_preview: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -25030,6 +26332,192 @@ impl<'a> ViewContext<'a> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AbiDiffKind {
+    AdditiveSafe,
+    Breaking,
+    VisibilityWidened,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AbiChange {
+    pub kind: AbiDiffKind,
+    pub target: String,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AbiDiffReport {
+    pub service: String,
+    pub changes: Vec<AbiChange>,
+    pub is_breaking: bool,
+    pub requires_intent_preview: bool,
+}
+
+/// Deterministic ABI migration analyzer comparing two `ServiceAbiSchema` revisions.
+/// Flags removed tables/fields/actions and type changes as `Breaking`, and flags
+/// `Private -> Public` visibility widening or `requires_intent_preview: true -> false`
+/// relaxation as `VisibilityWidened` (requiring an explicit `muabase.intent.v1` `IntentPreview`).
+pub fn diff_service_abi(old: &ServiceAbiSchema, new: &ServiceAbiSchema) -> AbiDiffReport {
+    let mut changes = Vec::new();
+
+    for old_table in &old.tables {
+        match new.table(&old_table.name) {
+            None => changes.push(AbiChange {
+                kind: AbiDiffKind::Breaking,
+                target: format!("table:{}", old_table.name),
+                detail: format!("Table '{}' was removed", old_table.name),
+            }),
+            Some(new_table) => {
+                if old_table.visibility == TableVisibility::Private
+                    && new_table.visibility == TableVisibility::Public
+                {
+                    changes.push(AbiChange {
+                        kind: AbiDiffKind::VisibilityWidened,
+                        target: format!("table:{}", old_table.name),
+                        detail: format!(
+                            "Table '{}' visibility widened from private to public (requires IntentPreview)",
+                            old_table.name
+                        ),
+                    });
+                } else if old_table.visibility == TableVisibility::Public
+                    && new_table.visibility == TableVisibility::Private
+                {
+                    changes.push(AbiChange {
+                        kind: AbiDiffKind::Breaking,
+                        target: format!("table:{}", old_table.name),
+                        detail: format!(
+                            "Table '{}' visibility narrowed from public to private",
+                            old_table.name
+                        ),
+                    });
+                }
+
+                if old_table.primary_key != new_table.primary_key {
+                    changes.push(AbiChange {
+                        kind: AbiDiffKind::Breaking,
+                        target: format!("table:{}", old_table.name),
+                        detail: format!(
+                            "Table '{}' primary key changed from '{}' to '{}'",
+                            old_table.name, old_table.primary_key, new_table.primary_key
+                        ),
+                    });
+                }
+
+                for old_field in &old_table.fields {
+                    match new_table.fields.iter().find(|f| f.name == old_field.name) {
+                        None => changes.push(AbiChange {
+                            kind: AbiDiffKind::Breaking,
+                            target: format!("table:{}.{}", old_table.name, old_field.name),
+                            detail: format!("Field '{}' was removed", old_field.name),
+                        }),
+                        Some(new_field) => {
+                            if old_field.ty != new_field.ty {
+                                changes.push(AbiChange {
+                                    kind: AbiDiffKind::Breaking,
+                                    target: format!("table:{}.{}", old_table.name, old_field.name),
+                                    detail: format!(
+                                        "Field '{}' type changed from {:?} to {:?}",
+                                        old_field.name, old_field.ty, new_field.ty
+                                    ),
+                                });
+                            }
+                            if old_field.optional && !new_field.optional {
+                                changes.push(AbiChange {
+                                    kind: AbiDiffKind::Breaking,
+                                    target: format!("table:{}.{}", old_table.name, old_field.name),
+                                    detail: format!(
+                                        "Field '{}' tightened from optional to required",
+                                        old_field.name
+                                    ),
+                                });
+                            }
+                        }
+                    }
+                }
+
+                for new_field in &new_table.fields {
+                    if !old_table.fields.iter().any(|f| f.name == new_field.name) {
+                        let kind = if new_field.optional {
+                            AbiDiffKind::AdditiveSafe
+                        } else {
+                            AbiDiffKind::Breaking
+                        };
+                        changes.push(AbiChange {
+                            kind,
+                            target: format!("table:{}.{}", new_table.name, new_field.name),
+                            detail: format!(
+                                "Field '{}' ({:?}, optional={}) added",
+                                new_field.name, new_field.ty, new_field.optional
+                            ),
+                        });
+                    }
+                }
+
+                for new_idx in &new_table.indexes {
+                    if !old_table.indexes.iter().any(|i| i.name == new_idx.name) {
+                        changes.push(AbiChange {
+                            kind: AbiDiffKind::AdditiveSafe,
+                            target: format!("index:{}.{}", new_table.name, new_idx.name),
+                            detail: format!(
+                                "Secondary index '{}' on ({}) added",
+                                new_idx.name,
+                                new_idx.fields.join(", ")
+                            ),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    for new_table in &new.tables {
+        if old.table(&new_table.name).is_none() {
+            changes.push(AbiChange {
+                kind: AbiDiffKind::AdditiveSafe,
+                target: format!("table:{}", new_table.name),
+                detail: format!("New table '{}' ({:?}) added", new_table.name, new_table.visibility),
+            });
+        }
+    }
+
+    for old_act in &old.actions {
+        match new.actions.iter().find(|a| a.name == old_act.name) {
+            None => changes.push(AbiChange {
+                kind: AbiDiffKind::Breaking,
+                target: format!("action:{}", old_act.name),
+                detail: format!("Action '{}' was removed", old_act.name),
+            }),
+            Some(new_act) => {
+                if old_act.requires_intent_preview && !new_act.requires_intent_preview {
+                    changes.push(AbiChange {
+                        kind: AbiDiffKind::VisibilityWidened,
+                        target: format!("action:{}", old_act.name),
+                        detail: format!(
+                            "Action '{}' relaxed requires_intent_preview from true to false (requires IntentPreview)",
+                            old_act.name
+                        ),
+                    });
+                }
+            }
+        }
+    }
+
+    let is_breaking = changes.iter().any(|c| c.kind == AbiDiffKind::Breaking);
+    let requires_intent_preview =
+        is_breaking || changes.iter().any(|c| c.kind == AbiDiffKind::VisibilityWidened);
+
+    AbiDiffReport {
+        service: new.service.clone(),
+        changes,
+        is_breaking,
+        requires_intent_preview,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -25059,6 +26547,11 @@ mod tests {
                     optional: false,
                 },
             ],
+            indexes: vec![IndexAbi {
+                name: "idx_price".into(),
+                fields: vec!["price_cents".into()],
+                unique: false,
+            }],
         });
         abi.tables.push(TableAbi {
             name: "OrderTable".into(),
@@ -25081,6 +26574,7 @@ mod tests {
                     optional: false,
                 },
             ],
+            indexes: vec![],
         });
         abi.views.push(ViewAbi {
             name: "myOrders".into(),
@@ -25133,6 +26627,35 @@ mod tests {
         let parsed: ServiceAbiSchema = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed, abi);
         assert_eq!(parsed.public_tables().count(), 1);
+    }
+
+    #[test]
+    fn given_abi_revisions_when_diffed_then_additive_breaking_and_visibility_widening_are_classified() {
+        let old = sample_shop_abi();
+        let mut additive = old.clone();
+        additive.tables[0].fields.push(FieldAbi {
+            name: "badge_hint".into(),
+            ty: ScalarType::String,
+            optional: true,
+        });
+        let add_report = diff_service_abi(&old, &additive);
+        assert!(!add_report.is_breaking);
+        assert!(!add_report.requires_intent_preview);
+        assert_eq!(add_report.changes.len(), 1);
+        assert_eq!(add_report.changes[0].kind, AbiDiffKind::AdditiveSafe);
+
+        let mut widened = old.clone();
+        widened.tables[1].visibility = TableVisibility::Public;
+        let widen_report = diff_service_abi(&old, &widened);
+        assert!(!widen_report.is_breaking);
+        assert!(widen_report.requires_intent_preview);
+        assert_eq!(widen_report.changes[0].kind, AbiDiffKind::VisibilityWidened);
+
+        let mut breaking = old.clone();
+        breaking.tables[0].fields[1].ty = ScalarType::String;
+        let break_report = diff_service_abi(&old, &breaking);
+        assert!(break_report.is_breaking);
+        assert!(break_report.requires_intent_preview);
     }
 }
 ```
@@ -25411,6 +26934,314 @@ pub fn validate_webauthn_assertion(
         new_sign_count: incoming_sign_count,
         user_verified,
     })
+}
+
+/// Hard-banned canonical financial, custody, and governance services that MUST ALWAYS
+/// require WebAuthn + `muabase.intent.v1` `IntentPreview` (never ephemeral session keys).
+pub const CONSEQUENTIAL_CANONICAL_SERVICES: [&str; 9] = [
+    "tokens",
+    "payrails",
+    "custody",
+    "waqf",
+    "escrow",
+    "netting",
+    "yields",
+    "riskpool",
+    "groups",
+];
+
+/// Hard ceiling (24 hours) on ephemeral session key TTL in `auth-delg`.
+pub const MAX_SESSION_TTL_SEC: u64 = 86_400;
+
+/// Returns `true` if `service` is in the Zone 1 consequential service set (case-insensitive).
+pub fn is_consequential_service(service: &str) -> bool {
+    let clean = service.trim().to_ascii_lowercase();
+    CONSEQUENTIAL_CANONICAL_SERVICES.contains(&clean.as_str())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SessionOriginKind {
+    WebAuthnPasskey,
+    OAuthBridge,
+    MagicLinkBridge,
+    GuestEphemeral,
+}
+
+/// Scoped, short-lived ephemeral session key stored by `auth-delg` for low-stakes writes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionKeyGrant {
+    pub account: String,
+    /// Zero-PII 32-byte commitment identifying the session origin.
+    pub session_id_hash: [u8; 32],
+    /// X.509 SPKI DER-encoded P-256 ephemeral public key (91 bytes).
+    pub session_pubkey_spki: Vec<u8>,
+    pub origin_kind: SessionOriginKind,
+    /// Low-stakes service allowlist (must contain zero consequential services).
+    pub allowed_services: Vec<String>,
+    /// Optional explicit `"service::method"` allowlist (empty = any low-stakes method on `allowed_services`).
+    pub allowed_methods: Vec<String>,
+    pub issued_at_sec: u64,
+    pub expires_at_sec: u64,
+    pub max_actions: u32,
+    pub actions_used: u32,
+    pub revoked: bool,
+}
+
+/// Validates and constructs a scoped ephemeral `SessionKeyGrant` for `auth-delg`.
+/// Fails closed if any consequential service is requested or TTL exceeds `MAX_SESSION_TTL_SEC`.
+#[allow(clippy::too_many_arguments)]
+pub fn register_session_key_grant(
+    account: impl Into<String>,
+    session_id_hash: [u8; 32],
+    session_pubkey_spki: Vec<u8>,
+    origin_kind: SessionOriginKind,
+    allowed_services: Vec<String>,
+    allowed_methods: Vec<String>,
+    issued_at_sec: u64,
+    expires_at_sec: u64,
+    max_actions: u32,
+) -> Result<SessionKeyGrant, String> {
+    let account = account.into().trim().to_string();
+    if account.is_empty() || account.contains('@') {
+        return Err("Session key account must be a non-empty zero-PII account name".into());
+    }
+    validate_non_zero_digest(&session_id_hash, "session_id_hash")?;
+    validate_p256_spki(&session_pubkey_spki)?;
+
+    if expires_at_sec <= issued_at_sec {
+        return Err("Session key expires_at_sec must be strictly greater than issued_at_sec".into());
+    }
+    let ttl = expires_at_sec - issued_at_sec;
+    if ttl > MAX_SESSION_TTL_SEC {
+        return Err(format!(
+            "Session key TTL {ttl}s exceeds hard maximum of {MAX_SESSION_TTL_SEC}s (24h)"
+        ));
+    }
+    if max_actions == 0 {
+        return Err("Session key max_actions must be >= 1".into());
+    }
+
+    let mut normalized_services = Vec::new();
+    for svc in allowed_services {
+        let clean = svc.trim().to_string();
+        if clean.is_empty() {
+            return Err("allowed_services cannot contain empty service names".into());
+        }
+        if is_consequential_service(&clean) {
+            return Err(format!(
+                "Consequential service '{clean}' cannot be delegated to an ephemeral session key; requires WebAuthn + IntentPreview"
+            ));
+        }
+        if !normalized_services.contains(&clean) {
+            normalized_services.push(clean);
+        }
+    }
+    if normalized_services.is_empty() {
+        return Err("Session key must scope at least one low-stakes allowed service".into());
+    }
+
+    let mut normalized_methods = Vec::new();
+    for m in allowed_methods {
+        let clean = m.trim().to_string();
+        if clean.is_empty() {
+            return Err("allowed_methods cannot contain empty entries".into());
+        }
+        if !normalized_methods.contains(&clean) {
+            normalized_methods.push(clean);
+        }
+    }
+
+    Ok(SessionKeyGrant {
+        account,
+        session_id_hash,
+        session_pubkey_spki,
+        origin_kind,
+        allowed_services: normalized_services,
+        allowed_methods: normalized_methods,
+        issued_at_sec,
+        expires_at_sec,
+        max_actions,
+        actions_used: 0,
+        revoked: false,
+    })
+}
+
+/// Deterministically authorizes a low-stakes action using an ephemeral `SessionKeyGrant`.
+/// Enforces the Zone 1 Consequential Action Gate: any consequential service, any action
+/// with `requires_intent_preview == true`, or any action carrying financial flows is
+/// unconditionally rejected and must step up to WebAuthn + `muabase.intent.v1` `intent_hash`.
+pub fn validate_session_key_authorization(
+    grant: &SessionKeyGrant,
+    target_service: &str,
+    target_method: &str,
+    requires_intent_preview: bool,
+    has_financial_flows: bool,
+    now_sec: u64,
+) -> Result<u32, String> {
+    if grant.revoked {
+        return Err("Ephemeral session key has been revoked".into());
+    }
+    if now_sec >= grant.expires_at_sec {
+        return Err("Ephemeral session key has expired; re-authenticate or step up to WebAuthn".into());
+    }
+    if grant.actions_used >= grant.max_actions {
+        return Err(format!(
+            "Ephemeral session key action quota exhausted ({}/{})",
+            grant.actions_used, grant.max_actions
+        ));
+    }
+    if is_consequential_service(target_service) {
+        return Err(format!(
+            "Consequential service '{target_service}' requires WebAuthn + IntentPreview; ephemeral session keys are prohibited"
+        ));
+    }
+    if requires_intent_preview {
+        return Err(format!(
+            "Action '{target_service}::{target_method}' requires IntentPreview + WebAuthn step-up; ephemeral session keys cannot bypass moral agency"
+        ));
+    }
+    if has_financial_flows {
+        return Err(
+            "Actions carrying financial flows require WebAuthn + IntentPreview; ephemeral session keys are prohibited"
+                .into(),
+        );
+    }
+    if !grant.allowed_services.iter().any(|s| s == target_service) {
+        return Err(format!(
+            "Ephemeral session key is not scoped for service '{target_service}'"
+        ));
+    }
+    if !grant.allowed_methods.is_empty() {
+        let fq = format!("{target_service}::{target_method}");
+        if !grant
+            .allowed_methods
+            .iter()
+            .any(|m| m == target_method || m == &fq)
+        {
+            return Err(format!(
+                "Ephemeral session key is not scoped for method '{fq}'"
+            ));
+        }
+    }
+    Ok(grant.actions_used + 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn valid_p256_spki() -> Vec<u8> {
+        let mut spki = Vec::with_capacity(P256_SPKI_DER_LEN);
+        spki.extend_from_slice(&P256_SPKI_PREFIX);
+        spki.push(0x04);
+        spki.extend_from_slice(&[0x11; 64]);
+        spki
+    }
+
+    #[test]
+    fn given_ephemeral_session_key_when_authorizing_low_stakes_vs_consequential_then_enforces_step_up_gate() {
+        // Cannot delegate consequential financial/custody/governance services (including mixed case)
+        for banned in CONSEQUENTIAL_CANONICAL_SERVICES
+            .iter()
+            .copied()
+            .chain(["Custody", "TOKENS", "PayRails"])
+        {
+            assert!(register_session_key_grant(
+                "alice",
+                [0xab; 32],
+                valid_p256_spki(),
+                SessionOriginKind::OAuthBridge,
+                vec![banned.to_string()],
+                vec![],
+                1_000,
+                4_600,
+                50,
+            )
+            .is_err());
+        }
+
+        // TTL > 24h rejected
+        assert!(register_session_key_grant(
+            "alice",
+            [0xab; 32],
+            valid_p256_spki(),
+            SessionOriginKind::GuestEphemeral,
+            vec!["notes-app".into()],
+            vec![],
+            1_000,
+            1_000 + MAX_SESSION_TTL_SEC + 1,
+            10,
+        )
+        .is_err());
+
+        let mut grant = register_session_key_grant(
+            "alice",
+            [0xab; 32],
+            valid_p256_spki(),
+            SessionOriginKind::MagicLinkBridge,
+            vec!["notes-app".into()],
+            vec!["notes-app::saveDraft".into()],
+            1_000,
+            4_600,
+            2,
+        )
+        .unwrap();
+
+        // Low-stakes action succeeds and increments counter
+        let next = validate_session_key_authorization(
+            &grant,
+            "notes-app",
+            "saveDraft",
+            false,
+            false,
+            2_000,
+        )
+        .unwrap();
+        assert_eq!(next, 1);
+        grant.actions_used = next;
+
+        // Custom action with requires_intent_preview=true or financial flows MUST step up
+        assert!(validate_session_key_authorization(
+            &grant,
+            "notes-app",
+            "saveDraft",
+            true,
+            false,
+            2_000
+        )
+        .is_err());
+        assert!(validate_session_key_authorization(
+            &grant,
+            "notes-app",
+            "saveDraft",
+            false,
+            true,
+            2_000
+        )
+        .is_err());
+
+        // Expired or quota-exhausted session fails
+        assert!(validate_session_key_authorization(
+            &grant,
+            "notes-app",
+            "saveDraft",
+            false,
+            false,
+            4_600
+        )
+        .is_err());
+        grant.actions_used = 2;
+        assert!(validate_session_key_authorization(
+            &grant,
+            "notes-app",
+            "saveDraft",
+            false,
+            false,
+            2_000
+        )
+        .is_err());
+    }
 }
 ```
 

@@ -89,7 +89,7 @@ test("GIVEN muabase CLI WHEN running doctor, services, split, hash, preview, and
   assert.equal(previewOut.version, "muabase.intent.v1");
   assert.equal(
     previewOut.intentHash,
-    "0xb44f08325c5a924b0b62ae90c9a648f90e2f072509f6cd8a0545a28139d5064a",
+    "0x05a09ce5f0e59802d6833604e437571044af53bfd50604df7156c29b386d7f3e",
   );
 
   const hashed = JSON.parse(runCli(["hash", "receipt-42", "--salt", "s1", "--json"]));

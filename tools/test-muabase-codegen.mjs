@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const CLI = "tools/muabase-cli/bin/muabase.mjs";
 const TSC_BIN = resolve("sdk/headless-sdk/node_modules/.bin/tsc");
@@ -124,7 +125,7 @@ test("GIVEN a muabase.service_abi.v1 schema with private and public tables WHEN 
       [
         "--input-type=module",
         "-e",
-        `import { cents, bps, hex32 } from ${JSON.stringify(jsPath)};` +
+        `import { cents, bps, hex32 } from ${JSON.stringify(pathToFileURL(jsPath).href)};` +
           `import assert from "node:assert/strict";` +
           `assert.equal(cents(1500), 1500);` +
           `assert.throws(() => cents(15.5), RangeError);` +

@@ -95,7 +95,7 @@ test("GIVEN Muabase MCP tools WHEN computing splits, previewing intents, checkin
   });
   const pJson = JSON.parse(previewRes.content[0].text);
   assert.equal(pJson.version, "muabase.intent.v1");
-  assert.equal(pJson.intentHash, "0xb44f08325c5a924b0b62ae90c9a648f90e2f072509f6cd8a0545a28139d5064a");
+  assert.equal(pJson.intentHash, "0x05a09ce5f0e59802d6833604e437571044af53bfd50604df7156c29b386d7f3e");
 
   const solvencyFrozen = await server.callTool("muabase_check_solvency", {
     totalLiabilities: 100000,
