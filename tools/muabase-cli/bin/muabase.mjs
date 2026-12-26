@@ -290,7 +290,7 @@ async function runCloudCommand(rest, flags) {
         ...(flags.hosting || flags.topology ? { hosting: flags.hosting || flags.topology } : {}),
         region: flags.region || "us-east",
         custodyMode: flags.custodyMode || "SHURA_CO_CUSTODY",
-        targetChain: flags.anchorTarget || "bitcoin_op_return",
+        targetChain: flags.anchorTarget || "transparency_log",
         anchorIntervalCommits: flags.anchorInterval ? Number(flags.anchorInterval) : 64,
       });
       const intentPreview = buildCloudIntentPreview({
@@ -417,7 +417,7 @@ async function runCloudCommand(rest, flags) {
       const res = await cloudClient.verifyAnchor({
         stateProof,
         checkpointBundle,
-        targetChain: flags.anchorTarget || "bitcoin_op_return",
+        targetChain: flags.anchorTarget || "transparency_log",
         expectedStateRoot: flags.expectedRoot,
         endpoint: flags.proof || flags.dryRun ? undefined : flags.endpoint,
         keyUtf8: flags.keyUtf8 || "cloud/checkpoint/latest",

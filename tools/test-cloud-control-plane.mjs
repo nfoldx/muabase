@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   CLOUD_EXIT_SNAPSHOT_VERSION,
   CLOUD_MANIFEST_VERSION,
+  DEFAULT_ANCHOR_TARGET,
   assertHybridBftTopology,
   assertMatchingCloudIntentHash,
   buildCloudIntentPreview,
@@ -12,6 +13,7 @@ import {
   buildSyntheticAnchoredStateProof,
   createCloudControlPlaneClient,
   evaluateHybridBftTopology,
+  validateAnchorTargetForHosting,
   validateCloudManifest,
   verifyCloudAnchor,
   verifyPortableExitBundle,
@@ -31,7 +33,32 @@ test("GIVEN muabase.cloud.v1 manifests WHEN building anchored/managed, witnessed
   assert.equal(anchorManifest.origins.sitesWildcard, "*.amanah-hub.muabase.cloud");
   assert.equal(anchorManifest.origins.supervisorOrigin, "https://supervisor.amanah-hub.muabase.cloud");
   assert.equal(anchorManifest.origins.isolatedWebAuthn, true);
+  assert.equal(anchorManifest.anchoring.targetChain, DEFAULT_ANCHOR_TARGET);
+  assert.equal(DEFAULT_ANCHOR_TARGET, "transparency_log");
   assert.equal(validateCloudManifest(anchorManifest).valid, true);
+  assert.equal(validateAnchorTargetForHosting("none", "self-hosted").valid, true);
+  assert.equal(validateAnchorTargetForHosting("none", "managed").valid, false);
+  assert.equal(validateAnchorTargetForHosting("none", "hybrid").valid, false);
+  assert.throws(
+    () =>
+      buildCloudManifest({
+        projectSlug: "bad-none-managed",
+        mode: "anchored",
+        hosting: "managed",
+        targetChain: "none",
+      }),
+    /restricted to self-hosted/i,
+  );
+  assert.throws(
+    () =>
+      buildCloudManifest({
+        projectSlug: "bad-none-hybrid",
+        mode: "witnessed",
+        hosting: "hybrid",
+        targetChain: "none",
+      }),
+    /restricted to self-hosted/i,
+  );
 
   const witnessedManifest = buildCloudManifest({
     projectSlug: "masjid-witness",

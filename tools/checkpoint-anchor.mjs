@@ -160,7 +160,7 @@ export function buildCheckpointAnchorBundle({
   producer,
   stateRoot,
   headerSignature = '',
-  targetChain = 'bitcoin_op_return',
+  targetChain = 'transparency_log',
 }) {
   if (!Number.isInteger(blockNum) || blockNum < 0 || blockNum > MAX_UINT32) {
     throw new Error(`blockNum must be an integer in [0, ${MAX_UINT32}]`);
@@ -181,12 +181,15 @@ export function buildCheckpointAnchorBundle({
     .digest('hex');
 
   const evmCalldata = encodeEvmAnchorCalldata(blockNum, cleanStateRoot, cleanBlockId);
-  const recordExternalAnchorAction = buildRecordExternalAnchorAction({
-    targetChain,
-    blockNum,
-    anchorDigest,
-    cleanStateRoot,
-  });
+  const anchoringDisabled = targetChain === 'none';
+  const recordExternalAnchorAction = anchoringDisabled
+    ? []
+    : buildRecordExternalAnchorAction({
+        targetChain,
+        blockNum,
+        anchorDigest,
+        cleanStateRoot,
+      });
 
   return {
     version: CHECKPOINT_ANCHOR_VERSION,
@@ -197,6 +200,7 @@ export function buildCheckpointAnchorBundle({
     stateRoot: cleanStateRoot,
     headerSignature,
     targetChain,
+    anchoringDisabled,
     bitcoinOpReturnHex: opReturnHex,
     bitcoinOpReturnBytes: opReturnPayload.length,
     evmCalldata,
@@ -311,7 +315,7 @@ export function verifyCheckpointAnchorBundle(bundle, options = {}) {
   }
 }
 
-async function fetchFromNode(apiUrl, { keyUtf8 = 'status', targetChain = 'bitcoin_op_return' } = {}) {
+async function fetchFromNode(apiUrl, { keyUtf8 = 'status', targetChain = 'transparency_log' } = {}) {
   const { data: proof } = await fetchStateProof(apiUrl, { db: 'service', keyUtf8 });
   if (!proof?.anchor?.blockId) {
     throw new Error('Node /native/proof/state response missing anchor object');
@@ -328,8 +332,8 @@ async function fetchFromNode(apiUrl, { keyUtf8 = 'status', targetChain = 'bitcoi
 
 const USAGE =
   'Usage:\n' +
-  '  node tools/checkpoint-anchor.mjs --api http://127.0.0.1:8080 [--target-chain bitcoin_op_return] [--key-utf8 status]\n' +
-  '  node tools/checkpoint-anchor.mjs --from-proof <proof.json> [--target-chain bitcoin_op_return]\n' +
+  '  node tools/checkpoint-anchor.mjs --api http://127.0.0.1:8080 [--target-chain transparency_log|none|bitcoin_op_return|evm_l2_calldata] [--key-utf8 status]\n' +
+  '  node tools/checkpoint-anchor.mjs --from-proof <proof.json> [--target-chain transparency_log|none|bitcoin_op_return|evm_l2_calldata]\n' +
   '  node tools/checkpoint-anchor.mjs --verify <anchor.json>';
 
 function parseCliArgs(args) {
@@ -341,7 +345,7 @@ function parseCliArgs(args) {
       verify: { type: 'string' },
       'from-proof': { type: 'string' },
       api: { type: 'string' },
-      'target-chain': { type: 'string', default: 'bitcoin_op_return' },
+      'target-chain': { type: 'string', default: 'transparency_log' },
       'key-utf8': { type: 'string', default: 'status' },
     },
   });

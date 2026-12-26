@@ -34,11 +34,40 @@ export const VALID_CLOUD_REGIONS = Object.freeze([
   "me-south",
   "ap-southeast",
 ]);
+export const DEFAULT_ANCHOR_TARGET = "transparency_log";
 export const VALID_ANCHOR_TARGETS = Object.freeze([
+  "transparency_log",
   "bitcoin_op_return",
   "evm_l2_calldata",
-  "transparency_log",
 ]);
+export const VALID_SELF_HOSTED_ANCHOR_TARGETS = Object.freeze([
+  "none",
+  ...VALID_ANCHOR_TARGETS,
+]);
+
+export function validateAnchorTargetForHosting(targetChain, hosting = "self-hosted") {
+  const cleanTarget = String(targetChain || "").trim();
+  const cleanHosting = String(hosting || "self-hosted").trim();
+  if (cleanTarget === "none") {
+    if (cleanHosting !== "self-hosted") {
+      return {
+        valid: false,
+        reason:
+          "Anchor target 'none' is restricted to self-hosted / air-gapped deployments; managed/hybrid cloud requires external anchoring (default: transparency_log).",
+      };
+    }
+    return { valid: true, targetChain: "none", hosting: "self-hosted" };
+  }
+  if (!VALID_ANCHOR_TARGETS.includes(cleanTarget)) {
+    const allowed =
+      cleanHosting === "self-hosted" ? VALID_SELF_HOSTED_ANCHOR_TARGETS : VALID_ANCHOR_TARGETS;
+    return {
+      valid: false,
+      reason: `Invalid anchoring.targetChain '${cleanTarget}' (expected ${allowed.join(", ")}).`,
+    };
+  }
+  return { valid: true, targetChain: cleanTarget, hosting: cleanHosting };
+}
 
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/;
 const DEFAULT_SPONSOR_SERVICES = Object.freeze([
@@ -286,7 +315,7 @@ export function buildCloudManifest(options = {}) {
   const region = String(options.region || "us-east").trim();
   const custodyMode = String(options.custodyMode || options.custody_mode || "SHURA_CO_CUSTODY").trim();
   const rootDomain = String(options.rootDomain || `${projectSlug}.muabase.cloud`).trim();
-  const targetChain = String(options.targetChain || options.anchorTarget || "bitcoin_op_return").trim();
+  const targetChain = String(options.targetChain || options.anchorTarget || DEFAULT_ANCHOR_TARGET).trim();
   const anchorIntervalCommits =
     options.anchorIntervalCommits !== undefined ? Number(options.anchorIntervalCommits) : 64;
 
@@ -399,10 +428,9 @@ export function validateCloudManifest(manifest) {
     if (!Number.isSafeInteger(anchoring.anchorIntervalCommits) || anchoring.anchorIntervalCommits < 1) {
       errors.push("anchoring.anchorIntervalCommits must be a positive integer >= 1.");
     }
-    if (!VALID_ANCHOR_TARGETS.includes(anchoring.targetChain)) {
-      errors.push(
-        `Invalid anchoring.targetChain '${anchoring.targetChain}' (expected ${VALID_ANCHOR_TARGETS.join(", ")}).`,
-      );
+    const anchorCheck = validateAnchorTargetForHosting(anchoring.targetChain, manifest.hosting);
+    if (!anchorCheck.valid) {
+      errors.push(anchorCheck.reason);
     }
   }
 
@@ -616,7 +644,7 @@ export function buildSyntheticAnchoredStateProof({
 export function verifyCloudAnchor({
   stateProof,
   checkpointBundle,
-  targetChain = "bitcoin_op_return",
+  targetChain = DEFAULT_ANCHOR_TARGET,
   expectedStateRoot,
 } = {}) {
   if (!VALID_ANCHOR_TARGETS.includes(targetChain)) {
@@ -725,14 +753,15 @@ export function buildPortableExitBundle({
           keyUtf8: `cloud/exit/${m.projectSlug}`,
           valuePayload: {
             projectSlug: m.projectSlug,
-            topology: m.topology,
+            mode: m.mode,
+            hosting: m.hosting,
             custodyMode: m.custodyMode,
             rootDomain: m.origins.rootDomain,
             blockNum,
           },
           blockNum,
           producer:
-            m.topology === "hybrid-bft"
+            m.mode === "federated"
               ? m.validators[0]?.account || `${m.projectSlug}-cloud-1`
               : `${m.projectSlug}-anchor-1`,
         });
@@ -1254,7 +1283,7 @@ export function createCloudControlPlaneClient({
     async verifyAnchor({
       stateProof,
       checkpointBundle,
-      targetChain = "bitcoin_op_return",
+      targetChain = DEFAULT_ANCHOR_TARGET,
       expectedStateRoot,
       endpoint,
       keyUtf8 = "cloud/checkpoint/latest",

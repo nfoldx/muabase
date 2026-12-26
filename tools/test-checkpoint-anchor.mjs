@@ -124,4 +124,29 @@ test('GIVEN Ed25519 signed checkpoint anchors WHEN verifying headerSignature, mo
   });
   assert.equal(detectAnchorEquivocation(signed, signed).equivocation, false);
   assert.equal(detectAnchorEquivocation(signed, conflicting).equivocation, true);
+
+  // Default targetChain is zero-crypto transparency_log, and air-gapped 'none' emits empty external actions
+  const defaultBundle = buildCheckpointAnchorBundle({
+    chainId: 'muabase-corridor-1',
+    blockNum: 101,
+    blockId,
+    producer: 'qirim-ist-1',
+    stateRoot,
+  });
+  assert.equal(defaultBundle.targetChain, 'transparency_log');
+  assert.equal(defaultBundle.anchoringDisabled, false);
+  assert.equal(verifyCheckpointAnchorBundle(defaultBundle).valid, true);
+
+  const airgapped = buildCheckpointAnchorBundle({
+    chainId: 'muabase-airgap-1',
+    blockNum: 102,
+    blockId,
+    producer: 'airgap-local',
+    stateRoot,
+    targetChain: 'none',
+  });
+  assert.equal(airgapped.targetChain, 'none');
+  assert.equal(airgapped.anchoringDisabled, true);
+  assert.deepEqual(airgapped.recordExternalAnchorAction, []);
+  assert.equal(verifyCheckpointAnchorBundle(airgapped).valid, true);
 });

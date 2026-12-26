@@ -738,7 +738,7 @@ export function createMuabaseMcpServer(config = {}) {
           const result = await cloudClient.verifyAnchor({
             stateProof: args.stateProof,
             checkpointBundle: args.checkpointBundle,
-            targetChain: args.targetChain || "bitcoin_op_return",
+            targetChain: args.targetChain || "transparency_log",
             expectedStateRoot: args.expectedStateRoot,
             endpoint: args.endpoint || (args.stateProof || args.dryRun ? undefined : state.endpoint),
             keyUtf8: args.keyUtf8 || "cloud/checkpoint/latest",
