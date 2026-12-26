@@ -18,6 +18,7 @@ export const SCAFFOLD_TEMPLATES = _baseTemplates;
 
 const WORKFLOW_SNIPPETS = {
   rental: `  // 1. Register tangible RWA asset pool (>= 5100 bps floor, badge-gated)
+  //    Upload pre-condition rental photos via uploadVerifiedBlob (@muabase/headless-sdk/storage)
   await client.tokens.configureAssetPool({
     tokenId: 1042,
     legalWrapperHash: "0x" + "a".repeat(64),
@@ -113,6 +114,22 @@ const WORKFLOW_SNIPPETS = {
     photoSha256: "0x" + "b".repeat(64),
   });
   const receiptDigest = await fingerprintArtifact("POS-RECEIPT-42");
+
+  // 0. Low-stakes bookmarks/drafts use createEphemeralSessionKey (WebAuthn + IntentPreview on supper-club splits)
+  const originCommitment = await deriveSessionOriginCommitment({
+    kind: "magic-link",
+    identifier: "alice@example.com",
+    appSalt: process.env.MUABASE_OAUTH_SALT || "dining-guild-salt-2026",
+  });
+  await createEphemeralSessionKey({
+    account: "alice",
+    originKind: "MAGIC_LINK_BRIDGE",
+    originCommitment,
+    allowedServices: ["dining-notes"],
+    allowedMethods: ["toggleBookmark", "saveDraftReview"],
+    ttlSec: 3600,
+    maxActions: 100,
+  });
 
   // 1. Optional 2-witness SHA-256 receipt attestation for high-trust critic reviews
   await client.stagedTx.proposeEvidenceAttestation({
@@ -403,6 +420,90 @@ const WORKFLOW_SNIPPETS = {
     amount: 500_000,
     intentHash: depositPreview.intentHash,
   });`,
+  "saas-starter": `  // 1. OAuth / magic-link -> zero-PII ephemeral session key for low-stakes writes (zero popup fatigue)
+  const originCommitment = await deriveSessionOriginCommitment({
+    kind: "magic-link",
+    identifier: "alice@example.com",
+    appSalt: process.env.MUABASE_OAUTH_SALT || "saas-starter-dev-salt-2026",
+  });
+  const session = await createEphemeralSessionKey({
+    account: "alice",
+    originKind: "MAGIC_LINK_BRIDGE",
+    originCommitment,
+    allowedServices: ["notes"],
+    allowedMethods: ["saveDraft", "toggleBookmark"],
+    ttlSec: 3600,
+    maxActions: 250,
+  });
+
+  // 2. Upload media/attachments directly to S3/R2 with SHA-256 content-addressed verification
+  //    (Obtain presignedUrl via POST http://127.0.0.1:8085/edge/presign with { sha256Hex, amzDate })
+  const attachment = await uploadVerifiedBlob({
+    presignedUrl:
+      process.env.MUABASE_PRESIGNED_PUT_URL ||
+      "https://r2.example.com/muabase-blobs/blobs/<sha256>?X-Amz-Algorithm=AWS4-HMAC-SHA256",
+    data: JSON.stringify({ title: "Q4 Workspace Brief", author: "alice" }),
+    contentType: "application/json",
+  });
+
+  // 3. Query public tables / #[view]s via muabase.live_sql.v1 with LEFT JOIN + exact-integer COUNT/SUM/GROUP BY
+  const analyticsSql =
+    "SELECT w.id, COUNT(o.id) AS order_count, SUM(o.amount_cents) AS gross_cents " +
+    "FROM Workspaces w LEFT JOIN Orders o ON w.id = o.workspace_id " +
+    "WHERE w.owner = $1 GROUP BY w.id ORDER BY gross_cents DESC LIMIT 20";
+
+  // 4. Register a commit-verified mua-edge webhook & track OPAQUE collaborative presence
+  //    (For HTTPS webhook targets in production, route through a TLS-terminating egress proxy.)
+  const edgeEndpoint = process.env.MUABASE_EDGE_URL || "http://127.0.0.1:8085";
+  const webhookConfig = {
+    url: edgeEndpoint + "/edge/webhooks/subscriptions",
+    subscription: {
+      id: "saas-orders-hook",
+      keyPrefix: "tbl/payrails/orders/",
+      targetUrl: "http://127.0.0.1:9000/hooks/muabase",
+      signingSecret: "replace-with-32-byte-secret-key!",
+      maxRetries: 5,
+    },
+  };
+  const opaquePresence = {
+    wsUrl: edgeEndpoint.replace(/^http/, "ws") + "/edge/realtime/ws?room=workspace-1&memberId=alice",
+    ephemeral: true,
+    verifiable: false,
+    trustTier: "OPAQUE",
+  };
+
+  // 5. Step up to WebAuthn + deterministic IntentPreview (muabase.intent.v1) for consequential financial actions
+  const depositPreview = await previewIntent({
+    service: "custody",
+    action: "deposit",
+    custodyMode: "SHURA_CO_CUSTODY",
+    reversibility: "REVERSIBLE",
+    params: {
+      amount: "25000",
+      asset_id: "1",
+      attachment_sha256: attachment.sha256Commitment,
+      compartment: "WADIAH_DEPOSIT",
+      custodian: "custody",
+    },
+    flows: [{ from: "alice", to: "custody", amount: 25_000, compartment: "WADIAH_DEPOSIT" }],
+  });
+
+  const depositReceipt = await client.custody.deposit({
+    custodian: "custody",
+    compartment: "WADIAH_DEPOSIT",
+    assetId: 1,
+    amount: 25_000,
+    intentHash: depositPreview.intentHash,
+  });
+
+  return {
+    sessionIdHash: session.registration.session_id_hash,
+    attachmentCommitment: attachment.sha256Commitment,
+    analyticsSql,
+    webhookConfig,
+    opaquePresence,
+    depositReceipt,
+  };`,
   blank: `  // Query live VeriTrie state directly with zero backend middleware
   return client.query("tokens", '{ token(tokenId: "1") { id nftId precision issuedSupply maxIssuedSupply } }');`,
 };
@@ -433,6 +534,23 @@ export function generateScaffoldFiles({
   const sdkImportLine =
     sdkHelpers.length > 0
       ? `import { ${sdkHelpers.join(", ")} } from "@muabase/headless-sdk";\n`
+      : "";
+  const authHelpers = [
+    "deriveSessionOriginCommitment",
+    "createEphemeralSessionKey",
+  ].filter((name) => workflowSnippet.includes(`${name}(`));
+  const authImportLine =
+    authHelpers.length > 0
+      ? `import { ${authHelpers.join(", ")} } from "@muabase/headless-sdk/auth";\n`
+      : "";
+  const storageHelpers = [
+    "uploadVerifiedBlob",
+    "uploadEncryptedBlob",
+    "fetchVerifiedBlob",
+  ].filter((name) => workflowSnippet.includes(`${name}(`));
+  const storageImportLine =
+    storageHelpers.length > 0
+      ? `import { ${storageHelpers.join(", ")} } from "@muabase/headless-sdk/storage";\n`
       : "";
   const mcpEntry = buildMcpEntry({ endpoint, transport, account, locale, mcpBinPath });
   const hasPublicSquareUi = Array.isArray(tpl.features) && tpl.features.includes("sites-public-square-ui");
@@ -591,7 +709,7 @@ export const muabase = createMuabaseClient({
 `,
 
     "src/workflow.ts": `import { muabase as client } from "./client.ts";
-${sdkImportLine}
+${sdkImportLine}${authImportLine}${storageImportLine}
 /**
  * ${tpl.title}
  * ${tpl.description}

@@ -1,0 +1,51 @@
+# Multi-stage Rust-native Muabase runtime image shipping `muanode`, `mua-edge`,
+# and the zero-dep `muabase` CLI without requiring local Rust/Node build toolchains.
+# Build from the workspace root (`nfoldx/`) so path dependencies (`veritrie`, `verivm`, `veripack`) resolve:
+#   docker build -f muabase/Dockerfile.muabase -t ghcr.io/nfoldx/muabase:latest .
+
+FROM rust:1.85-bookworm AS builder
+
+WORKDIR /workspace
+COPY veripack ./veripack
+COPY verivm ./verivm
+COPY veritrie ./veritrie
+COPY muabase/rust ./muabase/rust
+
+RUN cargo build --release \
+      --manifest-path /workspace/muabase/rust/Cargo.toml \
+      --bin muanode \
+      --bin mua-edge \
+      --bin muabase
+
+FROM debian:bookworm-slim AS runtime
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    nodejs \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=builder /workspace/muabase/rust/target/release/muanode /usr/local/bin/muanode
+COPY --from=builder /workspace/muabase/rust/target/release/mua-edge /usr/local/bin/mua-edge
+COPY --from=builder /workspace/muabase/rust/target/release/muabase /usr/local/bin/muabase-rust
+COPY muabase/tools /opt/muabase/tools
+COPY muabase/blueprints /opt/muabase/blueprints
+COPY muabase/spec /opt/muabase/spec
+RUN ln -s /opt/muabase/tools/muabase-cli/bin/muabase.mjs /usr/local/bin/muabase \
+    && chmod +x /opt/muabase/tools/muabase-cli/bin/muabase.mjs
+
+ENV MUABASE_NODE_MODE=dev \
+    MUABASE_BIND_ADDR=0.0.0.0:8080 \
+    MUABASE_DATA_DIR=/data \
+    MUA_EDGE_BIND_ADDR=0.0.0.0:8085 \
+    MUA_EDGE_MUANODE_ADDR=127.0.0.1:8080
+
+EXPOSE 8080 8085
+VOLUME ["/data"]
+
+LABEL org.opencontainers.image.source="https://github.com/nfoldx/muabase" \
+      org.opencontainers.image.description="Muabase Rust-native verifiable runtime (muanode + mua-edge + muabase CLI)" \
+      org.opencontainers.image.licenses="MIT"
+
+CMD ["muanode"]

@@ -62,7 +62,11 @@ Generate a runnable P2P rental starter with `@muabase/cli`, SDK wiring, and inva
 ```bash
 npx @muabase/cli init my-rental-app --template rental
 cd my-rental-app
-npx @muabase/cli dev
+npx @muabase/cli dev --mode dev --port 8080 --edge-port 8085
+# Production anchoring defaults to transparency_log; preview ABI diffs & PR branches cleanly:
+npx @muabase/cli cloud init . --mode anchored --anchor-target transparency_log --dry-run
+npx @muabase/cli schema-diff ./abi-v1.json ./abi-v2.json
+npx @muabase/cli branch pr-rental-1 ./.muabase/data --out ./.muabase/branches/pr-rental-1
 ```
 
 Or install the Headless SDK directly into an existing React or TypeScript app:
@@ -173,8 +177,44 @@ export { fingerprintArtifact };
 Do not force renters or lenders to install wallet extensions or learn seed phrases. Keep your existing Google, Apple, or Supabase OAuth login and promote sessions into hardware-backed **WebAuthn passkeys** while keeping emails and identities strictly off-chain:
 
 ```ts
-import { OIDC_ISSUERS, migrateOAuthAccount } from '@muabase/headless-sdk/auth';
+import {
+  OIDC_ISSUERS,
+  createEphemeralSessionKey,
+  deriveSessionOriginCommitment,
+  migrateOAuthAccount,
+} from '@muabase/headless-sdk/auth';
+import { uploadVerifiedBlob } from '@muabase/headless-sdk/storage';
 import { client } from './lib/rental';
+
+// Low-stakes saved listings & drafts use a scoped ephemeral session key (zero popup fatigue),
+// while consequential actions (createLease, generateSplitIntent, custody) enforce WebAuthn + IntentPreview.
+const originCommitment = await deriveSessionOriginCommitment({
+  kind: 'magic-link',
+  identifier: 'maya@example.com',
+  appSalt: import.meta.env.VITE_APP_SALT,
+});
+await createEphemeralSessionKey({
+  account: 'maya',
+  originKind: 'MAGIC_LINK_BRIDGE',
+  originCommitment,
+  allowedServices: ['catalog-drafts'],
+  allowedMethods: ['saveDraftListing', 'toggleBookmark'],
+  ttlSec: 3600,
+  maxActions: 100,
+});
+
+// Upload pre/post-condition rental photos directly to S3/R2 with SHA-256 commitment binding
+const preConditionUpload = await uploadVerifiedBlob({
+  presignedUrl: preConditionPresignedPutUrl,
+  data: preConditionPhotoBytes,
+  contentType: 'image/jpeg',
+});
+
+// Read-only muabase.live_sql.v1 analytics with LEFT JOIN + exact-integer COUNT/SUM/GROUP BY:
+// SELECT l.token_id, COUNT(s.id) AS lease_count, SUM(s.gross_cents) AS gross_cents
+// FROM Listings l LEFT JOIN LeaseSettlements s ON l.token_id = s.token_id
+// WHERE l.lessor = $1 GROUP BY l.token_id ORDER BY gross_cents DESC
+// And subscribe mua-edge commit-verified webhooks (POST /edge/webhooks/subscriptions) for payout receipts.
 
 // Passkey created seamlessly in the browser via navigator.credentials.create()
 await migrateOAuthAccount(client, {

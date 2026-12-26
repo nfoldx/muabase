@@ -1,0 +1,41 @@
+# Turnkey local Muabase dev stack fallback (`muanode` + `mua-edge`)
+# Invoked automatically by `muabase dev` when local Rust binaries are absent.
+services:
+  muanode:
+    image: ${MUABASE_IMAGE:-ghcr.io/nfoldx/muabase:latest}
+    command: ["muanode"]
+    environment:
+      MUABASE_NODE_MODE: ${MUABASE_NODE_MODE:-dev}
+      MUABASE_BIND_ADDR: 0.0.0.0:8080
+      MUABASE_DATA_DIR: /data
+    ports:
+      - "${MUABASE_PORT:-8080}:8080"
+    volumes:
+      - "${MUABASE_DATA_DIR:-./.muabase/data}:/data"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/native/status"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  mua-edge:
+    image: ${MUABASE_IMAGE:-ghcr.io/nfoldx/muabase:latest}
+    command: ["mua-edge"]
+    depends_on:
+      muanode:
+        condition: service_healthy
+    environment:
+      MUA_EDGE_BIND_ADDR: 0.0.0.0:8085
+      MUA_EDGE_MUANODE_ADDR: muanode:8080
+      MUA_EDGE_DELIVERY_LOG: /data/mua-edge-deliveries.jsonl
+      MUA_EDGE_RETRY_QUEUE_LOG: /data/mua-edge-retry-queue.jsonl
+      MUA_EDGE_DEAD_LETTER_LOG: /data/mua-edge-dead-letters.jsonl
+    ports:
+      - "${MUA_EDGE_PORT:-8085}:8085"
+    volumes:
+      - "${MUABASE_DATA_DIR:-./.muabase/data}:/data"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8085/edge/status"]
+      interval: 2s
+      timeout: 3s
+      retries: 15

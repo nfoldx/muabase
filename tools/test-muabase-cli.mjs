@@ -151,7 +151,7 @@ test("GIVEN muabase init WHEN scaffolding humanitarian and amanah apps THEN gene
   }
 });
 
-test("GIVEN Muabase CLI and MCP scaffolders WHEN generating all 9 templates THEN files validate, invariant tests pass, and zero stale actions or queries remain", async () => {
+test("GIVEN Muabase CLI and MCP scaffolders WHEN generating all 10 templates THEN files validate, invariant tests pass, and zero stale actions or queries remain", async () => {
   const server = createMuabaseMcpServer({ endpoint: "http://localhost:8080" });
   const retiredTokens = [
     "recordGrossRevenue",
@@ -180,6 +180,7 @@ test("GIVEN Muabase CLI and MCP scaffolders WHEN generating all 9 templates THEN
     "waqf",
     "escrow",
     "amanah",
+    "saas-starter",
     "blank",
   ]) {
     const mcpRes = await server.callTool("muabase_scaffold_app", {
@@ -264,7 +265,10 @@ test("GIVEN muabase dev --dry-run --json WHEN invoked on a scaffolded app THEN v
     assert.ok(devPlan.psinode.args.includes("--anchor-interval"));
     assert.ok(devPlan.psinode.args.includes("32"));
     assert.ok(devPlan.watchTargets.some((p) => p.endsWith("muabase.json")));
-    assert.match(devPlan.dockerFallback, /ghcr\.io\/tseyt\/muabase-psinode/);
+    assert.ok(devPlan.muanode && devPlan.muanode.healthUrl.endsWith("/native/status"));
+    assert.ok(devPlan.edge && devPlan.edge.healthUrl.endsWith("/edge/status"));
+    assert.match(devPlan.dockerComposeFallback, /docker-compose\.muabase\.yml/);
+    assert.match(devPlan.dockerFallback, /ghcr\.io\/nfoldx\/muabase/);
 
     assert.throws(
       () => runCli(["dev", dir, "--mode", "invalid-mode", "--dry-run", "--json"]),
@@ -485,6 +489,13 @@ test("GIVEN muabase cloud CLI subcommands WHEN running init, provision, deploy, 
     assert.ok(existsSync(exitFile));
     const exitBundle = JSON.parse(readFileSync(exitFile, "utf8"));
     assert.equal(verifyPortableExitBundle(exitBundle).valid, true);
+
+    const serveDry = JSON.parse(
+      runCli(["cloud", "serve", "--host", "127.0.0.1", "--port", "8799", "--dry-run", "--json"]),
+    );
+    assert.equal(serveDry.ok, true);
+    assert.equal(serveDry.dryRun, true);
+    assert.equal(serveDry.url, "http://127.0.0.1:8799");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

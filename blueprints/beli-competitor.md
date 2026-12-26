@@ -56,7 +56,11 @@ Verify your setup and preview the local development node (`--dry-run` works imme
 
 ```bash
 node tools/muabase-cli/bin/muabase.mjs doctor --json
-node tools/muabase-cli/bin/muabase.mjs dev ./my-dining-app --mode standalone --port 8080 --dry-run
+node tools/muabase-cli/bin/muabase.mjs dev ./my-dining-app --mode dev --port 8080 --edge-port 8085 --dry-run
+node tools/muabase-cli/bin/muabase.mjs cloud init ./my-dining-app --mode anchored --anchor-target transparency_log --dry-run
+# Preview schema changes & fork isolated PR preview branches
+node tools/muabase-cli/bin/muabase.mjs schema-diff ./abi-v1.json ./abi-v2.json
+node tools/muabase-cli/bin/muabase.mjs branch pr-dining-1 ./.muabase/data --out ./.muabase/branches/pr-dining-1
 ```
 
 ---
@@ -204,6 +208,35 @@ export async function signInWithOAuthAndPasskey(params: {
 }
 ```
 
+### Low-Stakes Ephemeral Session Keys + WebAuthn Step-Up
+
+Casual bookmarks, draft reviews, and personal dining lists should never trigger a passkey popup on every tap. Issue a short-lived non-extractable WebCrypto P-256 session key (`createEphemeralSessionKey`) scoped strictly to low-stakes actions, while keeping mandatory **WebAuthn + `IntentPreview`** step-up on consequential financial actions (supper-club splits, `lease`, `payrails`, `custody`):
+
+```typescript
+// actions/sessionKey.ts
+import {
+  createEphemeralSessionKey,
+  deriveSessionOriginCommitment,
+} from '@muabase/headless-sdk/auth';
+
+export async function startDiningSession(email: string) {
+  const originCommitment = await deriveSessionOriginCommitment({
+    kind: 'magic-link',
+    identifier: email,
+    appSalt: process.env.MUABASE_OAUTH_SALT!,
+  });
+  return createEphemeralSessionKey({
+    account: 'alice-foodie',
+    originKind: 'MAGIC_LINK_BRIDGE',
+    originCommitment,
+    allowedServices: ['dining-notes'],
+    allowedMethods: ['toggleBookmark', 'saveDraftReview'],
+    ttlSec: 3600,
+    maxActions: 200,
+  });
+}
+```
+
 ### Invisible, Gasless User Actions
 
 New diners shouldn't manage balances or gas popups just to rank restaurants. Enable sponsored actions with simple daily rate limits:
@@ -232,7 +265,17 @@ Keep restaurant names, geolocation, menus, and high-res dish photos in your fast
 
 ```typescript
 // actions/rankRestaurants.ts
+import { uploadVerifiedBlob } from '@muabase/headless-sdk/storage';
 import { client, fingerprintArtifact } from '@/lib/dining';
+
+export async function uploadVenuePhoto(presignedPutUrl: string, photoBytes: Uint8Array) {
+  // Uploads directly to S3/R2 with x-amz-content-sha256 and returns a verified 0x SHA-256 commitment
+  return uploadVerifiedBlob({
+    presignedUrl: presignedPutUrl,
+    data: photoBytes,
+    contentType: 'image/webp',
+  });
+}
 
 export async function rankVisitedSpots(params: {
   coverPhotoSha256A: string;
@@ -385,6 +428,24 @@ export function LiveRankingsFeed() {
   );
 }
 ```
+
+### Live SQL Analytics (`muabase.live_sql.v1`), `mua-edge` Webhooks & `OPAQUE` Guide Presence
+
+Query public tables and `#[view]`s directly with `LEFT JOIN` and exact-integer `COUNT`/`SUM`/`GROUP BY` (zero floats, zero client SQL DML):
+
+```sql
+SELECT v.slug, COUNT(b.id) AS booking_count, SUM(b.gross_cents) AS total_gross_cents
+FROM Venues v
+LEFT JOIN SupperBookings b ON v.id = b.venue_id
+WHERE v.city = $1
+GROUP BY v.slug
+ORDER BY total_gross_cents DESC
+LIMIT 20
+```
+
+For off-chain notifications and collaborative city-guide cursors, connect to `mua-edge`:
+- **Commit-verified webhooks & zero-PII email:** `POST /edge/webhooks/subscriptions` delivers HMAC-SHA256 signed HTTP webhooks (`X-Muabase-Signature`, `X-Muabase-Idempotency-Key`) only after verifying `veritrie.diff_proof.v1` transitions, and `CronScheduler` emits zero-PII `EmailDispatchEnvelope` digests (`recipientCommitmentHex`, never plaintext emails).
+- **`OPAQUE` collaborative presence:** Connect co-editors of a shared dining guide to `ws://127.0.0.1:8085/edge/realtime/ws?room=nyc-halal-guide&memberId=alice-foodie` — explicitly tagged `{ ephemeral: true, verifiable: false, trustTier: "OPAQUE" }` so transient cursors never contend with `CowArt` or get confused with verified ledger state.
 
 ---
 

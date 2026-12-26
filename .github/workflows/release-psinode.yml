@@ -16,40 +16,39 @@ permissions:
   packages: write
 
 jobs:
-  package-native-tools:
-    name: Build & Package Native Tools (linux-x86_64)
+  package-rust-binaries:
+    name: Build & Package Muabase Rust Binaries (linux-x86_64)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-
-      - name: Checkout pinned nfoldx/veritrie
-        uses: actions/checkout@v4
         with:
-          repository: nfoldx/veritrie
-          ref: 63d8f9ef2bb70628d8ff1bfe5ffabe5778064350
-          path: libraries/veritrie
+          path: muabase
 
-      - name: Install native dependencies
+      - name: Checkout sibling nfoldx/veritrie, verivm, veripack
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake ninja-build g++ libssl-dev libsqlite3-dev
+          git clone --depth 1 https://github.com/nfoldx/veritrie.git veritrie
+          git clone --depth 1 https://github.com/nfoldx/verivm.git verivm
+          git clone --depth 1 https://github.com/nfoldx/veripack.git veripack
 
-      - name: Build VeriTrie native tools & run BDD suites
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build muanode, mua-edge, and muabase CLI binaries & run tests
         run: |
-          cmake -G Ninja -S libraries/veritrie -B build-native \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DVERITRIE_BUILD_BENCH=ON
-          cmake --build build-native -j
-          ctest --test-dir build-native --output-on-failure
+          cargo test --manifest-path muabase/rust/Cargo.toml -j 2
+          cargo build --release --manifest-path muabase/rust/Cargo.toml \
+            --bin muanode \
+            --bin mua-edge \
+            --bin muabase
 
       - name: Create release tarball & SHA256SUMS
         env:
           RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
           mkdir -p dist/muabase-${RELEASE_TAG}-linux-x86_64/bin
-          cp build-native/veritrie-proof-tool \
-             build-native/veritrie_bench \
-             build-native/realtime_fanout_bench \
+          cp muabase/rust/target/release/muanode \
+             muabase/rust/target/release/mua-edge \
+             muabase/rust/target/release/muabase \
              dist/muabase-${RELEASE_TAG}-linux-x86_64/bin/
           tar -C dist -czf dist/muabase-${RELEASE_TAG}-linux-x86_64.tar.gz muabase-${RELEASE_TAG}-linux-x86_64
           (cd dist && sha256sum muabase-${RELEASE_TAG}-linux-x86_64.tar.gz > SHA256SUMS.txt)
@@ -68,6 +67,14 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: muabase
+
+      - name: Checkout sibling nfoldx/veritrie, verivm, veripack
+        run: |
+          git clone --depth 1 https://github.com/nfoldx/veritrie.git veritrie
+          git clone --depth 1 https://github.com/nfoldx/verivm.git verivm
+          git clone --depth 1 https://github.com/nfoldx/veripack.git veripack
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -84,15 +91,15 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: Dockerfile.psinode
+          file: muabase/Dockerfile.muabase
           push: ${{ startsWith(github.ref, 'refs/tags/v') }}
-          tags: ghcr.io/${{ github.repository }}-psinode:${{ github.ref_name }}
+          tags: ghcr.io/${{ github.repository }}:${{ github.ref_name }}
 
   draft-release:
     name: Draft GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
     needs:
-      - package-native-tools
+      - package-rust-binaries
       - build-container
     runs-on: ubuntu-24.04
     steps:

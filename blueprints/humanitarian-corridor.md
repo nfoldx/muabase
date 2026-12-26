@@ -148,6 +148,10 @@ const commitmentHash = assertValidSha256Commitment(envelope.commitmentHex);
 
 // 3. Selective disclosure: only holders of an authorized view key can open & verify preimage
 const disclosed = await openSelectiveDisclosureEnvelope(envelope, "auditor-1", auditorViewSecret);
+
+// 4. Optional: persist the encrypted KYC envelope off-chain to S3/R2 via @muabase/headless-sdk/storage
+//    using uploadEncryptedBlob (object store sees ciphertext only; on-chain gets only commitmentHex),
+//    anchor production checkpoints to transparency_log, and emit zero-PII EmailDispatchEnvelope receipts via mua-edge.
 ```
 
 > **TypeScript SDK Equivalent (`@muabase/headless-sdk`) & Field-Worker Onboarding:**  

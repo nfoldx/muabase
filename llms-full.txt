@@ -108,7 +108,7 @@
 
 | Layer | Path | Purpose |
 | :--- | :--- | :--- |
-| Storage & Merkle Engine (C++20) | `libraries/veritrie/` | DWAL, `CowArt`, `TxSession`, `RealtimeBus`, `live_sql` (`muabase.live_sql.v1`), `veritrie.state_proof.v1` SHA-256 proofs, `--mode standalone|anchor|bft` |
+| Storage & Merkle Engine (Rust) | `nfoldx/veritrie` | DWAL, `CowArt`, `PinnedStatePool`, `live_sql` (`muabase.live_sql.v1`), `veritrie.state_proof.v1` SHA-256 proofs, `--mode dev|anchored|witnessed|federated` |
 | Core Rust Invariants | `rust/muabase_core/` | Shared validation, attestation, triage, Schulze Condorcet, privacy commitments, `#[view]` & zero-RLS live SQL gates, WebAuthn P-256 |
 | In-Process Test Harness | `rust/muabase_test/` | Atomic rollback `TestContext`, private table & live SQL enforcement, deterministic clock/RNG |
 | Headless TypeScript SDK | `sdk/headless-sdk/` | `@muabase/headless-sdk` — typed clients for all 15 services, live SQL (`querySql` / `useMuabaseSql`) & GraphQL (`useMuabaseTable`), offline Merkle verification |
@@ -1482,6 +1482,21 @@ Extend an existing test, doc, or diagram when one covers the area; add a new one
       "quickstartPath": "blueprints/amanah-cooperative.md",
       "hasActionJson": true,
       "description": "Full-reserve 7-compartment Wadi'ah custody with continuous CPA Merkle Proof of Solvency, shortfall/stale inflow circuit breakers keeping user exits open, automated Tathir float purification to 'charity', and 2-of-3 Shura/Mirath recovery."
+    },
+    {
+      "id": "saas-starter",
+      "slug": "saas-starter",
+      "category": "starter",
+      "trustTier": "VERIFIABLE",
+      "edgeTrustTiers": ["FALSIFIABLE", "AUDITABLE", "OPAQUE"],
+      "title": "Turnkey SaaS Starter (Session Keys, Live SQL, R2 Blobs, Webhooks & OPAQUE Presence)",
+      "users": "SaaS Builders, Indie Developers & AI Agents",
+      "services": ["auth-delg", "creds", "payrails", "custody", "groups"],
+      "invariants": ["COMMERCIAL_93_4_3", "zero-pii", "explicit-intent-hash", "exact-integer-math"],
+      "features": ["ephemeral-session-keys", "live-sql-joins-aggregates", "r2-verified-blobs", "mua-edge-webhooks", "opaque-realtime-presence"],
+      "quickstartPath": null,
+      "hasActionJson": false,
+      "description": "Complete Supabase/SpacetimeDB-parity SaaS starter: OAuth/magic-link to ephemeral session key for low-stakes writes, WebAuthn + IntentPreview step-up for consequential actions, LEFT JOIN + exact-integer COUNT/SUM/GROUP BY live SQL, S3/R2 uploadVerifiedBlob, mua-edge commit-verified webhooks, and OPAQUE realtime presence."
     },
     {
       "id": "blank",
@@ -3223,7 +3238,11 @@ Generate a runnable P2P rental starter with `@muabase/cli`, SDK wiring, and inva
 ```bash
 npx @muabase/cli init my-rental-app --template rental
 cd my-rental-app
-npx @muabase/cli dev
+npx @muabase/cli dev --mode dev --port 8080 --edge-port 8085
+# Production anchoring defaults to transparency_log; preview ABI diffs & PR branches cleanly:
+npx @muabase/cli cloud init . --mode anchored --anchor-target transparency_log --dry-run
+npx @muabase/cli schema-diff ./abi-v1.json ./abi-v2.json
+npx @muabase/cli branch pr-rental-1 ./.muabase/data --out ./.muabase/branches/pr-rental-1
 ```
 
 Or install the Headless SDK directly into an existing React or TypeScript app:
@@ -3334,8 +3353,44 @@ export { fingerprintArtifact };
 Do not force renters or lenders to install wallet extensions or learn seed phrases. Keep your existing Google, Apple, or Supabase OAuth login and promote sessions into hardware-backed **WebAuthn passkeys** while keeping emails and identities strictly off-chain:
 
 ```ts
-import { OIDC_ISSUERS, migrateOAuthAccount } from '@muabase/headless-sdk/auth';
+import {
+  OIDC_ISSUERS,
+  createEphemeralSessionKey,
+  deriveSessionOriginCommitment,
+  migrateOAuthAccount,
+} from '@muabase/headless-sdk/auth';
+import { uploadVerifiedBlob } from '@muabase/headless-sdk/storage';
 import { client } from './lib/rental';
+
+// Low-stakes saved listings & drafts use a scoped ephemeral session key (zero popup fatigue),
+// while consequential actions (createLease, generateSplitIntent, custody) enforce WebAuthn + IntentPreview.
+const originCommitment = await deriveSessionOriginCommitment({
+  kind: 'magic-link',
+  identifier: 'maya@example.com',
+  appSalt: import.meta.env.VITE_APP_SALT,
+});
+await createEphemeralSessionKey({
+  account: 'maya',
+  originKind: 'MAGIC_LINK_BRIDGE',
+  originCommitment,
+  allowedServices: ['catalog-drafts'],
+  allowedMethods: ['saveDraftListing', 'toggleBookmark'],
+  ttlSec: 3600,
+  maxActions: 100,
+});
+
+// Upload pre/post-condition rental photos directly to S3/R2 with SHA-256 commitment binding
+const preConditionUpload = await uploadVerifiedBlob({
+  presignedUrl: preConditionPresignedPutUrl,
+  data: preConditionPhotoBytes,
+  contentType: 'image/jpeg',
+});
+
+// Read-only muabase.live_sql.v1 analytics with LEFT JOIN + exact-integer COUNT/SUM/GROUP BY:
+// SELECT l.token_id, COUNT(s.id) AS lease_count, SUM(s.gross_cents) AS gross_cents
+// FROM Listings l LEFT JOIN LeaseSettlements s ON l.token_id = s.token_id
+// WHERE l.lessor = $1 GROUP BY l.token_id ORDER BY gross_cents DESC
+// And subscribe mua-edge commit-verified webhooks (POST /edge/webhooks/subscriptions) for payout receipts.
 
 // Passkey created seamlessly in the browser via navigator.credentials.create()
 await migrateOAuthAccount(client, {
@@ -3585,7 +3640,11 @@ Verify your setup and preview the local development node (`--dry-run` works imme
 
 ```bash
 node tools/muabase-cli/bin/muabase.mjs doctor --json
-node tools/muabase-cli/bin/muabase.mjs dev ./my-dining-app --mode standalone --port 8080 --dry-run
+node tools/muabase-cli/bin/muabase.mjs dev ./my-dining-app --mode dev --port 8080 --edge-port 8085 --dry-run
+node tools/muabase-cli/bin/muabase.mjs cloud init ./my-dining-app --mode anchored --anchor-target transparency_log --dry-run
+# Preview schema changes & fork isolated PR preview branches
+node tools/muabase-cli/bin/muabase.mjs schema-diff ./abi-v1.json ./abi-v2.json
+node tools/muabase-cli/bin/muabase.mjs branch pr-dining-1 ./.muabase/data --out ./.muabase/branches/pr-dining-1
 ```
 
 ---
@@ -3733,6 +3792,35 @@ export async function signInWithOAuthAndPasskey(params: {
 }
 ```
 
+### Low-Stakes Ephemeral Session Keys + WebAuthn Step-Up
+
+Casual bookmarks, draft reviews, and personal dining lists should never trigger a passkey popup on every tap. Issue a short-lived non-extractable WebCrypto P-256 session key (`createEphemeralSessionKey`) scoped strictly to low-stakes actions, while keeping mandatory **WebAuthn + `IntentPreview`** step-up on consequential financial actions (supper-club splits, `lease`, `payrails`, `custody`):
+
+```typescript
+// actions/sessionKey.ts
+import {
+  createEphemeralSessionKey,
+  deriveSessionOriginCommitment,
+} from '@muabase/headless-sdk/auth';
+
+export async function startDiningSession(email: string) {
+  const originCommitment = await deriveSessionOriginCommitment({
+    kind: 'magic-link',
+    identifier: email,
+    appSalt: process.env.MUABASE_OAUTH_SALT!,
+  });
+  return createEphemeralSessionKey({
+    account: 'alice-foodie',
+    originKind: 'MAGIC_LINK_BRIDGE',
+    originCommitment,
+    allowedServices: ['dining-notes'],
+    allowedMethods: ['toggleBookmark', 'saveDraftReview'],
+    ttlSec: 3600,
+    maxActions: 200,
+  });
+}
+```
+
 ### Invisible, Gasless User Actions
 
 New diners shouldn't manage balances or gas popups just to rank restaurants. Enable sponsored actions with simple daily rate limits:
@@ -3761,7 +3849,17 @@ Keep restaurant names, geolocation, menus, and high-res dish photos in your fast
 
 ```typescript
 // actions/rankRestaurants.ts
+import { uploadVerifiedBlob } from '@muabase/headless-sdk/storage';
 import { client, fingerprintArtifact } from '@/lib/dining';
+
+export async function uploadVenuePhoto(presignedPutUrl: string, photoBytes: Uint8Array) {
+  // Uploads directly to S3/R2 with x-amz-content-sha256 and returns a verified 0x SHA-256 commitment
+  return uploadVerifiedBlob({
+    presignedUrl: presignedPutUrl,
+    data: photoBytes,
+    contentType: 'image/webp',
+  });
+}
 
 export async function rankVisitedSpots(params: {
   coverPhotoSha256A: string;
@@ -3914,6 +4012,24 @@ export function LiveRankingsFeed() {
   );
 }
 ```
+
+### Live SQL Analytics (`muabase.live_sql.v1`), `mua-edge` Webhooks & `OPAQUE` Guide Presence
+
+Query public tables and `#[view]`s directly with `LEFT JOIN` and exact-integer `COUNT`/`SUM`/`GROUP BY` (zero floats, zero client SQL DML):
+
+```sql
+SELECT v.slug, COUNT(b.id) AS booking_count, SUM(b.gross_cents) AS total_gross_cents
+FROM Venues v
+LEFT JOIN SupperBookings b ON v.id = b.venue_id
+WHERE v.city = $1
+GROUP BY v.slug
+ORDER BY total_gross_cents DESC
+LIMIT 20
+```
+
+For off-chain notifications and collaborative city-guide cursors, connect to `mua-edge`:
+- **Commit-verified webhooks & zero-PII email:** `POST /edge/webhooks/subscriptions` delivers HMAC-SHA256 signed HTTP webhooks (`X-Muabase-Signature`, `X-Muabase-Idempotency-Key`) only after verifying `veritrie.diff_proof.v1` transitions, and `CronScheduler` emits zero-PII `EmailDispatchEnvelope` digests (`recipientCommitmentHex`, never plaintext emails).
+- **`OPAQUE` collaborative presence:** Connect co-editors of a shared dining guide to `ws://127.0.0.1:8085/edge/realtime/ws?room=nyc-halal-guide&memberId=alice-foodie` — explicitly tagged `{ ephemeral: true, verifiable: false, trustTier: "OPAQUE" }` so transient cursors never contend with `CowArt` or get confused with verified ledger state.
 
 ---
 
@@ -4855,6 +4971,10 @@ const commitmentHash = assertValidSha256Commitment(envelope.commitmentHex);
 
 // 3. Selective disclosure: only holders of an authorized view key can open & verify preimage
 const disclosed = await openSelectiveDisclosureEnvelope(envelope, "auditor-1", auditorViewSecret);
+
+// 4. Optional: persist the encrypted KYC envelope off-chain to S3/R2 via @muabase/headless-sdk/storage
+//    using uploadEncryptedBlob (object store sees ciphertext only; on-chain gets only commitmentHex),
+//    anchor production checkpoints to transparency_log, and emit zero-PII EmailDispatchEnvelope receipts via mua-edge.
 ```
 
 > **TypeScript SDK Equivalent (`@muabase/headless-sdk`) & Field-Worker Onboarding:**  
@@ -11984,52 +12104,268 @@ export function parseTableUpdateEvent(rawData: string): TableUpdateEvent | null 
 
 /**
  * Ephemeral Realtime Presence & Broadcast (TrustTier::Opaque).
- * Strictly isolated from durable `veritrie.diff_proof.v1` state transitions so UIs
+ * Strictly isolated from durable `veritrie.diff_proof.v1` / `TableUpdateEvent` streams so UIs
  * never confuse ephemeral multiplayer/typing events with settled consensus state.
  */
+export interface EphemeralOpaqueTag {
+  readonly ephemeral: true;
+  readonly verifiable: false;
+  readonly trustTier: "OPAQUE";
+}
+
 export interface EphemeralPresenceMember {
   memberId: string;
   state: Record<string, unknown>;
   updatedAtSec: number;
 }
 
-export interface EphemeralBroadcastEnvelope {
+export interface EphemeralBroadcastEnvelope extends EphemeralOpaqueTag {
   room: string;
   event: string;
   sender: string;
   payload: unknown;
-  readonly ephemeral: true;
-  readonly verifiable: false;
-  readonly trustTier: "OPAQUE";
 }
 
-export interface EphemeralRealtimeChannel {
+export type EphemeralWsFrameType =
+  | "presence_join"
+  | "presence_update"
+  | "presence_leave"
+  | "broadcast"
+  | "error";
+
+export interface EphemeralWsFrame extends EphemeralOpaqueTag {
+  readonly type: EphemeralWsFrameType;
   readonly room: string;
-  readonly trustTier: "OPAQUE";
-  broadcast(event: string, sender: string, payload: unknown): Promise<EphemeralBroadcastEnvelope>;
-  listPresence(nowSec?: number): Promise<{
-    room: string;
-    members: EphemeralPresenceMember[];
-    ephemeral: true;
-    verifiable: false;
-    trustTier: "OPAQUE";
-  }>;
+  readonly memberId?: string;
+  readonly sender?: string;
+  readonly event?: string;
+  readonly state?: Record<string, unknown>;
+  readonly payload?: unknown;
+  readonly error?: string;
 }
 
-export function createEphemeralChannel(params: {
+export interface EphemeralReconnectOptions {
+  /** Automatically reconnect after unexpected disconnects. Default: true. */
+  enabled?: boolean;
+  /** Maximum reconnect attempts before stopping. Default: 8. */
+  maxAttempts?: number;
+  /** Initial backoff delay in milliseconds. Default: 250. */
+  baseDelayMs?: number;
+  /** Upper bound on exponential backoff delay in milliseconds. Default: 10_000. */
+  maxDelayMs?: number;
+}
+
+export interface EphemeralChannelOptions {
   edgeEndpoint: string;
   room: string;
   fetchImpl?: typeof fetch;
-}): EphemeralRealtimeChannel {
+  webSocketImpl?: typeof WebSocket;
+  reconnect?: EphemeralReconnectOptions;
+}
+
+export interface EphemeralRealtimeChannel extends EphemeralOpaqueTag {
+  readonly room: string;
+  broadcast(event: string, sender: string, payload: unknown): Promise<EphemeralBroadcastEnvelope>;
+  listPresence(nowSec?: number): Promise<
+    EphemeralOpaqueTag & {
+      room: string;
+      members: EphemeralPresenceMember[];
+    }
+  >;
+  connect(memberId: string, initialState?: Record<string, unknown>): Promise<void>;
+  sendBroadcast(event: string, payload: unknown): void;
+  updatePresence(state: Record<string, unknown>): void;
+  onMessage(cb: (frame: EphemeralWsFrame) => void): () => void;
+  close(code?: number, reason?: string): void;
+}
+
+/**
+ * Builds the `mua-edge` WebSocket URL (`http` -> `ws`, `https` -> `wss`) for an isolated `OPAQUE` room.
+ */
+export function buildEphemeralWsUrl(
+  edgeEndpoint: string,
+  room: string,
+  memberId: string,
+): string {
+  const base = edgeEndpoint.replace(/\/+$/, "").replace(/^http(s?):\/\//i, "ws$1://");
+  const qs = new URLSearchParams({ room: room.trim(), memberId: memberId.trim() });
+  return `${base}/edge/realtime/ws?${qs.toString()}`;
+}
+
+function parseEphemeralWsFrame(raw: unknown): EphemeralWsFrame | null {
+  if (typeof raw !== "string") {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown> | null;
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      parsed.ephemeral !== true ||
+      parsed.verifiable !== false ||
+      parsed.trustTier !== "OPAQUE" ||
+      typeof parsed.type !== "string" ||
+      typeof parsed.room !== "string"
+    ) {
+      return null;
+    }
+    const validType =
+      parsed.type === "presence_join" ||
+      parsed.type === "presence_update" ||
+      parsed.type === "presence_leave" ||
+      parsed.type === "broadcast" ||
+      parsed.type === "error";
+    if (!validType) {
+      return null;
+    }
+    return {
+      type: parsed.type as EphemeralWsFrameType,
+      room: parsed.room,
+      ...(typeof parsed.memberId === "string" ? { memberId: parsed.memberId } : {}),
+      ...(typeof parsed.sender === "string" ? { sender: parsed.sender } : {}),
+      ...(typeof parsed.event === "string" ? { event: parsed.event } : {}),
+      ...(parsed.state && typeof parsed.state === "object"
+        ? { state: parsed.state as Record<string, unknown> }
+        : {}),
+      ...(parsed.payload !== undefined ? { payload: parsed.payload } : {}),
+      ...(typeof parsed.error === "string" ? { error: parsed.error } : {}),
+      ephemeral: true,
+      verifiable: false,
+      trustTier: "OPAQUE",
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function createEphemeralChannel(
+  params: EphemeralChannelOptions,
+): EphemeralRealtimeChannel {
   const base = params.edgeEndpoint.replace(/\/+$/, "");
   const room = params.room.trim();
   if (!room) {
     throw new Error("Ephemeral channel room must be non-empty");
   }
   const doFetch = params.fetchImpl ?? globalThis.fetch;
+  const reconnectEnabled = params.reconnect?.enabled ?? true;
+  const maxReconnectAttempts = Math.max(0, params.reconnect?.maxAttempts ?? 8);
+  const baseDelayMs = Math.max(10, params.reconnect?.baseDelayMs ?? 250);
+  const maxDelayMs = Math.max(baseDelayMs, params.reconnect?.maxDelayMs ?? 10_000);
+
+  const listeners = new Set<(frame: EphemeralWsFrame) => void>();
+  let socket: WebSocket | null = null;
+  let activeMemberId: string | null = null;
+  let lastState: Record<string, unknown> | undefined;
+  let closedByUser = false;
+  let reconnectAttempt = 0;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function clearReconnectTimer(): void {
+    if (reconnectTimer !== null) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+  }
+
+  function detachAndCloseSocket(code?: number, reason?: string): void {
+    const current = socket;
+    socket = null;
+    if (!current) {
+      return;
+    }
+    current.onopen = null;
+    current.onmessage = null;
+    current.onerror = null;
+    current.onclose = null;
+    if (current.readyState === 0 || current.readyState === 1) {
+      if (code !== undefined) {
+        current.close(code, reason);
+      } else {
+        current.close();
+      }
+    }
+  }
+
+  function openSocket(isInitial: boolean): Promise<void> {
+    const WsCtor = params.webSocketImpl ?? globalThis.WebSocket;
+    if (typeof WsCtor !== "function") {
+      return Promise.reject(
+        new Error("WebSocket implementation is unavailable in this runtime"),
+      );
+    }
+    if (!activeMemberId) {
+      return Promise.reject(new Error("Ephemeral channel memberId must be non-empty"));
+    }
+
+    const url = buildEphemeralWsUrl(base, room, activeMemberId);
+    const ws = new WsCtor(url);
+    socket = ws;
+
+    return new Promise<void>((resolve, reject) => {
+      let settled = !isInitial;
+
+      ws.onopen = () => {
+        if (socket !== ws) {
+          return;
+        }
+        reconnectAttempt = 0;
+        if (lastState !== undefined) {
+          ws.send(JSON.stringify({ type: "presence_update", state: lastState }));
+        }
+        if (!settled) {
+          settled = true;
+          resolve();
+        }
+      };
+
+      ws.onmessage = (ev: MessageEvent) => {
+        const frame = parseEphemeralWsFrame(ev.data);
+        if (!frame) {
+          return;
+        }
+        for (const cb of listeners) {
+          cb(frame);
+        }
+      };
+
+      ws.onerror = () => {
+        if (!settled) {
+          settled = true;
+          reject(new Error(`Ephemeral WebSocket connection failed for room '${room}'`));
+        }
+      };
+
+      ws.onclose = () => {
+        if (socket === ws) {
+          socket = null;
+        }
+        if (!settled) {
+          settled = true;
+          reject(new Error(`Ephemeral WebSocket closed before opening for room '${room}'`));
+          return;
+        }
+        if (closedByUser || !reconnectEnabled || reconnectAttempt >= maxReconnectAttempts) {
+          return;
+        }
+        const delayMs = Math.min(maxDelayMs, baseDelayMs * Math.pow(2, reconnectAttempt));
+        reconnectAttempt += 1;
+        clearReconnectTimer();
+        reconnectTimer = setTimeout(() => {
+          reconnectTimer = null;
+          if (!closedByUser) {
+            void openSocket(false).catch(() => {
+              // Subsequent onclose handles bounded retry until maxReconnectAttempts.
+            });
+          }
+        }, delayMs);
+      };
+    });
+  }
 
   return {
     room,
+    ephemeral: true,
+    verifiable: false,
     trustTier: "OPAQUE",
     async broadcast(event, sender, payload) {
       const res = await doFetch(`${base}/edge/realtime/broadcast`, {
@@ -12068,6 +12404,47 @@ export function createEphemeralChannel(params: {
         verifiable: false,
         trustTier: "OPAQUE",
       };
+    },
+    async connect(memberId, initialState) {
+      const cleanMember = memberId.trim();
+      if (!cleanMember) {
+        throw new Error("Ephemeral channel memberId must be non-empty");
+      }
+      clearReconnectTimer();
+      detachAndCloseSocket();
+      closedByUser = false;
+      reconnectAttempt = 0;
+      activeMemberId = cleanMember;
+      lastState = initialState;
+      await openSocket(true);
+    },
+    sendBroadcast(event, payload) {
+      const cleanEvent = event.trim();
+      if (!cleanEvent) {
+        throw new Error("Ephemeral broadcast event must be non-empty");
+      }
+      if (!socket || socket.readyState !== 1) {
+        throw new Error("Ephemeral WebSocket is not connected");
+      }
+      socket.send(JSON.stringify({ type: "broadcast", event: cleanEvent, payload }));
+    },
+    updatePresence(state) {
+      lastState = state;
+      if (!socket || socket.readyState !== 1) {
+        throw new Error("Ephemeral WebSocket is not connected");
+      }
+      socket.send(JSON.stringify({ type: "presence_update", state }));
+    },
+    onMessage(cb) {
+      listeners.add(cb);
+      return () => {
+        listeners.delete(cb);
+      };
+    },
+    close(code, reason) {
+      closedByUser = true;
+      clearReconnectTimer();
+      detachAndCloseSocket(code, reason);
     },
   };
 }

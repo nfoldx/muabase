@@ -25,6 +25,7 @@ import {
   buildSponsorPolicyWasmAction,
   createCloudControlPlaneClient,
 } from "../../lib/cloud.mjs";
+import { createCloudControlPlaneServer } from "../../lib/cloud-server.mjs";
 import { checkNodeHealth } from "../../lib/http.mjs";
 import {
   REPO_ROOT,
@@ -50,9 +51,9 @@ Commands:
   init <dir>              Scaffold a zero-middleware Muabase app (with .mcp.json + AGENTS.md + tests)
                           --template <${Object.keys(SCAFFOLD_TEMPLATES).join("|")}> (default: rental)
                           --endpoint <url>  --transport <gateway|subdomain>  --locale <institutional|muamalat>
-  dev [dir]               Boot local psinode (dev|anchored|witnessed|federated) + Studio + hot-reload watcher
-                          --mode <dev|anchored|witnessed|federated>  --port <8080>  --studio-port <54323>
-                          --anchor-interval <64>  --data <dir>  --binary <path>  --no-studio  --dry-run
+  dev [dir]               Boot local muanode + mua-edge + Studio (dev|anchored|witnessed|federated) + hot-reload watcher
+                          --mode <dev|anchored|witnessed|federated>  --port <8080>  --edge-port <8085>  --studio-port <54323>
+                          --anchor-interval <64>  --data <dir>  --binary <path>  --edge-binary <path>  --no-edge  --no-studio  --dry-run
   cloud <subcommand>      Manage Verifiable Managed Cloud (muabase.cloud.v1):
                           init [dir]              Generate muabase.cloud.json (--mode anchored|witnessed|federated --hosting managed|hybrid)
                           provision               Provision managed anchored or hybrid witnessed/federated deployment
@@ -61,6 +62,7 @@ Commands:
                           peers                   Validate/configure external 3f+1 federated peers (--peers|--peers-file)
                           verify-anchor           Verify L1/L2 checkpoint anchor against veritrie.state_proof.v1
                           export-snapshot         Export & verify portable VeriTrie exit bundle (--out <file>)
+                          serve                   Start local runnable muabase.cloud.v1 control-plane server (--host 127.0.0.1 --port 8787 --data <dir>)
   gen <abi.json>          Generate strict TypeScript client (public tables, #[view]s, branded unit types)
                           --out <dir> (default: ./src/generated)
   schema-diff <old> <new> Diff two muabase.service_abi.v1 JSON schemas (exits 2 on breaking changes)
@@ -102,6 +104,7 @@ function parseFlags(argv) {
       json: { type: "boolean", default: false },
       "dry-run": { type: "boolean", default: false },
       "no-studio": { type: "boolean", default: false },
+      "no-edge": { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
       version: { type: "boolean", short: "v", default: false },
       endpoint: { type: "string", default: process.env.MUABASE_ENDPOINT || "http://localhost:8080" },
@@ -119,10 +122,14 @@ function parseFlags(argv) {
       reversibility: { type: "string" },
       out: { type: "string" },
       port: { type: "string" },
+      host: { type: "string" },
+      token: { type: "string" },
+      "edge-port": { type: "string" },
       "studio-port": { type: "string" },
       "anchor-interval": { type: "string" },
       data: { type: "string" },
       binary: { type: "string" },
+      "edge-binary": { type: "string" },
       watch: { type: "string", multiple: true },
       amount: { type: "string" },
       tip: { type: "string" },
@@ -157,6 +164,9 @@ function parseFlags(argv) {
       ...values,
       dryRun: Boolean(values["dry-run"]),
       noStudio: Boolean(values["no-studio"]),
+      noEdge: Boolean(values["no-edge"]),
+      edgePort: values["edge-port"],
+      edgeBinary: values["edge-binary"],
       studioPort: values["studio-port"],
       anchorInterval: values["anchor-interval"],
       custodyMode: values["custody-mode"],
@@ -464,9 +474,60 @@ async function runCloudCommand(rest, flags) {
       return;
     }
 
+    case "serve": {
+      const host = flags.host || "127.0.0.1";
+      const port = flags.port !== undefined ? Number(flags.port) : 8787;
+      const stateDir = flags.data ? resolve(flags.data) : resolve(".", ".muabase", "cloud-state");
+      const apiToken = flags.token || process.env.MUABASE_CLOUD_TOKEN || "";
+      if (flags.dryRun) {
+        emit(
+          {
+            ok: true,
+            dryRun: true,
+            service: "mua-cloud",
+            version: CLOUD_MANIFEST_VERSION,
+            host,
+            port,
+            url: `http://${host}:${port}`,
+            stateDir,
+            authRequired: Boolean(apiToken),
+          },
+          flags.json,
+          [
+            `Muabase Cloud Control Plane (${CLOUD_MANIFEST_VERSION}, dry-run)`,
+            `  Bind:      http://${host}:${port}`,
+            `  State Dir: ${stateDir}`,
+          ],
+        );
+        return;
+      }
+      const ctrl = createCloudControlPlaneServer({ stateDir, apiToken });
+      const bound = await ctrl.listen(port, host);
+      emit(
+        {
+          ok: true,
+          service: "mua-cloud",
+          version: CLOUD_MANIFEST_VERSION,
+          ...bound,
+          stateDir,
+        },
+        flags.json,
+        [
+          `Muabase Cloud Control Plane (${CLOUD_MANIFEST_VERSION}) listening on ${bound.url}`,
+          `  State Dir: ${stateDir}`,
+        ],
+      );
+      await new Promise((resolvePromise) => {
+        const stop = () => ctrl.close().then(resolvePromise);
+        process.once("SIGINT", stop);
+        process.once("SIGTERM", stop);
+      });
+      return;
+    }
+
     default:
       throw new Error(
-        `Unknown cloud subcommand '${subcmd}'. Expected: init, provision, deploy, status, peers, verify-anchor, export-snapshot.`,
+        `Unknown cloud subcommand '${subcmd}'. Expected: init, provision, deploy, status, peers, verify-anchor, export-snapshot, serve.`,
       );
   }
 }
@@ -529,11 +590,14 @@ async function main() {
         mode: flags.mode || "dev",
         anchorInterval: flags.anchorInterval ? Number(flags.anchorInterval) : 64,
         port: flags.port ? Number(flags.port) : 8080,
+        edgePort: flags.edgePort ? Number(flags.edgePort) : 8085,
         studioPort: flags.studioPort ? Number(flags.studioPort) : 54323,
         dataDir: flags.data,
         binary: flags.binary,
+        edgeBinary: flags.edgeBinary,
         watchDirs: flags.watch,
         noStudio: flags.noStudio,
+        noEdge: flags.noEdge,
       });
       const out = await runDevStack(plan, {
         dryRun: flags.dryRun,
@@ -546,11 +610,12 @@ async function main() {
         },
       });
       emit(out, flags.json, [
-        `Muabase Dev (${out.mode} mode${out.dryRun ? ", dry-run" : ""})`,
+        `Muabase Dev (${out.mode} mode, runtime=${out.runtime}${out.dryRun ? ", dry-run" : ""})`,
         `  Endpoint:  ${out.endpoint}`,
-        `  Realtime:  ${out.realtimeSseUrl}`,
+        `  Realtime:  ${out.nativeDiffSseUrl}`,
+        `  muanode:   ${out.muanode.found ? out.muanode.binary : `not found (Docker Compose: ${out.dockerComposeFallback})`}`,
+        `  mua-edge:  ${out.edge.enabled ? (out.edge.found ? `${out.edge.binary} (${out.edge.endpoint})` : `not found (${out.edge.endpoint})`) : "disabled"}`,
         `  Studio:    ${out.studio.enabled ? out.studio.url : "disabled"}`,
-        `  psinode:   ${out.psinode.found ? out.psinode.binary : `not found (Docker: ${out.dockerFallback})`}`,
         `  Watching:  ${out.watchTargets.length ? out.watchTargets.join(", ") : "(none)"}`,
       ]);
       return;

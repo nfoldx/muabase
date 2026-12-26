@@ -1,5 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createCloudControlPlaneServer } from "./lib/cloud-server.mjs";
 import {
   CLOUD_EXIT_SNAPSHOT_VERSION,
   CLOUD_MANIFEST_VERSION,
@@ -340,4 +344,188 @@ test("GIVEN Managed Cloud HTTP control-plane client WHEN using dryRun and mock f
     assertMatchingCloudIntentHash(preview, preview.intentHashHex),
     preview.intentHash,
   );
+});
+
+test("GIVEN live muabase.cloud.v1 control-plane server WHEN exercising real HTTP client (zero mocks) THEN provision -> deploy -> peers -> sponsor -> verify-anchor -> export-snapshot roundtrip succeeds and invalid intents/topologies fail closed", async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), "mua-cloud-e2e-"));
+  const srv = createCloudControlPlaneServer({ stateDir, apiToken: "e2e-cloud-token" });
+  const bound = await srv.listen(0, "127.0.0.1");
+
+  try {
+    // 1. Health endpoint works without auth
+    const healthRes = await fetch(`${bound.url}/v1/health`);
+    assert.equal(healthRes.status, 200);
+    const healthJson = await healthRes.json();
+    assert.equal(healthJson.ok, true);
+    assert.equal(healthJson.service, "mua-cloud");
+
+    // 2. Real HTTP client (uses globalThis.fetch — zero mocks!)
+    const client = createCloudControlPlaneClient({
+      cloudEndpoint: bound.url,
+      apiToken: "e2e-cloud-token",
+    });
+
+    const manifest = buildCloudManifest({
+      projectSlug: "live-waqf-e2e",
+      mode: "federated",
+      hosting: "hybrid",
+      region: "eu-central",
+      custodyMode: "SHURA_CO_CUSTODY",
+      targetChain: "transparency_log",
+    });
+
+    // 3. Direct HTTP request with mismatched intentHash is rejected server-side (400)
+    const badIntentRes = await fetch(`${bound.url}/v1/deployments`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer e2e-cloud-token",
+      },
+      body: JSON.stringify({
+        version: CLOUD_MANIFEST_VERSION,
+        manifest,
+        intentHash: "0x" + "9".repeat(64),
+      }),
+    });
+    assert.equal(badIntentRes.status, 400);
+
+    // 4. Direct HTTP request with targetChain='none' on managed/hybrid is rejected server-side (400)
+    const badAnchorRes = await fetch(`${bound.url}/v1/deployments`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer e2e-cloud-token",
+      },
+      body: JSON.stringify({
+        version: CLOUD_MANIFEST_VERSION,
+        manifest: {
+          ...manifest,
+          anchoring: { ...manifest.anchoring, targetChain: "none" },
+        },
+        intentHash: "0x" + "1".repeat(64),
+      }),
+    });
+    assert.equal(badAnchorRes.status, 400);
+
+    // 5. Provision via real HTTP client
+    const provDry = await client.provision({ manifest, dryRun: true });
+    const provLive = await client.provision({
+      manifest,
+      intentHash: provDry.intentPreview.intentHash,
+      dryRun: false,
+    });
+    assert.equal(provLive.ok, true);
+    assert.equal(provLive.data.status, "provisioned");
+    assert.equal(provLive.data.projectSlug, "live-waqf-e2e");
+
+    // 6. Status via real HTTP client
+    const statusLive = await client.status({ manifest, dryRun: false });
+    assert.equal(statusLive.ok, true);
+    assert.equal(statusLive.data.health, "healthy");
+    assert.equal(statusLive.data.anchoring.targetChain, "transparency_log");
+    assert.equal(statusLive.data.hybridFederated.quorumThreshold, 3);
+
+    // 7. Deploy canonical Wasm services + strict-CSP sites bundle
+    const deployDry = await client.deploy({
+      manifest,
+      wasmServices: ["waqf", "custody", "staged-tx"],
+      sitesBundleDigest: "0x" + "a".repeat(64),
+      strictCsp: true,
+      dryRun: true,
+    });
+    const deployLive = await client.deploy({
+      manifest,
+      wasmServices: ["waqf", "custody", "staged-tx"],
+      sitesBundleDigest: "0x" + "a".repeat(64),
+      strictCsp: true,
+      intentHash: deployDry.intentPreview.intentHash,
+      dryRun: false,
+    });
+    assert.equal(deployLive.ok, true);
+    assert.deepEqual(deployLive.data.wasmServices, ["waqf", "custody", "staged-tx"]);
+    assert.equal(deployLive.data.blockNum, 2);
+
+    // 8. Inspect peers & reject single-vendor BFT theater server-side
+    const peersInspect = await client.peers({ manifest, mode: "inspect", dryRun: false });
+    assert.equal(peersInspect.ok, true);
+    assert.equal(peersInspect.data.evaluation.externalCount, 3);
+
+    const fakePeersRes = await fetch(`${bound.url}/v1/deployments/live-waqf-e2e/peers`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer e2e-cloud-token",
+      },
+      body: JSON.stringify({
+        validators: manifest.validators.map((v) => ({
+          ...v,
+          operatorId: "muabase-cloud",
+          role: "managed",
+        })),
+        intentHash: "0x" + "2".repeat(64),
+      }),
+    });
+    assert.equal(fakePeersRes.status, 400);
+
+    // 9. Configure sponsor policy
+    const sponsorPolicy = {
+      sponsorAccount: "waqf-sponsor",
+      maxSponsoredActionsPerDay: 2500,
+      dailyCpuBudgetUs: 9_000_000,
+      allowedServices: ["waqf", "custody", "staged-tx"],
+    };
+    const sponsorDry = await client.configureSponsor({
+      manifest,
+      sponsorPolicy,
+      dryRun: true,
+    });
+    const sponsorLive = await client.configureSponsor({
+      manifest,
+      sponsorPolicy,
+      intentHash: sponsorDry.intentPreview.intentHash,
+      dryRun: false,
+    });
+    assert.equal(sponsorLive.ok, true);
+    assert.equal(sponsorLive.data.sponsorPolicy.maxSponsoredActionsPerDay, 2500);
+
+    // 10. Verify anchor endpoint on live server
+    const anchorRes = await fetch(`${bound.url}/v1/deployments/live-waqf-e2e/verify-anchor`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer e2e-cloud-token",
+      },
+      body: JSON.stringify({ targetChain: "transparency_log" }),
+    });
+    assert.equal(anchorRes.status, 200);
+    const anchorJson = await anchorRes.json();
+    assert.equal(anchorJson.valid, true);
+    assert.equal(anchorJson.stateProofValid, true);
+    assert.equal(anchorJson.checkpointValid, true);
+
+    // 11. 1-command export-snapshot exit roundtrip (real HTTP + on-disk DWAL cold segment)
+    const exportDry = await client.exportSnapshot({
+      manifest,
+      blockNum: 3,
+      dryRun: true,
+    });
+    const exportLive = await client.exportSnapshot({
+      manifest,
+      blockNum: 3,
+      intentHash: exportDry.intentPreview.intentHash,
+      dryRun: false,
+    });
+    assert.equal(exportLive.ok, true);
+    assert.equal(exportLive.verification.valid, true);
+    assert.equal(exportLive.exitBundle.version, CLOUD_EXIT_SNAPSHOT_VERSION);
+    assert.equal(exportLive.exitBundle.projectSlug, "live-waqf-e2e");
+    assert.equal(verifyPortableExitBundle(exportLive.exitBundle).valid, true);
+    assert.ok(
+      existsSync(join(stateDir, "snapshots", "live-waqf-e2e", "segments.cold.0003.json")),
+      "expected DWAL cold segment persisted on disk",
+    );
+  } finally {
+    await srv.close();
+    rmSync(stateDir, { recursive: true, force: true });
+  }
 });

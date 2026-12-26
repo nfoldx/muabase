@@ -122,6 +122,21 @@
       "description": "Full-reserve 7-compartment Wadi'ah custody with continuous CPA Merkle Proof of Solvency, shortfall/stale inflow circuit breakers keeping user exits open, automated Tathir float purification to 'charity', and 2-of-3 Shura/Mirath recovery."
     },
     {
+      "id": "saas-starter",
+      "slug": "saas-starter",
+      "category": "starter",
+      "trustTier": "VERIFIABLE",
+      "edgeTrustTiers": ["FALSIFIABLE", "AUDITABLE", "OPAQUE"],
+      "title": "Turnkey SaaS Starter (Session Keys, Live SQL, R2 Blobs, Webhooks & OPAQUE Presence)",
+      "users": "SaaS Builders, Indie Developers & AI Agents",
+      "services": ["auth-delg", "creds", "payrails", "custody", "groups"],
+      "invariants": ["COMMERCIAL_93_4_3", "zero-pii", "explicit-intent-hash", "exact-integer-math"],
+      "features": ["ephemeral-session-keys", "live-sql-joins-aggregates", "r2-verified-blobs", "mua-edge-webhooks", "opaque-realtime-presence"],
+      "quickstartPath": null,
+      "hasActionJson": false,
+      "description": "Complete Supabase/SpacetimeDB-parity SaaS starter: OAuth/magic-link to ephemeral session key for low-stakes writes, WebAuthn + IntentPreview step-up for consequential actions, LEFT JOIN + exact-integer COUNT/SUM/GROUP BY live SQL, S3/R2 uploadVerifiedBlob, mua-edge commit-verified webhooks, and OPAQUE realtime presence."
+    },
+    {
       "id": "blank",
       "slug": "blank",
       "category": "starter",
