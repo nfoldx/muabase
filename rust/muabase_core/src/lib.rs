@@ -70,9 +70,11 @@ pub use sponsorship::{
     authorize_sponsored_usage, configure_sponsor_policy, SponsorAccountUsage, SponsorPolicy,
 };
 pub use sql::{
-    authorize_live_sql, execute_live_sql, execute_live_sql_on_rows, parse_live_sql,
-    referenced_tables, LiveSqlError, LiveSqlQuery, SqlColumnRef, SqlCompareOp, SqlExpr, SqlJoin,
-    SqlLiteral, SqlOrderBy, SqlProjection, SqlSource, LIVE_SQL_VERSION, MAX_LIVE_SQL_JOINS,
+    authorize_live_sql, execute_live_sql, execute_live_sql_on_rows, execute_live_sql_paged,
+    parse_live_sql, referenced_tables, select_best_index, LiveSqlError, LiveSqlPage, LiveSqlQuery,
+    SqlAggregate, SqlAggregateFunc, SqlColumnRef, SqlCompareOp, SqlExpr, SqlJoin, SqlJoinKind,
+    SqlLiteral, SqlOrderBy, SqlProjection, SqlSelectItem, SqlSource, LIVE_SQL_VERSION,
+    MAX_LIVE_SQL_GROUPS, MAX_LIVE_SQL_JOINS,
 };
 pub use triage::{
     apply_triage_vote, build_triage_receipt, create_triage_case, TriageCase, TriageReceipt,
@@ -86,13 +88,17 @@ pub use validation::{
     DEFAULT_SAAS_FEE_BPS, MAX_GOVERNED_SAAS_FEE_BPS, MIN_TANGIBLE_RATIO_BPS,
 };
 pub use views::{
-    AccessError, ActionAbi, FieldAbi, ScalarType, ServiceAbiSchema, TableAbi, TableAccessGate,
-    TableVisibility, ViewAbi, ViewContext, SERVICE_ABI_VERSION,
+    diff_service_abi, AbiChange, AbiDiffKind, AbiDiffReport, AccessError, ActionAbi, FieldAbi,
+    IndexAbi, ScalarType, ServiceAbiSchema, TableAbi, TableAccessGate, TableVisibility, ViewAbi,
+    ViewContext, SERVICE_ABI_VERSION,
 };
 pub use webauthn::{
-    encode_base64url_no_pad, register_passkey_policy, validate_p256_spki,
-    validate_webauthn_assertion, PasskeyRegistration, VerifiedWebAuthnEnvelope, WebAuthnAssertion,
-    MIN_AUTH_DATA_LEN, P256_SPKI_DER_LEN, P256_SPKI_PREFIX, WEBAUTHN_FLAG_UP, WEBAUTHN_FLAG_UV,
+    encode_base64url_no_pad, is_consequential_service, register_passkey_policy,
+    register_session_key_grant, validate_p256_spki, validate_session_key_authorization,
+    validate_webauthn_assertion, PasskeyRegistration, SessionKeyGrant, SessionOriginKind,
+    VerifiedWebAuthnEnvelope, WebAuthnAssertion, CONSEQUENTIAL_CANONICAL_SERVICES,
+    MAX_SESSION_TTL_SEC, MIN_AUTH_DATA_LEN, P256_SPKI_DER_LEN, P256_SPKI_PREFIX, WEBAUTHN_FLAG_UP,
+    WEBAUTHN_FLAG_UV,
 };
 
 #[cfg(test)]

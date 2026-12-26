@@ -193,10 +193,55 @@ test("GIVEN unsafe SQL, float literals, or private tables WHEN validated THEN re
     "SELECT * FROM LeaseTable; DROP TABLE LeaseTable;",
     "SELECT * FROM LeaseTable WHERE rent_cents = 12.5",
     "SELECT * FROM LeaseTable CROSS JOIN AssetPoolTable",
-    "SELECT * FROM LeaseTable LEFT JOIN AssetPoolTable ON LeaseTable.token_id = AssetPoolTable.token_id",
+    "SELECT * FROM LeaseTable FULL JOIN AssetPoolTable ON LeaseTable.token_id = AssetPoolTable.token_id",
+    "SELECT AVG(rent_cents) FROM LeaseTable",
   ]) {
     assert.throws(() => parseLiveSql(bad));
   }
+
+  // Bounded LEFT JOIN preserves unmatched rows and still blocks private tables with 403
+  assert.throws(
+    () =>
+      assertSqlVisibility(
+        parseLiveSql(
+          "SELECT l.id FROM LeaseTable l LEFT JOIN PrivateSettlementTable s ON l.id = s.id",
+        ),
+        SAMPLE_ABI,
+      ),
+    /403 Forbidden/,
+  );
+
+  const leftJoined = evaluateLiveSql(
+    "SELECT p.token_id, l.lessee FROM AssetPoolTable p LEFT JOIN LeaseTable l ON p.token_id = l.token_id ORDER BY p.token_id ASC",
+    {
+      AssetPoolTable: [
+        { token_id: 1042, title: "Camera Kit" },
+        { token_id: 1099, title: "Idle Tractor" },
+      ],
+      LeaseTable: [{ id: 1, token_id: 1042, lessee: "alice", rent_cents: 18000, status: "ACTIVE" }],
+    },
+  );
+  assert.equal(leftJoined.length, 2);
+  assert.equal(leftJoined[0].lessee, "alice");
+  assert.equal(leftJoined[1].token_id, 1099);
+  assert.equal(leftJoined[1].lessee, null);
+
+  // GROUP BY + exact-integer COUNT / SUM / MAX
+  const grouped = evaluateLiveSql(
+    "SELECT status, COUNT(*) AS cnt, SUM(rent_cents) AS total_rent, MAX(rent_cents) AS peak_rent FROM LeaseTable GROUP BY status ORDER BY total_rent DESC",
+    {
+      LeaseTable: [
+        { id: 1, rent_cents: 18000, status: "ACTIVE" },
+        { id: 2, rent_cents: 12000, status: "ACTIVE" },
+        { id: 3, rent_cents: 25000, status: "GRACE" },
+      ],
+    },
+  );
+  assert.equal(grouped.length, 2);
+  assert.equal(grouped[0].status, "ACTIVE");
+  assert.equal(grouped[0].cnt, 2);
+  assert.equal(grouped[0].total_rent, 30000);
+  assert.equal(grouped[0].peak_rent, 18000);
 
   assert.throws(() => bindSqlParams("SELECT * FROM LeaseTable WHERE id = $1", [1.25]), /Floating-point/);
 

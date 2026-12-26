@@ -21,7 +21,22 @@ export interface SqlColumnRef {
   outputAlias?: string;
 }
 
+export type SqlJoinKind = "inner" | "left";
+
+export type SqlAggregateFunc = "COUNT" | "SUM" | "MIN" | "MAX";
+
+export interface SqlAggregateRef {
+  func: SqlAggregateFunc;
+  column?: SqlColumnRef;
+  outputAlias?: string;
+}
+
+export type SqlSelectItem =
+  | { kind: "column"; column: SqlColumnRef }
+  | { kind: "aggregate"; aggregate: SqlAggregateRef };
+
 export interface SqlJoinClause {
+  kind?: SqlJoinKind;
   table: string;
   alias?: string;
   left: SqlColumnRef;
@@ -46,7 +61,8 @@ export type SqlExpr =
 export type LiveSqlProjection =
   | { kind: "all" }
   | { kind: "tableAll"; tableOrAlias: string }
-  | { kind: "columns"; columns: SqlColumnRef[] };
+  | { kind: "columns"; columns: SqlColumnRef[] }
+  | { kind: "items"; items: SqlSelectItem[] };
 
 export type LiveSqlSource =
   | { kind: "table"; name: string; alias?: string }
@@ -58,6 +74,7 @@ export interface LiveSqlAst {
   source: LiveSqlSource;
   joins: SqlJoinClause[];
   where?: SqlExpr;
+  groupBy?: SqlColumnRef[];
   orderBy: SqlOrderBy[];
   limit?: number;
   offset?: number;
@@ -498,21 +515,71 @@ class SqlParser {
       return { kind: "tableAll", tableOrAlias };
     }
 
-    const columns: SqlColumnRef[] = [];
+    const items: SqlSelectItem[] = [];
+    let hasAgg = false;
     while (true) {
+      if (this.peek(0).kind === "ident" && this.peek(1).kind === "lparen") {
+        const fnUpper = this.peek(0).upper;
+        if (fnUpper === "AVG") {
+          throw new Error(
+            `AVG() is prohibited in ${LIVE_SQL_VERSION} because it produces floating-point values; use exact-integer SUM() and COUNT()`,
+          );
+        }
+        if (fnUpper !== "COUNT" && fnUpper !== "SUM" && fnUpper !== "MIN" && fnUpper !== "MAX") {
+          throw new Error(
+            `Unsupported SQL function '${fnUpper}(...)' in ${LIVE_SQL_VERSION}; supported: COUNT, SUM, MIN, MAX`,
+          );
+        }
+        this.advance(); // func
+        this.advance(); // (
+        let column: SqlColumnRef | undefined;
+        if (this.peek(0).kind === "star") {
+          if (fnUpper !== "COUNT") {
+            throw new Error(`Only COUNT(*) accepts '*' argument, not ${fnUpper}(*)`);
+          }
+          this.advance();
+        } else {
+          column = this.parseColumnRef();
+        }
+        if (this.peek(0).kind !== "rparen") {
+          throw new Error(`Expected ')' closing ${fnUpper}(...)`);
+        }
+        this.advance();
+        let outputAlias: string | undefined;
+        if (this.consumeKw("AS")) {
+          outputAlias = this.parseIdent("aggregate alias after AS").text;
+        }
+        hasAgg = true;
+        items.push({
+          kind: "aggregate",
+          aggregate: { func: fnUpper as SqlAggregateFunc, column, outputAlias },
+        });
+        if (this.peek(0).kind === "comma") {
+          this.advance();
+          continue;
+        }
+        break;
+      }
+
       const col = this.parseColumnRef();
       if (this.consumeKw("AS")) {
         const aliasTok = this.parseIdent("projection alias after AS");
         col.outputAlias = aliasTok.text;
       }
-      columns.push(col);
+      items.push({ kind: "column", column: col });
       if (this.peek(0).kind === "comma") {
         this.advance();
         continue;
       }
       break;
     }
-    return { kind: "columns", columns };
+    if (hasAgg) {
+      return { kind: "items", items };
+    }
+    return {
+      kind: "columns",
+      columns: items.map((it) => (it as { kind: "column"; column: SqlColumnRef }).column),
+    };
   }
 
   private parseSource(): LiveSqlSource {
@@ -544,23 +611,30 @@ class SqlParser {
   private parseJoins(source: LiveSqlSource): SqlJoinClause[] {
     const joins: SqlJoinClause[] = [];
     while (true) {
-      for (const kw of ["CROSS", "LEFT", "RIGHT", "FULL", "OUTER", "NATURAL"]) {
+      for (const kw of ["CROSS", "RIGHT", "FULL", "NATURAL"]) {
         if (this.matchKw(kw)) {
           throw new Error(
-            `Unbounded or outer joins (${kw}) are prohibited in ${LIVE_SQL_VERSION}; use bounded INNER JOIN`,
+            `Unbounded or unsupported join (${kw}) is prohibited in ${LIVE_SQL_VERSION}; use bounded INNER JOIN or LEFT JOIN`,
           );
         }
       }
-      if (!this.matchKw("INNER") && !this.matchKw("JOIN")) {
+      if (!this.matchKw("INNER") && !this.matchKw("LEFT") && !this.matchKw("JOIN")) {
         break;
       }
       if (source.kind === "view") {
         throw new Error("JOIN cannot be combined with a FROM view(...) call");
       }
       if (joins.length >= MAX_LIVE_SQL_JOINS) {
-        throw new Error(`Exceeded maximum of ${MAX_LIVE_SQL_JOINS} INNER JOIN clauses`);
+        throw new Error(`Exceeded maximum of ${MAX_LIVE_SQL_JOINS} JOIN clauses`);
       }
-      if (this.consumeKw("INNER")) {
+      let kind: SqlJoinKind = "inner";
+      if (this.consumeKw("LEFT")) {
+        this.consumeKw("OUTER");
+        if (!this.consumeKw("JOIN")) {
+          throw new Error("Expected JOIN after LEFT");
+        }
+        kind = "left";
+      } else if (this.consumeKw("INNER")) {
         if (!this.consumeKw("JOIN")) {
           throw new Error("Expected JOIN after INNER");
         }
@@ -582,7 +656,7 @@ class SqlParser {
       }
       this.advance();
       const right = this.parseColumnRef();
-      joins.push({ table: tblTok.text, alias, left, right });
+      joins.push({ kind, table: tblTok.text, alias, left, right });
     }
     return joins;
   }
@@ -713,6 +787,21 @@ class SqlParser {
     const joins = this.parseJoins(source);
     const where = this.consumeKw("WHERE") ? this.parseOr() : undefined;
 
+    const groupBy: SqlColumnRef[] = [];
+    if (this.consumeKw("GROUP")) {
+      if (!this.consumeKw("BY")) {
+        throw new Error("Expected BY after GROUP");
+      }
+      while (true) {
+        groupBy.push(this.parseColumnRef());
+        if (this.peek(0).kind === "comma") {
+          this.advance();
+          continue;
+        }
+        break;
+      }
+    }
+
     const orderBy: SqlOrderBy[] = [];
     if (this.consumeKw("ORDER")) {
       if (!this.consumeKw("BY")) {
@@ -761,6 +850,7 @@ class SqlParser {
       source,
       joins,
       where,
+      ...(groupBy.length > 0 ? { groupBy } : {}),
       orderBy,
       limit,
       offset,
@@ -1473,6 +1563,7 @@ export function evaluateLiveSql<T = Record<string, any>>(
     const rightRows = sources[join.table] ?? [];
     const next: RowSegment[][] = [];
     for (const segs of combined) {
+      let matched = false;
       for (const rrow of rightRows) {
         const candidate: RowSegment[] = [
           ...segs,
@@ -1481,8 +1572,12 @@ export function evaluateLiveSql<T = Record<string, any>>(
         const lv = getColFromSegments(candidate, join.left);
         const rv = getColFromSegments(candidate, join.right);
         if (compareRuntimeValues(lv, rv) === 0) {
+          matched = true;
           next.push(candidate);
         }
+      }
+      if (!matched && join.kind === "left") {
+        next.push([...segs, { tableName: join.table, alias: join.alias, row: {} }]);
       }
     }
     combined = next;
@@ -1490,6 +1585,118 @@ export function evaluateLiveSql<T = Record<string, any>>(
 
   if (ast.where) {
     combined = combined.filter((segs) => evalSqlExpr(ast.where!, segs, effectiveParams));
+  }
+
+  const hasGroupOrAgg =
+    (ast.groupBy && ast.groupBy.length > 0) || ast.projection.kind === "items";
+
+  if (hasGroupOrAgg) {
+    const groups = new Map<string, RowSegment[][]>();
+    const groupCols = ast.groupBy ?? [];
+    if (groupCols.length === 0) {
+      groups.set("", combined);
+    } else {
+      for (const segs of combined) {
+        const key = groupCols
+          .map((c) => {
+            const v = getColFromSegments(segs, c);
+            return typeof v === "bigint" ? `${v}n` : JSON.stringify(v ?? null);
+          })
+          .join("\x1f");
+        const bucket = groups.get(key);
+        if (bucket) bucket.push(segs);
+        else groups.set(key, [segs]);
+      }
+    }
+
+    const outRows: Record<string, any>[] = [];
+    for (const bucket of groups.values()) {
+      const sample = bucket[0];
+      const obj: Record<string, any> = {};
+      if (ast.projection.kind === "items") {
+        for (const item of ast.projection.items) {
+          if (item.kind === "column") {
+            const key = item.column.outputAlias ?? item.column.column;
+            obj[key] = sample ? (getColFromSegments(sample, item.column) ?? null) : null;
+          } else {
+            const agg = item.aggregate;
+            const key =
+              agg.outputAlias ??
+              `${agg.func.toLowerCase()}_${agg.column ? agg.column.column : "all"}`;
+            if (agg.func === "COUNT") {
+              obj[key] = agg.column
+                ? bucket.filter((s) => {
+                    const v = getColFromSegments(s, agg.column!);
+                    return v !== null && v !== undefined;
+                  }).length
+                : bucket.length;
+            } else if (agg.func === "SUM") {
+              let sum = 0n;
+              let seen = false;
+              for (const s of bucket) {
+                const v = getColFromSegments(s, agg.column!);
+                if (v === null || v === undefined) continue;
+                if (typeof v === "bigint") sum += v;
+                else if (typeof v === "number" && Number.isInteger(v)) sum += BigInt(v);
+                else throw new Error(`SUM(${agg.column!.column}) encountered non-integer value`);
+                seen = true;
+              }
+              obj[key] = !seen
+                ? null
+                : sum >= BigInt(Number.MIN_SAFE_INTEGER) && sum <= BigInt(Number.MAX_SAFE_INTEGER)
+                  ? Number(sum)
+                  : sum.toString();
+            } else {
+              let best: any = null;
+              for (const s of bucket) {
+                const v = getColFromSegments(s, agg.column!);
+                if (v === null || v === undefined) continue;
+                if (best === null) {
+                  best = v;
+                } else {
+                  const cmp = compareRuntimeValues(v, best);
+                  if ((agg.func === "MIN" && cmp === -1) || (agg.func === "MAX" && cmp === 1)) {
+                    best = v;
+                  }
+                }
+              }
+              obj[key] = best;
+            }
+          }
+        }
+      } else if (ast.projection.kind === "columns") {
+        for (const col of ast.projection.columns) {
+          const key = col.outputAlias ?? col.column;
+          obj[key] = sample ? (getColFromSegments(sample, col) ?? null) : null;
+        }
+      } else if (ast.projection.kind === "all" && sample) {
+        for (const seg of sample) {
+          Object.assign(obj, seg.row);
+        }
+      } else if (ast.projection.kind === "tableAll" && sample) {
+        const qualifier = ast.projection.tableOrAlias;
+        const seg = sample.find((s) => s.tableName === qualifier || s.alias === qualifier);
+        if (seg) Object.assign(obj, seg.row);
+      }
+      outRows.push(obj);
+    }
+
+    if (ast.orderBy.length > 0) {
+      outRows.sort((a, b) => {
+        for (const ord of ast.orderBy) {
+          const va = a[ord.column.column];
+          const vb = b[ord.column.column];
+          const aNull = va === null || va === undefined;
+          const bNull = vb === null || vb === undefined;
+          const cmp = aNull && bNull ? 0 : aNull ? 1 : bNull ? -1 : (compareRuntimeValues(va, vb) ?? 0);
+          if (cmp !== 0) return ord.descending ? -cmp : cmp;
+        }
+        return 0;
+      });
+    }
+    const start = ast.offset ?? 0;
+    const end = ast.limit !== undefined ? start + ast.limit : undefined;
+    return outRows.slice(start, end) as T[];
   }
 
   if (ast.orderBy.length > 0) {

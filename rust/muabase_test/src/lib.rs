@@ -494,6 +494,7 @@ mod tests {
                     optional: false,
                 },
             ],
+            indexes: vec![],
         });
         abi.tables.push(TableAbi {
             name: "OrderTable".into(),
@@ -516,6 +517,7 @@ mod tests {
                     optional: false,
                 },
             ],
+            indexes: vec![],
         });
         abi.views.push(ViewAbi {
             name: "myOrders".into(),

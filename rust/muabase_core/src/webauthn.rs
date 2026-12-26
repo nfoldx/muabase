@@ -268,3 +268,311 @@ pub fn validate_webauthn_assertion(
         user_verified,
     })
 }
+
+/// Hard-banned canonical financial, custody, and governance services that MUST ALWAYS
+/// require WebAuthn + `muabase.intent.v1` `IntentPreview` (never ephemeral session keys).
+pub const CONSEQUENTIAL_CANONICAL_SERVICES: [&str; 9] = [
+    "tokens",
+    "payrails",
+    "custody",
+    "waqf",
+    "escrow",
+    "netting",
+    "yields",
+    "riskpool",
+    "groups",
+];
+
+/// Hard ceiling (24 hours) on ephemeral session key TTL in `auth-delg`.
+pub const MAX_SESSION_TTL_SEC: u64 = 86_400;
+
+/// Returns `true` if `service` is in the Zone 1 consequential service set (case-insensitive).
+pub fn is_consequential_service(service: &str) -> bool {
+    let clean = service.trim().to_ascii_lowercase();
+    CONSEQUENTIAL_CANONICAL_SERVICES.contains(&clean.as_str())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SessionOriginKind {
+    WebAuthnPasskey,
+    OAuthBridge,
+    MagicLinkBridge,
+    GuestEphemeral,
+}
+
+/// Scoped, short-lived ephemeral session key stored by `auth-delg` for low-stakes writes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionKeyGrant {
+    pub account: String,
+    /// Zero-PII 32-byte commitment identifying the session origin.
+    pub session_id_hash: [u8; 32],
+    /// X.509 SPKI DER-encoded P-256 ephemeral public key (91 bytes).
+    pub session_pubkey_spki: Vec<u8>,
+    pub origin_kind: SessionOriginKind,
+    /// Low-stakes service allowlist (must contain zero consequential services).
+    pub allowed_services: Vec<String>,
+    /// Optional explicit `"service::method"` allowlist (empty = any low-stakes method on `allowed_services`).
+    pub allowed_methods: Vec<String>,
+    pub issued_at_sec: u64,
+    pub expires_at_sec: u64,
+    pub max_actions: u32,
+    pub actions_used: u32,
+    pub revoked: bool,
+}
+
+/// Validates and constructs a scoped ephemeral `SessionKeyGrant` for `auth-delg`.
+/// Fails closed if any consequential service is requested or TTL exceeds `MAX_SESSION_TTL_SEC`.
+#[allow(clippy::too_many_arguments)]
+pub fn register_session_key_grant(
+    account: impl Into<String>,
+    session_id_hash: [u8; 32],
+    session_pubkey_spki: Vec<u8>,
+    origin_kind: SessionOriginKind,
+    allowed_services: Vec<String>,
+    allowed_methods: Vec<String>,
+    issued_at_sec: u64,
+    expires_at_sec: u64,
+    max_actions: u32,
+) -> Result<SessionKeyGrant, String> {
+    let account = account.into().trim().to_string();
+    if account.is_empty() || account.contains('@') {
+        return Err("Session key account must be a non-empty zero-PII account name".into());
+    }
+    validate_non_zero_digest(&session_id_hash, "session_id_hash")?;
+    validate_p256_spki(&session_pubkey_spki)?;
+
+    if expires_at_sec <= issued_at_sec {
+        return Err("Session key expires_at_sec must be strictly greater than issued_at_sec".into());
+    }
+    let ttl = expires_at_sec - issued_at_sec;
+    if ttl > MAX_SESSION_TTL_SEC {
+        return Err(format!(
+            "Session key TTL {ttl}s exceeds hard maximum of {MAX_SESSION_TTL_SEC}s (24h)"
+        ));
+    }
+    if max_actions == 0 {
+        return Err("Session key max_actions must be >= 1".into());
+    }
+
+    let mut normalized_services = Vec::new();
+    for svc in allowed_services {
+        let clean = svc.trim().to_string();
+        if clean.is_empty() {
+            return Err("allowed_services cannot contain empty service names".into());
+        }
+        if is_consequential_service(&clean) {
+            return Err(format!(
+                "Consequential service '{clean}' cannot be delegated to an ephemeral session key; requires WebAuthn + IntentPreview"
+            ));
+        }
+        if !normalized_services.contains(&clean) {
+            normalized_services.push(clean);
+        }
+    }
+    if normalized_services.is_empty() {
+        return Err("Session key must scope at least one low-stakes allowed service".into());
+    }
+
+    let mut normalized_methods = Vec::new();
+    for m in allowed_methods {
+        let clean = m.trim().to_string();
+        if clean.is_empty() {
+            return Err("allowed_methods cannot contain empty entries".into());
+        }
+        if !normalized_methods.contains(&clean) {
+            normalized_methods.push(clean);
+        }
+    }
+
+    Ok(SessionKeyGrant {
+        account,
+        session_id_hash,
+        session_pubkey_spki,
+        origin_kind,
+        allowed_services: normalized_services,
+        allowed_methods: normalized_methods,
+        issued_at_sec,
+        expires_at_sec,
+        max_actions,
+        actions_used: 0,
+        revoked: false,
+    })
+}
+
+/// Deterministically authorizes a low-stakes action using an ephemeral `SessionKeyGrant`.
+/// Enforces the Zone 1 Consequential Action Gate: any consequential service, any action
+/// with `requires_intent_preview == true`, or any action carrying financial flows is
+/// unconditionally rejected and must step up to WebAuthn + `muabase.intent.v1` `intent_hash`.
+pub fn validate_session_key_authorization(
+    grant: &SessionKeyGrant,
+    target_service: &str,
+    target_method: &str,
+    requires_intent_preview: bool,
+    has_financial_flows: bool,
+    now_sec: u64,
+) -> Result<u32, String> {
+    if grant.revoked {
+        return Err("Ephemeral session key has been revoked".into());
+    }
+    if now_sec >= grant.expires_at_sec {
+        return Err("Ephemeral session key has expired; re-authenticate or step up to WebAuthn".into());
+    }
+    if grant.actions_used >= grant.max_actions {
+        return Err(format!(
+            "Ephemeral session key action quota exhausted ({}/{})",
+            grant.actions_used, grant.max_actions
+        ));
+    }
+    if is_consequential_service(target_service) {
+        return Err(format!(
+            "Consequential service '{target_service}' requires WebAuthn + IntentPreview; ephemeral session keys are prohibited"
+        ));
+    }
+    if requires_intent_preview {
+        return Err(format!(
+            "Action '{target_service}::{target_method}' requires IntentPreview + WebAuthn step-up; ephemeral session keys cannot bypass moral agency"
+        ));
+    }
+    if has_financial_flows {
+        return Err(
+            "Actions carrying financial flows require WebAuthn + IntentPreview; ephemeral session keys are prohibited"
+                .into(),
+        );
+    }
+    if !grant.allowed_services.iter().any(|s| s == target_service) {
+        return Err(format!(
+            "Ephemeral session key is not scoped for service '{target_service}'"
+        ));
+    }
+    if !grant.allowed_methods.is_empty() {
+        let fq = format!("{target_service}::{target_method}");
+        if !grant
+            .allowed_methods
+            .iter()
+            .any(|m| m == target_method || m == &fq)
+        {
+            return Err(format!(
+                "Ephemeral session key is not scoped for method '{fq}'"
+            ));
+        }
+    }
+    Ok(grant.actions_used + 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn valid_p256_spki() -> Vec<u8> {
+        let mut spki = Vec::with_capacity(P256_SPKI_DER_LEN);
+        spki.extend_from_slice(&P256_SPKI_PREFIX);
+        spki.push(0x04);
+        spki.extend_from_slice(&[0x11; 64]);
+        spki
+    }
+
+    #[test]
+    fn given_ephemeral_session_key_when_authorizing_low_stakes_vs_consequential_then_enforces_step_up_gate() {
+        // Cannot delegate consequential financial/custody/governance services (including mixed case)
+        for banned in CONSEQUENTIAL_CANONICAL_SERVICES
+            .iter()
+            .copied()
+            .chain(["Custody", "TOKENS", "PayRails"])
+        {
+            assert!(register_session_key_grant(
+                "alice",
+                [0xab; 32],
+                valid_p256_spki(),
+                SessionOriginKind::OAuthBridge,
+                vec![banned.to_string()],
+                vec![],
+                1_000,
+                4_600,
+                50,
+            )
+            .is_err());
+        }
+
+        // TTL > 24h rejected
+        assert!(register_session_key_grant(
+            "alice",
+            [0xab; 32],
+            valid_p256_spki(),
+            SessionOriginKind::GuestEphemeral,
+            vec!["notes-app".into()],
+            vec![],
+            1_000,
+            1_000 + MAX_SESSION_TTL_SEC + 1,
+            10,
+        )
+        .is_err());
+
+        let mut grant = register_session_key_grant(
+            "alice",
+            [0xab; 32],
+            valid_p256_spki(),
+            SessionOriginKind::MagicLinkBridge,
+            vec!["notes-app".into()],
+            vec!["notes-app::saveDraft".into()],
+            1_000,
+            4_600,
+            2,
+        )
+        .unwrap();
+
+        // Low-stakes action succeeds and increments counter
+        let next = validate_session_key_authorization(
+            &grant,
+            "notes-app",
+            "saveDraft",
+            false,
+            false,
+            2_000,
+        )
+        .unwrap();
+        assert_eq!(next, 1);
+        grant.actions_used = next;
+
+        // Custom action with requires_intent_preview=true or financial flows MUST step up
+        assert!(validate_session_key_authorization(
+            &grant,
+            "notes-app",
+            "saveDraft",
+            true,
+            false,
+            2_000
+        )
+        .is_err());
+        assert!(validate_session_key_authorization(
+            &grant,
+            "notes-app",
+            "saveDraft",
+            false,
+            true,
+            2_000
+        )
+        .is_err());
+
+        // Expired or quota-exhausted session fails
+        assert!(validate_session_key_authorization(
+            &grant,
+            "notes-app",
+            "saveDraft",
+            false,
+            false,
+            4_600
+        )
+        .is_err());
+        grant.actions_used = 2;
+        assert!(validate_session_key_authorization(
+            &grant,
+            "notes-app",
+            "saveDraft",
+            false,
+            false,
+            2_000
+        )
+        .is_err());
+    }
+}

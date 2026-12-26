@@ -6,11 +6,15 @@ const {
   OAUTH_COMMITMENT_DOMAIN,
   OIDC_ISSUERS,
   P256_SPKI_DER_LEN,
+  SessionStepUpRequiredError,
+  assertSessionKeyEligible,
   assertValidP256Spki,
   buildOAuthToPasskeyMigrationPlan,
   buildPasskeyRegistrationArgs,
+  createEphemeralSessionKey,
   createMuabaseClient,
   deriveOAuthSubjectCommitment,
+  deriveSessionOriginCommitment,
   extractWebAuthnPasskey,
   migrateOAuthAccount,
   openSelectiveDisclosureEnvelope,
@@ -507,4 +511,76 @@ test("GIVEN browser PublicKeyCredential and migrateOAuthAccount WHEN called THEN
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("GIVEN ephemeral session keys WHEN signing low-stakes writes vs consequential actions THEN low-stakes pass and consequential actions force WebAuthn step-up", async () => {
+  const originCommitment = await deriveSessionOriginCommitment({
+    kind: "magic-link",
+    identifier: "alice@example.com",
+    appSalt: "muabase-app-salt-2026",
+  });
+  assert.match(originCommitment, /^0x[0-9a-f]{64}$/);
+
+  for (const banned of ["custody", "Custody", "TOKENS"]) {
+    await assert.rejects(
+      () =>
+        createEphemeralSessionKey({
+          account: "alice",
+          originKind: "magic-link-bridge",
+          originCommitment,
+          allowedServices: [banned],
+        }),
+      /Consequential service/i,
+    );
+  }
+
+  const session = await createEphemeralSessionKey({
+    account: "alice",
+    originKind: "magic-link-bridge",
+    originCommitment,
+    allowedServices: ["notes-app"],
+    allowedMethods: ["notes-app::saveDraft"],
+    ttlSec: 3600,
+    maxActions: 2,
+    nowSec: 1_000,
+  });
+
+  assert.equal(session.publicKeySpki.length, 91);
+  assert.equal(session.registration.expires_at_sec, 4_600);
+
+  const digest = new Uint8Array(32).fill(0x42);
+  const sig = await session.signLowStakesDigest(digest, {
+    service: "notes-app",
+    method: "saveDraft",
+    requiresIntentPreview: false,
+    hasFinancialFlows: false,
+    nowSec: 2_000,
+  });
+  assert.equal(sig.length, 64);
+
+  assert.throws(
+    () => assertSessionKeyEligible({ service: "notes-app", method: "saveDraft" }),
+    SessionStepUpRequiredError,
+  );
+  await assert.rejects(
+    () =>
+      session.signLowStakesDigest(digest, {
+        service: "notes-app",
+        method: "saveDraft",
+        requiresIntentPreview: false,
+        hasFinancialFlows: true,
+        nowSec: 2_000,
+      }),
+    SessionStepUpRequiredError,
+  );
+  await assert.rejects(
+    () =>
+      session.signLowStakesDigest(digest, {
+        service: "notes-app",
+        method: "saveDraft",
+        requiresIntentPreview: false,
+        nowSec: 4_600,
+      }),
+    SessionStepUpRequiredError,
+  );
 });

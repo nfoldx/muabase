@@ -5,7 +5,8 @@
 
 use clap::{Parser, Subcommand};
 use muabase_core::{
-    evaluate_solvency, CompartmentKind, ReserveAttestation, SolvencyStatus,
+    diff_service_abi, evaluate_solvency, AbiDiffReport, CompartmentKind, ReserveAttestation,
+    ServiceAbiSchema, SolvencyStatus,
 };
 use veritrie::{checksum_to_hex, ArtRoot, CowArt, DwalConfig, DwalEngine, DwalOp, Merkleizer};
 
@@ -43,6 +44,22 @@ enum Commands {
         #[arg(long, default_value_t = 2000)]
         now_sec: u64,
     },
+    /// Compare two muabase.service_abi.v1 JSON schemas for breaking or visibility-widening migrations
+    SchemaDiff {
+        #[arg(long)]
+        old: String,
+        #[arg(long)]
+        new: String,
+    },
+    /// Fork an isolated preview branch from an on-disk DWAL directory with VeriTrie state-root parity
+    Branch {
+        #[arg(long)]
+        from_data_dir: String,
+        #[arg(long)]
+        out_dir: String,
+        #[arg(long)]
+        name: String,
+    },
 }
 
 pub fn run_audit(
@@ -78,6 +95,74 @@ pub fn snapshot_dwal_dir(data_dir: &str) -> Result<(usize, String), String> {
     }
     let digest = Merkleizer::compute_root(&root);
     Ok((root.len(), checksum_to_hex(&digest)))
+}
+
+pub fn run_schema_diff(old_path: &str, new_path: &str) -> Result<AbiDiffReport, String> {
+    let old_raw = std::fs::read_to_string(old_path)
+        .map_err(|e| format!("failed to read old ABI '{old_path}': {e}"))?;
+    let new_raw = std::fs::read_to_string(new_path)
+        .map_err(|e| format!("failed to read new ABI '{new_path}': {e}"))?;
+    let old_abi: ServiceAbiSchema = serde_json::from_str(&old_raw)
+        .map_err(|e| format!("invalid old ServiceAbiSchema JSON: {e}"))?;
+    let new_abi: ServiceAbiSchema = serde_json::from_str(&new_raw)
+        .map_err(|e| format!("invalid new ServiceAbiSchema JSON: {e}"))?;
+    Ok(diff_service_abi(&old_abi, &new_abi))
+}
+
+pub fn create_preview_branch(
+    from_data_dir: &str,
+    out_dir: &str,
+    branch_name: &str,
+) -> Result<(usize, String), String> {
+    let clean_name = branch_name.trim();
+    if clean_name.is_empty() || clean_name.contains(['/', '\\', ' ']) {
+        return Err("branch name must be non-empty without path separators or spaces".into());
+    }
+    let (_src_dwal, records) =
+        DwalEngine::open(from_data_dir, DwalConfig::default()).map_err(|e| e.to_string())?;
+    let (src_entries, src_root) = snapshot_dwal_dir(from_data_dir)?;
+
+    std::fs::create_dir_all(out_dir)
+        .map_err(|e| format!("failed to create branch dir '{out_dir}': {e}"))?;
+    let (mut dst_dwal, _) =
+        DwalEngine::open(out_dir, DwalConfig::default()).map_err(|e| e.to_string())?;
+    for rec in &records {
+        match rec.op {
+            DwalOp::Upsert => {
+                let _ = dst_dwal.stage_upsert(rec.key.clone(), rec.value.clone());
+            }
+            DwalOp::Remove => {
+                let _ = dst_dwal.stage_remove(rec.key.clone());
+            }
+        }
+    }
+    if !records.is_empty() {
+        dst_dwal.group_commit().map_err(|e| e.to_string())?;
+    }
+    drop(dst_dwal);
+
+    let (dst_entries, dst_root) = snapshot_dwal_dir(out_dir)?;
+    if src_entries != dst_entries || src_root != dst_root {
+        return Err(format!(
+            "Preview branch state root mismatch: parent={src_root} ({src_entries}) vs branch={dst_root} ({dst_entries})"
+        ));
+    }
+
+    let manifest = serde_json::json!({
+        "version": "muabase.branch.v1",
+        "branchName": clean_name,
+        "parentDataDir": from_data_dir,
+        "entries": dst_entries,
+        "stateRoot": dst_root,
+    });
+    let manifest_path = std::path::Path::new(out_dir).join("branch-manifest.json");
+    std::fs::write(
+        &manifest_path,
+        serde_json::to_string_pretty(&manifest).unwrap(),
+    )
+    .map_err(|e| format!("failed to write branch manifest: {e}"))?;
+
+    Ok((dst_entries, dst_root))
 }
 
 fn main() {
@@ -142,6 +227,33 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        Commands::SchemaDiff { old, new } => {
+            let report = run_schema_diff(&old, &new).expect("schema-diff failed");
+            println!("{}", serde_json::to_string_pretty(&report).unwrap());
+            if report.is_breaking {
+                std::process::exit(2);
+            }
+        }
+        Commands::Branch {
+            from_data_dir,
+            out_dir,
+            name,
+        } => {
+            let (entries, state_root) =
+                create_preview_branch(&from_data_dir, &out_dir, &name)
+                    .expect("failed to create preview branch");
+            println!(
+                "{}",
+                serde_json::json!({
+                    "version": "muabase.branch.v1",
+                    "branchName": name,
+                    "parentDataDir": from_data_dir,
+                    "outDir": out_dir,
+                    "entries": entries,
+                    "stateRoot": state_root,
+                })
+            );
+        }
     }
 }
 
@@ -167,6 +279,22 @@ mod tests {
         let (entries, root_hex) = snapshot_dwal_dir(dir.to_str().unwrap()).unwrap();
         assert_eq!(entries, 1);
         assert_eq!(root_hex.len(), 64);
+
+        // Fork an isolated preview branch and verify exact VeriTrie state-root parity
+        let branch_dir =
+            std::env::temp_dir().join(format!("muabase_cli_branch_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&branch_dir);
+        let (b_entries, b_root) = create_preview_branch(
+            dir.to_str().unwrap(),
+            branch_dir.to_str().unwrap(),
+            "pr-42-preview",
+        )
+        .unwrap();
+        assert_eq!(b_entries, entries);
+        assert_eq!(b_root, root_hex);
+        assert!(branch_dir.join("branch-manifest.json").exists());
+
+        let _ = std::fs::remove_dir_all(&branch_dir);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

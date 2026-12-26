@@ -751,3 +751,272 @@ export async function migrateOAuthAccount(
     ...(plan.profileEnvelope ? { profileEnvelope: plan.profileEnvelope } : {}),
   };
 }
+
+/**
+ * Zone 1 consequential canonical services that MUST ALWAYS step up to WebAuthn + IntentPreview
+ * (never delegated to ephemeral session keys).
+ */
+export const CONSEQUENTIAL_CANONICAL_SERVICES: ReadonlySet<string> = new Set([
+  "tokens",
+  "payrails",
+  "custody",
+  "waqf",
+  "escrow",
+  "netting",
+  "yields",
+  "riskpool",
+  "groups",
+]);
+
+/** Hard ceiling (24 hours) on ephemeral session key TTL in `auth-delg`. */
+export const MAX_SESSION_TTL_SEC = 86_400;
+
+export type SessionOriginKind =
+  | "web-authn-passkey"
+  | "o-auth-bridge"
+  | "magic-link-bridge"
+  | "guest-ephemeral";
+
+export interface SessionKeyRegistrationPayload {
+  account: string;
+  session_id_hash: string;
+  session_pubkey_spki: string;
+  origin_kind: SessionOriginKind;
+  allowed_services: string[];
+  allowed_methods: string[];
+  issued_at_sec: number;
+  expires_at_sec: number;
+  max_actions: number;
+}
+
+export class SessionStepUpRequiredError extends Error {
+  readonly service: string;
+  readonly method: string;
+  readonly reason: string;
+
+  constructor(service: string, method: string, reason: string) {
+    super(`WebAuthn + IntentPreview step-up required for ${service}::${method}: ${reason}`);
+    this.name = "SessionStepUpRequiredError";
+    this.service = service;
+    this.method = method;
+    this.reason = reason;
+  }
+}
+
+/**
+ * Computes a zero-PII salted SHA-256 commitment for magic-link emails or guest tokens
+ * so raw identifiers never touch consensus state.
+ */
+export async function deriveSessionOriginCommitment(params: {
+  kind: "magic-link" | "guest";
+  identifier: string;
+  appSalt: Uint8Array | string;
+}): Promise<string> {
+  const cleanId = typeof params.identifier === "string" ? params.identifier.trim().toLowerCase() : "";
+  if (!cleanId) {
+    throw new Error("Session origin identifier must be non-empty");
+  }
+  const saltBytes = normalizeAppSalt(params.appSalt);
+  const sep = new Uint8Array([0x1f]);
+  const domain =
+    params.kind === "magic-link" ? "muabase.magic_link.v1" : "muabase.guest_session.v1";
+  const preimage = concatBytes(
+    textEncoder.encode(domain),
+    sep,
+    textEncoder.encode(cleanId),
+    sep,
+    saltBytes,
+  );
+  return `0x${bytesToHex(await sha256Digest(preimage))}`;
+}
+
+/**
+ * Enforces the Zone 1 Consequential Action Gate client-side before signing with an ephemeral key.
+ * Defaults `requiresIntentPreview` to `true` (fail-closed) so apps must explicitly opt low-stakes
+ * custom actions into session-key execution.
+ */
+export function assertSessionKeyEligible(params: {
+  service: string;
+  method: string;
+  requiresIntentPreview?: boolean;
+  hasFinancialFlows?: boolean;
+}): void {
+  const service = params.service.trim();
+  const method = params.method.trim();
+  if (CONSEQUENTIAL_CANONICAL_SERVICES.has(service.toLowerCase())) {
+    throw new SessionStepUpRequiredError(
+      service,
+      method,
+      `consequential service '${service}' cannot use ephemeral session keys`,
+    );
+  }
+  const requiresPreview = params.requiresIntentPreview ?? true;
+  if (requiresPreview) {
+    throw new SessionStepUpRequiredError(
+      service,
+      method,
+      "action requires IntentPreview + WebAuthn confirmation",
+    );
+  }
+  if (params.hasFinancialFlows) {
+    throw new SessionStepUpRequiredError(
+      service,
+      method,
+      "actions with financial flows require WebAuthn + IntentPreview",
+    );
+  }
+}
+
+export interface EphemeralSessionHandle {
+  registration: SessionKeyRegistrationPayload;
+  publicKeySpki: Uint8Array;
+  /** Signs a low-stakes action digest with the non-extractable WebCrypto P-256 private key. */
+  signLowStakesDigest(
+    digest: Uint8Array,
+    actionMeta: {
+      service: string;
+      method: string;
+      requiresIntentPreview?: boolean;
+      hasFinancialFlows?: boolean;
+      nowSec?: number;
+    },
+  ): Promise<Uint8Array>;
+}
+
+/**
+ * Generates a non-extractable WebCrypto P-256 ephemeral session keypair and builds
+ * validated `auth-delg::registerSessionKey` wire arguments for low-stakes writes.
+ */
+export async function createEphemeralSessionKey(params: {
+  account: string;
+  originKind: SessionOriginKind;
+  originCommitment: string;
+  allowedServices: string[];
+  allowedMethods?: string[];
+  ttlSec?: number;
+  maxActions?: number;
+  nowSec?: number;
+}): Promise<EphemeralSessionHandle> {
+  const account = typeof params.account === "string" ? params.account.trim() : "";
+  if (!account || account.includes("@") || /\s/.test(account)) {
+    throw new Error("Session key account must be a non-empty zero-PII account name");
+  }
+  const originCommitment = assertValidSha256Commitment(
+    params.originCommitment,
+    "originCommitment",
+  );
+  const ttlSec = params.ttlSec ?? 3600;
+  if (!Number.isInteger(ttlSec) || ttlSec <= 0 || ttlSec > MAX_SESSION_TTL_SEC) {
+    throw new Error(`Session ttlSec must be an integer in [1, ${MAX_SESSION_TTL_SEC}]`);
+  }
+  const maxActions = params.maxActions ?? 100;
+  if (!Number.isInteger(maxActions) || maxActions <= 0) {
+    throw new Error("Session maxActions must be a positive integer");
+  }
+  const allowedServices: string[] = [];
+  for (const svc of params.allowedServices) {
+    const clean = typeof svc === "string" ? svc.trim() : "";
+    if (!clean) throw new Error("allowedServices cannot contain empty entries");
+    if (CONSEQUENTIAL_CANONICAL_SERVICES.has(clean.toLowerCase())) {
+      throw new Error(
+        `Consequential service '${clean}' cannot be delegated to an ephemeral session key; requires WebAuthn + IntentPreview`,
+      );
+    }
+    if (!allowedServices.includes(clean)) allowedServices.push(clean);
+  }
+  if (allowedServices.length === 0) {
+    throw new Error("allowedServices must include at least one low-stakes service");
+  }
+  const allowedMethods = (params.allowedMethods ?? []).map((m) => m.trim()).filter(Boolean);
+
+  const keyPair = await globalThis.crypto.subtle.generateKey(
+    { name: "ECDSA", namedCurve: "P-256" },
+    false, // non-extractable private key
+    ["sign", "verify"],
+  );
+  const spkiBuf = await globalThis.crypto.subtle.exportKey("spki", keyPair.publicKey);
+  const publicKeySpki = assertValidP256Spki(new Uint8Array(spkiBuf));
+
+  const sessionIdDigest = await sha256Digest(
+    concatBytes(
+      textEncoder.encode("muabase.session_key.v1"),
+      new Uint8Array([0x1f]),
+      textEncoder.encode(params.originKind),
+      new Uint8Array([0x1f]),
+      textEncoder.encode(originCommitment),
+      new Uint8Array([0x1f]),
+      publicKeySpki,
+    ),
+  );
+  const sessionIdHash = assertValidSha256Commitment(
+    `0x${bytesToHex(sessionIdDigest)}`,
+    "session_id_hash",
+  );
+
+  const issuedAt = params.nowSec ?? Math.floor(Date.now() / 1000);
+  const expiresAt = issuedAt + ttlSec;
+
+  const registration: SessionKeyRegistrationPayload = {
+    account,
+    session_id_hash: sessionIdHash,
+    session_pubkey_spki: bytesToHex(publicKeySpki),
+    origin_kind: params.originKind,
+    allowed_services: allowedServices,
+    allowed_methods: allowedMethods,
+    issued_at_sec: issuedAt,
+    expires_at_sec: expiresAt,
+    max_actions: maxActions,
+  };
+
+  let usedCount = 0;
+
+  return {
+    registration,
+    publicKeySpki,
+    async signLowStakesDigest(digest, actionMeta) {
+      assertSessionKeyEligible(actionMeta);
+      const now = actionMeta.nowSec ?? Math.floor(Date.now() / 1000);
+      if (now >= expiresAt) {
+        throw new SessionStepUpRequiredError(
+          actionMeta.service,
+          actionMeta.method,
+          "ephemeral session key expired",
+        );
+      }
+      if (usedCount >= maxActions) {
+        throw new SessionStepUpRequiredError(
+          actionMeta.service,
+          actionMeta.method,
+          "ephemeral session key action quota exhausted",
+        );
+      }
+      if (!allowedServices.includes(actionMeta.service)) {
+        throw new SessionStepUpRequiredError(
+          actionMeta.service,
+          actionMeta.method,
+          `service '${actionMeta.service}' not in session allowlist`,
+        );
+      }
+      if (
+        allowedMethods.length > 0 &&
+        !allowedMethods.includes(actionMeta.method) &&
+        !allowedMethods.includes(`${actionMeta.service}::${actionMeta.method}`)
+      ) {
+        throw new SessionStepUpRequiredError(
+          actionMeta.service,
+          actionMeta.method,
+          `method '${actionMeta.service}::${actionMeta.method}' not in session allowlist`,
+        );
+      }
+      const payload = new Uint8Array(new ArrayBuffer(digest.byteLength));
+      payload.set(digest);
+      const sig = await globalThis.crypto.subtle.sign(
+        { name: "ECDSA", hash: "SHA-256" },
+        keyPair.privateKey,
+        payload,
+      );
+      usedCount += 1;
+      return new Uint8Array(sig);
+    },
+  };
+}

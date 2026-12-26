@@ -10,6 +10,7 @@ use std::fmt;
 
 pub const LIVE_SQL_VERSION: &str = "muabase.live_sql.v1";
 pub const MAX_LIVE_SQL_JOINS: usize = 2;
+pub const MAX_LIVE_SQL_GROUPS: usize = 4096;
 
 const FORBIDDEN_KEYWORDS: &[&str] = &[
     "INSERT",
@@ -90,15 +91,49 @@ pub enum SqlSource {
     },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SqlJoinKind {
+    #[default]
+    Inner,
+    Left,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum SqlAggregateFunc {
+    Count,
+    Sum,
+    Min,
+    Max,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SqlAggregate {
+    pub func: SqlAggregateFunc,
+    /// `None` is permitted only for `COUNT(*)`.
+    pub column: Option<SqlColumnRef>,
+    pub output_alias: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SqlSelectItem {
+    Column(SqlColumnRef),
+    Aggregate(SqlAggregate),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SqlProjection {
     All,
     TableAll(String),
     Columns(Vec<SqlColumnRef>),
+    Items(Vec<SqlSelectItem>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SqlJoin {
+    #[serde(default)]
+    pub kind: SqlJoinKind,
     pub table: String,
     pub alias: Option<String>,
     pub left: SqlColumnRef,
@@ -149,9 +184,21 @@ pub struct LiveSqlQuery {
     pub source: SqlSource,
     pub joins: Vec<SqlJoin>,
     pub where_expr: Option<SqlExpr>,
+    #[serde(default)]
+    pub group_by: Vec<SqlColumnRef>,
     pub order_by: Vec<SqlOrderBy>,
     pub limit: Option<u64>,
     pub offset: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveSqlPage {
+    pub rows: Vec<Value>,
+    pub has_more: bool,
+    pub next_offset: Option<u64>,
+    pub total_matched: u64,
+    pub index_used: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -651,21 +698,91 @@ impl Parser {
             return Ok(SqlProjection::TableAll(table_name));
         }
 
-        let mut cols = Vec::new();
+        let mut items = Vec::new();
+        let mut has_agg = false;
         loop {
+            if let TokKind::Ident(_, upper) = &self.peek(0).kind {
+                if matches!(self.peek(1).kind, TokKind::LParen) {
+                    let upper_owned = upper.clone();
+                    if upper_owned == "AVG" {
+                        return Err(LiveSqlError::FloatProhibited(
+                            "AVG() is prohibited in muabase.live_sql.v1 because it produces floating-point values; use exact-integer SUM() and COUNT()".into(),
+                        ));
+                    }
+                    let func = match upper_owned.as_str() {
+                        "COUNT" => SqlAggregateFunc::Count,
+                        "SUM" => SqlAggregateFunc::Sum,
+                        "MIN" => SqlAggregateFunc::Min,
+                        "MAX" => SqlAggregateFunc::Max,
+                        other => {
+                            return Err(LiveSqlError::Syntax(format!(
+                                "Unsupported SQL function '{other}(...)' in {LIVE_SQL_VERSION}; supported: COUNT, SUM, MIN, MAX"
+                            )));
+                        }
+                    };
+                    self.advance(); // func name
+                    self.advance(); // '('
+                    let column = if matches!(self.peek(0).kind, TokKind::Star) {
+                        if func != SqlAggregateFunc::Count {
+                            return Err(LiveSqlError::Syntax(format!(
+                                "Only COUNT(*) accepts '*' argument, not {upper_owned}(*)"
+                            )));
+                        }
+                        self.advance();
+                        None
+                    } else {
+                        Some(self.parse_column_ref()?)
+                    };
+                    if !matches!(self.peek(0).kind, TokKind::RParen) {
+                        return Err(LiveSqlError::Syntax(format!(
+                            "Expected ')' closing {upper_owned}(...)"
+                        )));
+                    }
+                    self.advance();
+                    let output_alias = if self.consume_kw("AS") {
+                        let (alias, _) = self.parse_ident("aggregate alias after AS")?;
+                        Some(alias)
+                    } else {
+                        None
+                    };
+                    has_agg = true;
+                    items.push(SqlSelectItem::Aggregate(SqlAggregate {
+                        func,
+                        column,
+                        output_alias,
+                    }));
+                    if matches!(self.peek(0).kind, TokKind::Comma) {
+                        self.advance();
+                        continue;
+                    }
+                    break;
+                }
+            }
+
             let mut col = self.parse_column_ref()?;
             if self.consume_kw("AS") {
                 let (alias, _) = self.parse_ident("projection alias after AS")?;
                 col.output_alias = Some(alias);
             }
-            cols.push(col);
+            items.push(SqlSelectItem::Column(col));
             if matches!(self.peek(0).kind, TokKind::Comma) {
                 self.advance();
                 continue;
             }
             break;
         }
-        Ok(SqlProjection::Columns(cols))
+        if has_agg {
+            Ok(SqlProjection::Items(items))
+        } else {
+            let cols = items
+                .into_iter()
+                .map(|it| match it {
+                    SqlSelectItem::Column(c) => c,
+                    SqlSelectItem::Aggregate(_) => unreachable!(),
+                })
+                .collect();
+            Ok(SqlProjection::Columns(cols))
+        }
     }
 
     fn parse_source(&mut self) -> Result<SqlSource, LiveSqlError> {
@@ -700,14 +817,14 @@ impl Parser {
     fn parse_joins(&mut self, source: &SqlSource) -> Result<Vec<SqlJoin>, LiveSqlError> {
         let mut joins = Vec::new();
         loop {
-            for disallowed in ["CROSS", "LEFT", "RIGHT", "FULL", "OUTER", "NATURAL"] {
+            for disallowed in ["CROSS", "RIGHT", "FULL", "NATURAL"] {
                 if self.match_kw(disallowed) {
                     return Err(LiveSqlError::UnboundedJoin(format!(
-                        "Unbounded or outer joins ({disallowed}) are prohibited in {LIVE_SQL_VERSION}; use bounded INNER JOIN"
+                        "Unbounded or unsupported join ({disallowed}) is prohibited in {LIVE_SQL_VERSION}; use bounded INNER JOIN or LEFT JOIN"
                     )));
                 }
             }
-            if !self.match_kw("INNER") && !self.match_kw("JOIN") {
+            if !self.match_kw("INNER") && !self.match_kw("LEFT") && !self.match_kw("JOIN") {
                 break;
             }
             if matches!(source, SqlSource::View { .. }) {
@@ -717,16 +834,25 @@ impl Parser {
             }
             if joins.len() >= MAX_LIVE_SQL_JOINS {
                 return Err(LiveSqlError::UnboundedJoin(format!(
-                    "Exceeded maximum of {MAX_LIVE_SQL_JOINS} INNER JOIN clauses"
+                    "Exceeded maximum of {MAX_LIVE_SQL_JOINS} JOIN clauses"
                 )));
             }
-            if self.consume_kw("INNER") {
+            let kind = if self.consume_kw("LEFT") {
+                let _ = self.consume_kw("OUTER");
+                if !self.consume_kw("JOIN") {
+                    return Err(LiveSqlError::Syntax("Expected JOIN after LEFT".into()));
+                }
+                SqlJoinKind::Left
+            } else if self.consume_kw("INNER") {
                 if !self.consume_kw("JOIN") {
                     return Err(LiveSqlError::Syntax("Expected JOIN after INNER".into()));
                 }
-            } else if !self.consume_kw("JOIN") {
+                SqlJoinKind::Inner
+            } else if self.consume_kw("JOIN") {
+                SqlJoinKind::Inner
+            } else {
                 return Err(LiveSqlError::Syntax("Expected JOIN".into()));
-            }
+            };
             let (table, upper) = self.parse_ident("joined table name")?;
             if CLAUSE_BOUNDARIES.contains(&upper.as_str()) {
                 return Err(LiveSqlError::Syntax(format!(
@@ -749,6 +875,7 @@ impl Parser {
             self.advance();
             let right = self.parse_column_ref()?;
             joins.push(SqlJoin {
+                kind,
                 table,
                 alias,
                 left,
@@ -915,6 +1042,21 @@ impl Parser {
             None
         };
 
+        let mut group_by = Vec::new();
+        if self.consume_kw("GROUP") {
+            if !self.consume_kw("BY") {
+                return Err(LiveSqlError::Syntax("Expected BY after GROUP".into()));
+            }
+            loop {
+                group_by.push(self.parse_column_ref()?);
+                if matches!(self.peek(0).kind, TokKind::Comma) {
+                    self.advance();
+                    continue;
+                }
+                break;
+            }
+        }
+
         let mut order_by = Vec::new();
         if self.consume_kw("ORDER") {
             if !self.consume_kw("BY") {
@@ -969,6 +1111,7 @@ impl Parser {
             source,
             joins,
             where_expr,
+            group_by,
             order_by,
             limit,
             offset,
@@ -1186,12 +1329,50 @@ fn validate_projection_and_order(
                 scope.resolve_col(col)?;
             }
         }
+        SqlProjection::Items(items) => {
+            for item in items {
+                match item {
+                    SqlSelectItem::Column(col) => {
+                        scope.resolve_col(col)?;
+                    }
+                    SqlSelectItem::Aggregate(agg) => {
+                        if let Some(col) = &agg.column {
+                            let f = scope.resolve_col(col)?;
+                            if agg.func == SqlAggregateFunc::Sum && !is_integer_scalar(&f.ty) {
+                                return Err(LiveSqlError::SchemaMismatch(format!(
+                                    "SUM() requires an exact integer column, got '{}' ({:?})",
+                                    f.name, f.ty
+                                )));
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
     if let Some(expr) = &query.where_expr {
         validate_expr_against_scope(expr, scope)?;
     }
+    for gb in &query.group_by {
+        scope.resolve_col(gb)?;
+    }
     for ord in &query.order_by {
-        scope.resolve_col(&ord.column)?;
+        // Allow ORDER BY to reference an aggregate output alias as well as table columns
+        let is_agg_alias = match &query.projection {
+            SqlProjection::Items(items) => ord.column.table_or_alias.is_none()
+                && items.iter().any(|it| match it {
+                    SqlSelectItem::Aggregate(a) => {
+                        a.output_alias.as_deref() == Some(ord.column.column.as_str())
+                    }
+                    SqlSelectItem::Column(c) => {
+                        c.output_alias.as_deref() == Some(ord.column.column.as_str())
+                    }
+                }),
+            _ => false,
+        };
+        if !is_agg_alias {
+            scope.resolve_col(&ord.column)?;
+        }
     }
     Ok(())
 }
@@ -1398,21 +1579,21 @@ fn compare_for_sort(a: &Value, b: &Value) -> Ordering {
 }
 
 struct CombinedRow<'a> {
-    segments: Vec<(&'a str, Option<&'a str>, &'a Map<String, Value>)>,
+    segments: Vec<(&'a str, Option<&'a str>, Option<&'a Map<String, Value>>)>,
 }
 
 impl<'a> CombinedRow<'a> {
     fn get(&self, col_ref: &SqlColumnRef) -> Option<&'a Value> {
         if let Some(q) = &col_ref.table_or_alias {
-            for (tname, alias, map) in &self.segments {
+            for (tname, alias, map_opt) in &self.segments {
                 if *tname == q || *alias == Some(q.as_str()) {
-                    return map.get(&col_ref.column);
+                    return map_opt.and_then(|m| m.get(&col_ref.column));
                 }
             }
             return None;
         }
-        for (_, _, map) in &self.segments {
-            if let Some(v) = map.get(&col_ref.column) {
+        for (_, _, map_opt) in &self.segments {
+            if let Some(v) = map_opt.and_then(|m| m.get(&col_ref.column)) {
                 return Some(v);
             }
         }
@@ -1420,9 +1601,9 @@ impl<'a> CombinedRow<'a> {
     }
 
     fn find_segment(&self, qualifier: &str) -> Option<&'a Map<String, Value>> {
-        for (tname, alias, map) in &self.segments {
+        for (tname, alias, map_opt) in &self.segments {
             if *tname == qualifier || *alias == Some(qualifier) {
-                return Some(*map);
+                return *map_opt;
             }
         }
         None
@@ -1430,9 +1611,11 @@ impl<'a> CombinedRow<'a> {
 
     fn to_merged_object(&self) -> Value {
         let mut out = Map::new();
-        for (_, _, map) in &self.segments {
-            for (k, v) in *map {
-                out.insert(k.clone(), v.clone());
+        for (_, _, map_opt) in &self.segments {
+            if let Some(map) = map_opt {
+                for (k, v) in *map {
+                    out.insert(k.clone(), v.clone());
+                }
             }
         }
         Value::Object(out)
@@ -1530,10 +1713,112 @@ fn eval_expr(expr: &SqlExpr, row: &CombinedRow<'_>) -> Result<bool, LiveSqlError
     }
 }
 
-fn execute_combined_rows(
+fn aggregate_default_name(agg: &SqlAggregate) -> String {
+    if let Some(alias) = &agg.output_alias {
+        return alias.clone();
+    }
+    let fn_name = match agg.func {
+        SqlAggregateFunc::Count => "count",
+        SqlAggregateFunc::Sum => "sum",
+        SqlAggregateFunc::Min => "min",
+        SqlAggregateFunc::Max => "max",
+    };
+    match &agg.column {
+        None => format!("{fn_name}_all"),
+        Some(c) => format!("{fn_name}_{}", c.column),
+    }
+}
+
+fn compute_aggregate(
+    agg: &SqlAggregate,
+    group_rows: &[&CombinedRow<'_>],
+) -> Result<Value, LiveSqlError> {
+    match agg.func {
+        SqlAggregateFunc::Count => {
+            let count: u64 = match &agg.column {
+                None => group_rows.len() as u64,
+                Some(col) => group_rows
+                    .iter()
+                    .filter(|r| matches!(r.get(col), Some(v) if !v.is_null()))
+                    .count() as u64,
+            };
+            Ok(Value::Number(count.into()))
+        }
+        SqlAggregateFunc::Sum => {
+            let col = agg.column.as_ref().ok_or_else(|| {
+                LiveSqlError::Syntax("SUM() requires a column argument".into())
+            })?;
+            let mut acc: i128 = 0;
+            let mut seen = false;
+            for r in group_rows {
+                if let Some(v) = r.get(col) {
+                    if v.is_null() {
+                        continue;
+                    }
+                    let n = json_to_int(v).ok_or_else(|| {
+                        LiveSqlError::SchemaMismatch(format!(
+                            "SUM({}) encountered non-integer value",
+                            col.column
+                        ))
+                    })?;
+                    acc = acc.checked_add(n).ok_or_else(|| {
+                        LiveSqlError::SchemaMismatch(format!(
+                            "SUM({}) overflowed exact 128-bit integer bounds",
+                            col.column
+                        ))
+                    })?;
+                    seen = true;
+                }
+            }
+            if !seen {
+                return Ok(Value::Null);
+            }
+            if acc >= 0 {
+                if let Ok(u) = u64::try_from(acc) {
+                    return Ok(Value::Number(u.into()));
+                }
+            } else if let Ok(i) = i64::try_from(acc) {
+                return Ok(Value::Number(i.into()));
+            }
+            Ok(Value::String(acc.to_string()))
+        }
+        SqlAggregateFunc::Min | SqlAggregateFunc::Max => {
+            let col = agg.column.as_ref().ok_or_else(|| {
+                LiveSqlError::Syntax("MIN()/MAX() requires a column argument".into())
+            })?;
+            let want = if agg.func == SqlAggregateFunc::Min {
+                Ordering::Less
+            } else {
+                Ordering::Greater
+            };
+            let mut best: Option<&Value> = None;
+            for r in group_rows {
+                if let Some(v) = r.get(col) {
+                    if v.is_null() {
+                        continue;
+                    }
+                    best = match best {
+                        None => Some(v),
+                        Some(cur) => {
+                            if compare_values(v, cur) == Some(want) {
+                                Some(v)
+                            } else {
+                                Some(cur)
+                            }
+                        }
+                    };
+                }
+            }
+            Ok(best.cloned().unwrap_or(Value::Null))
+        }
+    }
+}
+
+fn execute_combined_rows_with_meta(
     query: &LiveSqlQuery,
     rows: Vec<CombinedRow<'_>>,
-) -> Result<Vec<Value>, LiveSqlError> {
+    index_used: Option<String>,
+) -> Result<LiveSqlPage, LiveSqlError> {
     let mut filtered = Vec::new();
     for row in rows {
         if let Some(expr) = &query.where_expr {
@@ -1544,63 +1829,230 @@ fn execute_combined_rows(
         filtered.push(row);
     }
 
-    if !query.order_by.is_empty() {
-        filtered.sort_by(|a, b| {
-            for ord in &query.order_by {
-                let va = a.get(&ord.column).unwrap_or(&Value::Null);
-                let vb = b.get(&ord.column).unwrap_or(&Value::Null);
-                let cmp = compare_for_sort(va, vb);
-                if cmp != Ordering::Equal {
-                    return if ord.descending { cmp.reverse() } else { cmp };
+    let is_grouped_or_agg =
+        !query.group_by.is_empty() || matches!(query.projection, SqlProjection::Items(_));
+
+    let mut projected_all: Vec<Value> = if is_grouped_or_agg {
+        let mut groups: BTreeMap<String, Vec<&CombinedRow<'_>>> = BTreeMap::new();
+        if query.group_by.is_empty() {
+            groups.insert(String::new(), filtered.iter().collect());
+        } else {
+            for row in &filtered {
+                let mut key_parts = Vec::with_capacity(query.group_by.len());
+                for gb in &query.group_by {
+                    let v = row.get(gb).unwrap_or(&Value::Null);
+                    key_parts.push(v.to_string());
+                }
+                let group_key = key_parts.join("\x1f");
+                if !groups.contains_key(&group_key) && groups.len() >= MAX_LIVE_SQL_GROUPS {
+                    return Err(LiveSqlError::SchemaMismatch(format!(
+                        "GROUP BY exceeded maximum of {MAX_LIVE_SQL_GROUPS} groups"
+                    )));
+                }
+                groups.entry(group_key).or_default().push(row);
+            }
+        }
+
+        let mut out_rows = Vec::with_capacity(groups.len());
+        for (_k, group_rows) in groups {
+            let sample = group_rows.first().copied();
+            let mut map = Map::new();
+            match &query.projection {
+                SqlProjection::Items(items) => {
+                    for item in items {
+                        match item {
+                            SqlSelectItem::Column(col) => {
+                                let key = col
+                                    .output_alias
+                                    .as_deref()
+                                    .unwrap_or(col.column.as_str())
+                                    .to_string();
+                                let val = sample
+                                    .and_then(|r| r.get(col))
+                                    .cloned()
+                                    .unwrap_or(Value::Null);
+                                map.insert(key, val);
+                            }
+                            SqlSelectItem::Aggregate(agg) => {
+                                let key = aggregate_default_name(agg);
+                                let val = compute_aggregate(agg, &group_rows)?;
+                                map.insert(key, val);
+                            }
+                        }
+                    }
+                }
+                SqlProjection::Columns(cols) => {
+                    for col in cols {
+                        let key = col
+                            .output_alias
+                            .as_deref()
+                            .unwrap_or(col.column.as_str())
+                            .to_string();
+                        let val = sample
+                            .and_then(|r| r.get(col))
+                            .cloned()
+                            .unwrap_or(Value::Null);
+                        map.insert(key, val);
+                    }
+                }
+                SqlProjection::All => {
+                    if let Some(s) = sample {
+                        if let Value::Object(obj) = s.to_merged_object() {
+                            map = obj;
+                        }
+                    }
+                }
+                SqlProjection::TableAll(alias) => {
+                    if let Some(seg) = sample.and_then(|s| s.find_segment(alias)) {
+                        map = seg.clone();
+                    }
                 }
             }
-            Ordering::Equal
-        });
-    }
+            out_rows.push(Value::Object(map));
+        }
 
+        if !query.order_by.is_empty() {
+            out_rows.sort_by(|a, b| {
+                for ord in &query.order_by {
+                    let va = a.get(&ord.column.column).unwrap_or(&Value::Null);
+                    let vb = b.get(&ord.column.column).unwrap_or(&Value::Null);
+                    let cmp = compare_for_sort(va, vb);
+                    if cmp != Ordering::Equal {
+                        return if ord.descending { cmp.reverse() } else { cmp };
+                    }
+                }
+                Ordering::Equal
+            });
+        }
+        out_rows
+    } else {
+        if !query.order_by.is_empty() {
+            filtered.sort_by(|a, b| {
+                for ord in &query.order_by {
+                    let va = a.get(&ord.column).unwrap_or(&Value::Null);
+                    let vb = b.get(&ord.column).unwrap_or(&Value::Null);
+                    let cmp = compare_for_sort(va, vb);
+                    if cmp != Ordering::Equal {
+                        return if ord.descending { cmp.reverse() } else { cmp };
+                    }
+                }
+                Ordering::Equal
+            });
+        }
+        let mut out_rows = Vec::with_capacity(filtered.len());
+        for row in filtered {
+            let projected = match &query.projection {
+                SqlProjection::All => row.to_merged_object(),
+                SqlProjection::TableAll(alias) => Value::Object(
+                    row.find_segment(alias)
+                        .cloned()
+                        .unwrap_or_default(),
+                ),
+                SqlProjection::Columns(cols) => {
+                    let mut map = Map::new();
+                    for col in cols {
+                        let key = col
+                            .output_alias
+                            .as_deref()
+                            .unwrap_or(col.column.as_str())
+                            .to_string();
+                        let val = row.get(col).cloned().unwrap_or(Value::Null);
+                        map.insert(key, val);
+                    }
+                    Value::Object(map)
+                }
+                SqlProjection::Items(_) => unreachable!(),
+            };
+            out_rows.push(projected);
+        }
+        out_rows
+    };
+
+    let total_matched = projected_all.len() as u64;
     let offset = usize::try_from(query.offset.unwrap_or(0)).unwrap_or(usize::MAX);
     let limit = query
         .limit
         .map(|l| usize::try_from(l).unwrap_or(usize::MAX))
         .unwrap_or(usize::MAX);
 
-    let mut out = Vec::new();
-    for row in filtered.into_iter().skip(offset).take(limit) {
-        let projected = match &query.projection {
-            SqlProjection::All => row.to_merged_object(),
-            SqlProjection::TableAll(alias) => Value::Object(
-                row.find_segment(alias)
-                    .cloned()
-                    .ok_or_else(|| {
-                        LiveSqlError::SchemaMismatch(format!(
-                            "Unknown table or alias '{alias}' in SELECT {alias}.*"
-                        ))
-                    })?,
-            ),
-            SqlProjection::Columns(cols) => {
-                let mut map = Map::new();
-                for col in cols {
-                    let key = col
-                        .output_alias
-                        .as_deref()
-                        .unwrap_or(col.column.as_str())
-                        .to_string();
-                    let val = row.get(col).cloned().unwrap_or(Value::Null);
-                    map.insert(key, val);
-                }
-                Value::Object(map)
-            }
-        };
-        out.push(projected);
-    }
+    let page_rows: Vec<Value> = projected_all
+        .drain(..)
+        .skip(offset)
+        .take(limit)
+        .collect();
+    let end_idx = (offset as u64).saturating_add(page_rows.len() as u64);
+    let has_more = end_idx < total_matched;
+    let next_offset = if has_more { Some(end_idx) } else { None };
 
-    Ok(out)
+    Ok(LiveSqlPage {
+        rows: page_rows,
+        has_more,
+        next_offset,
+        total_matched,
+        index_used,
+    })
 }
 
-pub fn execute_live_sql(
-    query: &LiveSqlQuery,
-    tables: &BTreeMap<String, Vec<Value>>,
-) -> Result<Vec<Value>, LiveSqlError> {
+fn collect_equality_filter_cols(
+    expr: &SqlExpr,
+    primary_name: &str,
+    primary_alias: Option<&str>,
+    out: &mut BTreeSet<String>,
+) {
+    let matches_primary = |col: &SqlColumnRef| match &col.table_or_alias {
+        None => true,
+        Some(q) => q == primary_name || primary_alias == Some(q.as_str()),
+    };
+    match expr {
+        SqlExpr::And(l, r) => {
+            collect_equality_filter_cols(l, primary_name, primary_alias, out);
+            collect_equality_filter_cols(r, primary_name, primary_alias, out);
+        }
+        SqlExpr::Comparison {
+            column,
+            op: SqlCompareOp::Eq,
+            ..
+        } if matches_primary(column) => {
+            out.insert(column.column.clone());
+        }
+        SqlExpr::InList {
+            column,
+            negated: false,
+            ..
+        } if matches_primary(column) => {
+            out.insert(column.column.clone());
+        }
+        _ => {}
+    }
+}
+
+/// Selects the best matching primary or secondary index from `TableAbi` for a query's `WHERE` clause.
+pub fn select_best_index(abi: &ServiceAbiSchema, query: &LiveSqlQuery) -> Option<String> {
+    let SqlSource::Table { name, alias } = &query.source else {
+        return None;
+    };
+    let table = abi.table(name)?;
+    let mut eq_cols = BTreeSet::new();
+    if let Some(expr) = &query.where_expr {
+        collect_equality_filter_cols(expr, name, alias.as_deref(), &mut eq_cols);
+    }
+    if eq_cols.contains(&table.primary_key) {
+        return Some(format!("pk:{}", table.primary_key));
+    }
+    for idx in &table.indexes {
+        if let Some(first_field) = idx.fields.first() {
+            if eq_cols.contains(first_field) {
+                return Some(idx.name.clone());
+            }
+        }
+    }
+    None
+}
+
+fn build_joined_rows<'a>(
+    query: &'a LiveSqlQuery,
+    tables: &'a BTreeMap<String, Vec<Value>>,
+) -> Result<Vec<CombinedRow<'a>>, LiveSqlError> {
     let (primary_name, primary_alias) = match &query.source {
         SqlSource::Table { name, alias } => (name.as_str(), alias.as_deref()),
         SqlSource::View { name, .. } => {
@@ -1611,13 +2063,13 @@ pub fn execute_live_sql(
     };
 
     let primary_rows = tables.get(primary_name).map(Vec::as_slice).unwrap_or(&[]);
-    let mut combined: Vec<CombinedRow<'_>> = Vec::with_capacity(primary_rows.len());
+    let mut combined: Vec<CombinedRow<'a>> = Vec::with_capacity(primary_rows.len());
     for row in primary_rows {
         let map = row.as_object().ok_or_else(|| {
             LiveSqlError::SchemaMismatch(format!("Row in '{primary_name}' must be a JSON object"))
         })?;
         combined.push(CombinedRow {
-            segments: vec![(primary_name, primary_alias, map)],
+            segments: vec![(primary_name, primary_alias, Some(map))],
         });
     }
 
@@ -1625,6 +2077,7 @@ pub fn execute_live_sql(
         let join_rows = tables.get(&join.table).map(Vec::as_slice).unwrap_or(&[]);
         let mut next = Vec::new();
         for base in &combined {
+            let mut matched_any = false;
             for rrow in join_rows {
                 let rmap = rrow.as_object().ok_or_else(|| {
                     LiveSqlError::SchemaMismatch(format!(
@@ -1633,7 +2086,7 @@ pub fn execute_live_sql(
                     ))
                 })?;
                 let mut candidate_segments = base.segments.clone();
-                candidate_segments.push((join.table.as_str(), join.alias.as_deref(), rmap));
+                candidate_segments.push((join.table.as_str(), join.alias.as_deref(), Some(rmap)));
                 let candidate = CombinedRow {
                     segments: candidate_segments,
                 };
@@ -1641,15 +2094,40 @@ pub fn execute_live_sql(
                     (candidate.get(&join.left), candidate.get(&join.right))
                 {
                     if compare_values(lv, rv) == Some(Ordering::Equal) {
+                        matched_any = true;
                         next.push(candidate);
                     }
                 }
+            }
+            if !matched_any && join.kind == SqlJoinKind::Left {
+                let mut null_segments = base.segments.clone();
+                null_segments.push((join.table.as_str(), join.alias.as_deref(), None));
+                next.push(CombinedRow {
+                    segments: null_segments,
+                });
             }
         }
         combined = next;
     }
 
-    execute_combined_rows(query, combined)
+    Ok(combined)
+}
+
+pub fn execute_live_sql_paged(
+    query: &LiveSqlQuery,
+    tables: &BTreeMap<String, Vec<Value>>,
+    abi: Option<&ServiceAbiSchema>,
+) -> Result<LiveSqlPage, LiveSqlError> {
+    let combined = build_joined_rows(query, tables)?;
+    let index_used = abi.and_then(|s| select_best_index(s, query));
+    execute_combined_rows_with_meta(query, combined, index_used)
+}
+
+pub fn execute_live_sql(
+    query: &LiveSqlQuery,
+    tables: &BTreeMap<String, Vec<Value>>,
+) -> Result<Vec<Value>, LiveSqlError> {
+    Ok(execute_live_sql_paged(query, tables, None)?.rows)
 }
 
 pub fn execute_live_sql_on_rows(
@@ -1664,16 +2142,16 @@ pub fn execute_live_sql_on_rows(
             LiveSqlError::SchemaMismatch(format!("Row in '{source_name}' must be a JSON object"))
         })?;
         combined.push(CombinedRow {
-            segments: vec![(source_name, source_alias, map)],
+            segments: vec![(source_name, source_alias, Some(map))],
         });
     }
-    execute_combined_rows(query, combined)
+    Ok(execute_combined_rows_with_meta(query, combined, None)?.rows)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::views::{TableAbi, TableVisibility, ViewAbi};
+    use crate::views::{IndexAbi, TableAbi, TableVisibility, ViewAbi};
     use serde_json::json;
 
     fn sample_abi() -> ServiceAbiSchema {
@@ -1699,6 +2177,7 @@ mod tests {
                     optional: false,
                 },
             ],
+            indexes: vec![],
         });
         abi.tables.push(TableAbi {
             name: "LeaseTable".into(),
@@ -1731,6 +2210,11 @@ mod tests {
                     optional: false,
                 },
             ],
+            indexes: vec![IndexAbi {
+                name: "idx_lease_status".into(),
+                fields: vec!["status".into()],
+                unique: false,
+            }],
         });
         abi.tables.push(TableAbi {
             name: "PrivateSettlementTable".into(),
@@ -1753,6 +2237,7 @@ mod tests {
                     optional: false,
                 },
             ],
+            indexes: vec![],
         });
         abi.views.push(ViewAbi {
             name: "mySettlements".into(),
@@ -1867,5 +2352,84 @@ mod tests {
             parse_live_sql("SELECT * FROM LeaseTable; SELECT * FROM AssetPoolTable"),
             Err(LiveSqlError::Syntax(_))
         ));
+        assert!(matches!(
+            parse_live_sql("SELECT AVG(rent_cents) FROM LeaseTable"),
+            Err(LiveSqlError::FloatProhibited(_))
+        ));
+    }
+
+    #[test]
+    fn given_left_join_aggregates_and_pagination_when_executed_then_exact_integer_results_and_index_hints_work() {
+        let abi = sample_abi();
+        let mut tables = BTreeMap::new();
+        tables.insert(
+            "AssetPoolTable".into(),
+            vec![
+                json!({"token_id": 1042, "title": "Camera Kit", "tangible_ratio_bps": 10000}),
+                json!({"token_id": 1088, "title": "Solar Inverter", "tangible_ratio_bps": 10000}),
+                json!({"token_id": 1099, "title": "Idle Tractor", "tangible_ratio_bps": 10000}),
+            ],
+        );
+        tables.insert(
+            "LeaseTable".into(),
+            vec![
+                json!({"id": 1, "token_id": 1042, "lessee": "alice", "rent_cents": 18000, "status": "ACTIVE"}),
+                json!({"id": 2, "token_id": 1042, "lessee": "bob", "rent_cents": 12000, "status": "ACTIVE"}),
+                json!({"id": 3, "token_id": 1088, "lessee": "carol", "rent_cents": 25000, "status": "GRACE"}),
+            ],
+        );
+
+        // LEFT JOIN preserves unmatched AssetPoolTable row with null right-hand columns
+        let lj = parse_live_sql(
+            "SELECT p.token_id, p.title, l.lessee \
+             FROM AssetPoolTable p \
+             LEFT JOIN LeaseTable l ON p.token_id = l.token_id \
+             ORDER BY p.token_id ASC",
+        )
+        .unwrap();
+        authorize_live_sql(&abi, &lj, "alice").unwrap();
+        let lj_rows = execute_live_sql(&lj, &tables).unwrap();
+        assert_eq!(lj_rows.len(), 4);
+        assert_eq!(lj_rows[3]["token_id"], 1099);
+        assert!(lj_rows[3]["lessee"].is_null());
+
+        // LEFT JOIN against private table still rejected with 403
+        let bad_lj = parse_live_sql(
+            "SELECT p.token_id FROM AssetPoolTable p LEFT JOIN PrivateSettlementTable s ON p.token_id = s.id",
+        )
+        .unwrap();
+        assert_eq!(authorize_live_sql(&abi, &bad_lj, "alice").unwrap_err().status_code(), 403);
+
+        // GROUP BY + COUNT(*) + SUM(rent_cents) + MIN + MAX
+        let agg_q = parse_live_sql(
+            "SELECT status, COUNT(*) AS lease_count, SUM(rent_cents) AS total_rent, MAX(rent_cents) AS max_rent \
+             FROM LeaseTable \
+             GROUP BY status \
+             ORDER BY total_rent DESC",
+        )
+        .unwrap();
+        authorize_live_sql(&abi, &agg_q, "alice").unwrap();
+        let agg_rows = execute_live_sql(&agg_q, &tables).unwrap();
+        assert_eq!(agg_rows.len(), 2);
+        assert_eq!(agg_rows[0]["status"], "ACTIVE");
+        assert_eq!(agg_rows[0]["lease_count"], 2);
+        assert_eq!(agg_rows[0]["total_rent"], 30000);
+        assert_eq!(agg_rows[0]["max_rent"], 18000);
+
+        // SUM on string column rejected
+        let bad_sum = parse_live_sql("SELECT SUM(status) FROM LeaseTable").unwrap();
+        assert!(authorize_live_sql(&abi, &bad_sum, "alice").is_err());
+
+        // Pagination metadata + secondary index hint
+        let paged_q = parse_live_sql(
+            "SELECT id, rent_cents FROM LeaseTable WHERE status = 'ACTIVE' ORDER BY id ASC LIMIT 1 OFFSET 0",
+        )
+        .unwrap();
+        let page = execute_live_sql_paged(&paged_q, &tables, Some(&abi)).unwrap();
+        assert_eq!(page.rows.len(), 1);
+        assert!(page.has_more);
+        assert_eq!(page.next_offset, Some(1));
+        assert_eq!(page.total_matched, 2);
+        assert_eq!(page.index_used.as_deref(), Some("idx_lease_status"));
     }
 }
