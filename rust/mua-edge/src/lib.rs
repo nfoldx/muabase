@@ -11,12 +11,25 @@
 //!    explicitly tagged `trustTier = "OPAQUE"` (`ephemeral: true, verifiable: false`)
 //!    with zero contention on `CowArt`, `DwalEngine`, or `PinnedStatePool`.
 
+pub mod delivery;
+pub use delivery::{
+    dispatch_email_envelope, dispatch_webhook_delivery, handle_sse_diff_proof_frame,
+    parse_anchored_diff_proof_json, post_json_http, run_cron_tick, run_webhook_retry_tick,
+    spawn_cron_worker, spawn_sse_tailer, spawn_webhook_retry_worker, DeadLetterWebhookRecord,
+    PendingWebhookDelivery, RetryOutcome, WebhookRetryQueue,
+};
+
 use axum::{
-    extract::{Query, State},
+    extract::{
+        ws::{Message, WebSocket, WebSocketUpgrade},
+        Query, State,
+    },
     http::StatusCode,
+    response::IntoResponse,
     routing::{get, post},
     Json, Router,
 };
+use futures_util::{SinkExt, StreamExt};
 use mua_replica::{ReplicaError, ReplicaIngestor};
 use muabase_core::{sha256_bytes, to_hex};
 use serde::{Deserialize, Serialize};
@@ -25,7 +38,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::broadcast;
 use veritrie::{checksum_to_hex, AnchoredDiffProof, ArtRoot, DiffOp};
 
@@ -133,6 +148,14 @@ impl WebhookEngine {
 
     pub fn delivered_count(&self) -> usize {
         self.delivered_keys.len()
+    }
+
+    pub fn max_retries_for(&self, subscription_id: &str) -> u32 {
+        self.subscriptions
+            .iter()
+            .find(|s| s.id == subscription_id)
+            .map(|s| s.max_retries)
+            .unwrap_or_else(default_max_retries)
     }
 
     pub fn register_subscription(&mut self, sub: WebhookSubscription) -> Result<(), String> {
@@ -485,6 +508,16 @@ pub fn presign_s3_put_url(req: &S3PresignRequest) -> Result<S3PresignedUpload, S
 // 4. Isolated Ephemeral Realtime Presence & Broadcast (TrustTier::Opaque)
 // ---------------------------------------------------------------------------
 
+pub const DEFAULT_MAX_MESSAGE_BYTES: usize = 16 * 1024;
+pub const DEFAULT_ROOM_CHANNEL_CAPACITY: usize = 128;
+
+fn current_unix_sec() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PresenceMember {
@@ -505,28 +538,403 @@ pub struct EphemeralBroadcastEnvelope {
     pub trust_tier: String,
 }
 
+/// Outbound WebSocket frame emitted by the isolated `OPAQUE` realtime room hub.
+/// Every constructor hard-tags `ephemeral: true, verifiable: false, trustTier: "OPAQUE"`
+/// so UIs can never confuse ephemeral frames with `veritrie.diff_proof.v1` committed state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EphemeralWsFrame {
+    #[serde(rename = "type")]
+    pub frame_type: String,
+    pub room: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub member_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sender: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub event: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub payload: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    pub ephemeral: bool,
+    pub verifiable: bool,
+    pub trust_tier: String,
+}
+
+impl EphemeralWsFrame {
+    fn base(frame_type: &str, room: &str) -> Self {
+        Self {
+            frame_type: frame_type.into(),
+            room: room.into(),
+            member_id: None,
+            sender: None,
+            event: None,
+            state: None,
+            payload: None,
+            error: None,
+            ephemeral: true,
+            verifiable: false,
+            trust_tier: "OPAQUE".into(),
+        }
+    }
+
+    pub fn presence_join(room: &str, member_id: &str, state: Value) -> Self {
+        let mut frame = Self::base("presence_join", room);
+        frame.member_id = Some(member_id.into());
+        frame.state = Some(state);
+        frame
+    }
+
+    pub fn presence_update(room: &str, member_id: &str, state: Value) -> Self {
+        let mut frame = Self::base("presence_update", room);
+        frame.member_id = Some(member_id.into());
+        frame.state = Some(state);
+        frame
+    }
+
+    pub fn presence_leave(room: &str, member_id: &str) -> Self {
+        let mut frame = Self::base("presence_leave", room);
+        frame.member_id = Some(member_id.into());
+        frame
+    }
+
+    pub fn broadcast(room: &str, event: &str, sender: &str, payload: Value) -> Self {
+        let mut frame = Self::base("broadcast", room);
+        frame.event = Some(event.into());
+        frame.sender = Some(sender.into());
+        frame.payload = Some(payload);
+        frame
+    }
+
+    pub fn error(room: &str, message: impl Into<String>) -> Self {
+        let mut frame = Self::base("error", room);
+        frame.error = Some(message.into());
+        frame
+    }
+}
+
+struct TrackedMember {
+    member: PresenceMember,
+    connection_id: Option<u64>,
+}
+
+struct RoomState {
+    members: BTreeMap<String, TrackedMember>,
+    bus: broadcast::Sender<EphemeralWsFrame>,
+}
+
+impl RoomState {
+    fn new(channel_capacity: usize) -> Self {
+        let (bus, _) = broadcast::channel(channel_capacity.max(1));
+        Self {
+            members: BTreeMap::new(),
+            bus,
+        }
+    }
+}
+
 pub struct PresenceBroadcastHub {
     max_rooms: usize,
     max_members_per_room: usize,
     presence_ttl_sec: u64,
-    rooms: RwLock<BTreeMap<String, BTreeMap<String, PresenceMember>>>,
-    bus: broadcast::Sender<EphemeralBroadcastEnvelope>,
+    max_message_bytes: usize,
+    room_channel_capacity: usize,
+    next_conn_id: AtomicU64,
+    rooms: RwLock<BTreeMap<String, RoomState>>,
 }
 
 impl PresenceBroadcastHub {
     pub fn new(max_rooms: usize, max_members_per_room: usize, presence_ttl_sec: u64) -> Self {
-        let (tx, _) = broadcast::channel(256);
         Self {
             max_rooms,
             max_members_per_room,
             presence_ttl_sec,
+            max_message_bytes: DEFAULT_MAX_MESSAGE_BYTES,
+            room_channel_capacity: DEFAULT_ROOM_CHANNEL_CAPACITY,
+            next_conn_id: AtomicU64::new(1),
             rooms: RwLock::new(BTreeMap::new()),
-            bus: tx,
         }
     }
 
-    pub fn subscribe(&self) -> broadcast::Receiver<EphemeralBroadcastEnvelope> {
-        self.bus.subscribe()
+    pub fn with_max_message_bytes(mut self, max_message_bytes: usize) -> Self {
+        self.max_message_bytes = max_message_bytes.max(64);
+        self
+    }
+
+    pub fn with_room_channel_capacity(mut self, capacity: usize) -> Self {
+        self.room_channel_capacity = capacity.max(1);
+        self
+    }
+
+    pub fn max_message_bytes(&self) -> usize {
+        self.max_message_bytes
+    }
+
+    pub fn presence_ttl_sec(&self) -> u64 {
+        self.presence_ttl_sec
+    }
+
+    pub fn room_count(&self) -> usize {
+        self.rooms.read().unwrap().len()
+    }
+
+    /// Subscribes strictly to a single room's bounded broadcast channel (zero cross-room fan-out).
+    pub fn subscribe_room(&self, room: &str) -> Result<broadcast::Receiver<EphemeralWsFrame>, String> {
+        let room_key = room.trim();
+        if room_key.is_empty() {
+            return Err("room must be non-empty".into());
+        }
+        let mut rooms = self.rooms.write().unwrap();
+        if !rooms.contains_key(room_key) && rooms.len() >= self.max_rooms {
+            return Err(format!("Exceeded max_rooms ({})", self.max_rooms));
+        }
+        let capacity = self.room_channel_capacity;
+        let state = rooms
+            .entry(room_key.to_string())
+            .or_insert_with(|| RoomState::new(capacity));
+        Ok(state.bus.subscribe())
+    }
+
+    /// Non-mutating capacity check performed before accepting a WebSocket upgrade.
+    pub fn check_join_capacity(&self, room: &str, member_id: &str) -> Result<(), String> {
+        let room_key = room.trim();
+        let member_key = member_id.trim();
+        if room_key.is_empty() || member_key.is_empty() {
+            return Err("room and member_id must be non-empty".into());
+        }
+        let now_sec = current_unix_sec();
+        let rooms = self.rooms.read().unwrap();
+        match rooms.get(room_key) {
+            Some(room_state) => {
+                let active_members = room_state
+                    .members
+                    .values()
+                    .filter(|t| now_sec.saturating_sub(t.member.updated_at_sec) < self.presence_ttl_sec)
+                    .count();
+                let already_active = room_state
+                    .members
+                    .get(member_key)
+                    .map(|t| now_sec.saturating_sub(t.member.updated_at_sec) < self.presence_ttl_sec)
+                    .unwrap_or(false);
+                if !already_active && active_members >= self.max_members_per_room {
+                    return Err(format!(
+                        "Room '{room_key}' exceeded max_members_per_room ({})",
+                        self.max_members_per_room
+                    ));
+                }
+            }
+            None => {
+                if rooms.len() >= self.max_rooms {
+                    return Err(format!("Exceeded max_rooms ({})", self.max_rooms));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Atomically joins a WebSocket member into `room`, enforces `max_rooms` and
+    /// `max_members_per_room`, subscribes to the room's isolated broadcast channel,
+    /// and emits a `presence_join` frame.
+    pub fn join_ws_member(
+        &self,
+        room: &str,
+        member_id: &str,
+        initial_state: Value,
+        now_sec: u64,
+    ) -> Result<(u64, broadcast::Receiver<EphemeralWsFrame>), String> {
+        let room_key = room.trim();
+        let member_key = member_id.trim();
+        if room_key.is_empty() || member_key.is_empty() {
+            return Err("room and member_id must be non-empty".into());
+        }
+        let mut rooms = self.rooms.write().unwrap();
+        if let Some(existing_room) = rooms.get_mut(room_key) {
+            Self::evict_expired_locked(room_key, existing_room, self.presence_ttl_sec, now_sec);
+        }
+        if !rooms.contains_key(room_key) && rooms.len() >= self.max_rooms {
+            return Err(format!("Exceeded max_rooms ({})", self.max_rooms));
+        }
+        let capacity = self.room_channel_capacity;
+        let room_state = rooms
+            .entry(room_key.to_string())
+            .or_insert_with(|| RoomState::new(capacity));
+        if !room_state.members.contains_key(member_key)
+            && room_state.members.len() >= self.max_members_per_room
+        {
+            return Err(format!(
+                "Room '{room_key}' exceeded max_members_per_room ({})",
+                self.max_members_per_room
+            ));
+        }
+        let conn_id = self.next_conn_id.fetch_add(1, Ordering::Relaxed);
+        room_state.members.insert(
+            member_key.to_string(),
+            TrackedMember {
+                member: PresenceMember {
+                    member_id: member_key.to_string(),
+                    state: initial_state.clone(),
+                    updated_at_sec: now_sec,
+                },
+                connection_id: Some(conn_id),
+            },
+        );
+        let rx = room_state.bus.subscribe();
+        let _ = room_state
+            .bus
+            .send(EphemeralWsFrame::presence_join(room_key, member_key, initial_state));
+        Ok((conn_id, rx))
+    }
+
+    /// Updates a connected WebSocket member's presence state and broadcasts `presence_update`.
+    pub fn update_ws_presence(
+        &self,
+        room: &str,
+        member_id: &str,
+        connection_id: u64,
+        state: Value,
+        now_sec: u64,
+    ) -> Result<EphemeralWsFrame, String> {
+        let room_key = room.trim();
+        let member_key = member_id.trim();
+        let mut rooms = self.rooms.write().unwrap();
+        let Some(room_state) = rooms.get_mut(room_key) else {
+            return Err(format!("Room '{room_key}' does not exist"));
+        };
+        let Some(tracked) = room_state.members.get_mut(member_key) else {
+            return Err(format!("Member '{member_key}' is not present in room '{room_key}'"));
+        };
+        if tracked.connection_id == Some(connection_id) || tracked.connection_id.is_none() {
+            tracked.member.state = state.clone();
+            tracked.member.updated_at_sec = now_sec;
+            tracked.connection_id = Some(connection_id);
+        }
+        let frame = EphemeralWsFrame::presence_update(room_key, member_key, state);
+        let _ = room_state.bus.send(frame.clone());
+        Ok(frame)
+    }
+
+    /// Refreshes a connected WebSocket member's heartbeat timestamp (and optional state).
+    pub fn heartbeat_ws_presence(
+        &self,
+        room: &str,
+        member_id: &str,
+        connection_id: u64,
+        state: Option<Value>,
+        now_sec: u64,
+    ) -> Result<Option<EphemeralWsFrame>, String> {
+        let room_key = room.trim();
+        let member_key = member_id.trim();
+        let mut rooms = self.rooms.write().unwrap();
+        let Some(room_state) = rooms.get_mut(room_key) else {
+            return Err(format!("Room '{room_key}' does not exist"));
+        };
+        let Some(tracked) = room_state.members.get_mut(member_key) else {
+            return Err(format!("Member '{member_key}' is not present in room '{room_key}'"));
+        };
+        if tracked.connection_id == Some(connection_id) || tracked.connection_id.is_none() {
+            tracked.member.updated_at_sec = now_sec;
+            if let Some(new_state) = state {
+                tracked.member.state = new_state.clone();
+                let frame = EphemeralWsFrame::presence_update(room_key, member_key, new_state);
+                let _ = room_state.bus.send(frame.clone());
+                return Ok(Some(frame));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Evicts a WebSocket member on disconnect (guarded by `connection_id` so reconnects
+    /// are never clobbered by a previous socket's teardown) and emits `presence_leave`.
+    pub fn leave_ws_member(&self, room: &str, member_id: &str, connection_id: u64) -> bool {
+        let room_key = room.trim();
+        let member_key = member_id.trim();
+        let mut rooms = self.rooms.write().unwrap();
+        let mut removed = false;
+        let mut prune_room = false;
+        if let Some(room_state) = rooms.get_mut(room_key) {
+            let matches_conn = room_state
+                .members
+                .get(member_key)
+                .map(|t| t.connection_id == Some(connection_id))
+                .unwrap_or(false);
+            if matches_conn {
+                room_state.members.remove(member_key);
+                let _ = room_state
+                    .bus
+                    .send(EphemeralWsFrame::presence_leave(room_key, member_key));
+                removed = true;
+            }
+            if room_state.members.is_empty() && room_state.bus.receiver_count() == 0 {
+                prune_room = true;
+            }
+        }
+        if prune_room {
+            rooms.remove(room_key);
+        }
+        removed
+    }
+
+    fn evict_expired_locked(
+        room_key: &str,
+        room_state: &mut RoomState,
+        ttl: u64,
+        now_sec: u64,
+    ) -> Vec<String> {
+        let expired: Vec<String> = room_state
+            .members
+            .iter()
+            .filter(|(_, t)| now_sec.saturating_sub(t.member.updated_at_sec) >= ttl)
+            .map(|(k, _)| k.clone())
+            .collect();
+        for member_key in &expired {
+            room_state.members.remove(member_key);
+            let _ = room_state
+                .bus
+                .send(EphemeralWsFrame::presence_leave(room_key, member_key));
+        }
+        expired
+    }
+
+    /// Evicts TTL-expired members in a single room, emitting `presence_leave` for each.
+    pub fn evict_expired_in_room(&self, room: &str, now_sec: u64) -> Vec<String> {
+        let room_key = room.trim();
+        let mut rooms = self.rooms.write().unwrap();
+        let mut evicted = Vec::new();
+        let mut prune_room = false;
+        if let Some(room_state) = rooms.get_mut(room_key) {
+            evicted = Self::evict_expired_locked(room_key, room_state, self.presence_ttl_sec, now_sec);
+            if room_state.members.is_empty() && room_state.bus.receiver_count() == 0 {
+                prune_room = true;
+            }
+        }
+        if prune_room {
+            rooms.remove(room_key);
+        }
+        evicted
+    }
+
+    /// Evicts TTL-expired members across all rooms, emitting `presence_leave` for each.
+    pub fn evict_expired_presence(&self, now_sec: u64) -> Vec<(String, String)> {
+        let mut rooms = self.rooms.write().unwrap();
+        let mut all_evicted = Vec::new();
+        let mut empty_rooms = Vec::new();
+        for (room_key, room_state) in rooms.iter_mut() {
+            let evicted =
+                Self::evict_expired_locked(room_key, room_state, self.presence_ttl_sec, now_sec);
+            for m in evicted {
+                all_evicted.push((room_key.clone(), m));
+            }
+            if room_state.members.is_empty() && room_state.bus.receiver_count() == 0 {
+                empty_rooms.push(room_key.clone());
+            }
+        }
+        for room_key in empty_rooms {
+            rooms.remove(&room_key);
+        }
+        all_evicted
     }
 
     pub fn track_presence(
@@ -545,32 +953,55 @@ impl PresenceBroadcastHub {
         if !rooms.contains_key(room_key) && rooms.len() >= self.max_rooms {
             return Err(format!("Exceeded max_rooms ({})", self.max_rooms));
         }
-        let members = rooms.entry(room_key.to_string()).or_default();
-        if !members.contains_key(member_key) && members.len() >= self.max_members_per_room {
+        let capacity = self.room_channel_capacity;
+        let room_state = rooms
+            .entry(room_key.to_string())
+            .or_insert_with(|| RoomState::new(capacity));
+        if !room_state.members.contains_key(member_key)
+            && room_state.members.len() >= self.max_members_per_room
+        {
             return Err(format!(
                 "Room '{room_key}' exceeded max_members_per_room ({})",
                 self.max_members_per_room
             ));
         }
-        members.insert(
+        let is_new = !room_state.members.contains_key(member_key);
+        room_state.members.insert(
             member_key.to_string(),
-            PresenceMember {
-                member_id: member_key.to_string(),
-                state,
-                updated_at_sec: now_sec,
+            TrackedMember {
+                member: PresenceMember {
+                    member_id: member_key.to_string(),
+                    state: state.clone(),
+                    updated_at_sec: now_sec,
+                },
+                connection_id: None,
             },
         );
-        Ok(members.len())
+        let frame = if is_new {
+            EphemeralWsFrame::presence_join(room_key, member_key, state)
+        } else {
+            EphemeralWsFrame::presence_update(room_key, member_key, state)
+        };
+        let _ = room_state.bus.send(frame);
+        Ok(room_state.members.len())
     }
 
     pub fn list_presence(&self, room: &str, now_sec: u64) -> Vec<PresenceMember> {
+        let room_key = room.trim();
         let mut rooms = self.rooms.write().unwrap();
-        let Some(members) = rooms.get_mut(room.trim()) else {
+        let Some(room_state) = rooms.get_mut(room_key) else {
             return Vec::new();
         };
-        let ttl = self.presence_ttl_sec;
-        members.retain(|_, m| now_sec.saturating_sub(m.updated_at_sec) < ttl);
-        members.values().cloned().collect()
+        Self::evict_expired_locked(room_key, room_state, self.presence_ttl_sec, now_sec);
+        let members = room_state
+            .members
+            .values()
+            .map(|t| t.member.clone())
+            .collect();
+        if room_state.members.is_empty() && room_state.bus.receiver_count() == 0 {
+            rooms.remove(room_key);
+        }
+        members
     }
 
     pub fn broadcast(
@@ -580,19 +1011,35 @@ impl PresenceBroadcastHub {
         sender: &str,
         payload: Value,
     ) -> Result<EphemeralBroadcastEnvelope, String> {
-        if room.trim().is_empty() || event.trim().is_empty() {
+        let room_key = room.trim();
+        let event_key = event.trim();
+        let sender_key = sender.trim();
+        if room_key.is_empty() || event_key.is_empty() {
             return Err("room and event must be non-empty".into());
         }
+        let payload_bytes = serde_json::to_vec(&payload)
+            .map(|v| v.len())
+            .unwrap_or(usize::MAX);
+        if payload_bytes > self.max_message_bytes {
+            return Err(format!(
+                "Payload exceeds max_message_bytes ({})",
+                self.max_message_bytes
+            ));
+        }
         let env = EphemeralBroadcastEnvelope {
-            room: room.trim().into(),
-            event: event.trim().into(),
-            sender: sender.trim().into(),
-            payload,
+            room: room_key.into(),
+            event: event_key.into(),
+            sender: sender_key.into(),
+            payload: payload.clone(),
             ephemeral: true,
             verifiable: false,
             trust_tier: "OPAQUE".into(),
         };
-        let _ = self.bus.send(env.clone());
+        let frame = EphemeralWsFrame::broadcast(room_key, event_key, sender_key, payload);
+        let rooms = self.rooms.read().unwrap();
+        if let Some(room_state) = rooms.get(room_key) {
+            let _ = room_state.bus.send(frame);
+        }
         Ok(env)
     }
 }
@@ -604,6 +1051,9 @@ impl PresenceBroadcastHub {
 pub struct EdgeState {
     pub realtime: PresenceBroadcastHub,
     pub webhooks: Mutex<WebhookEngine>,
+    pub retry_queue: Mutex<WebhookRetryQueue>,
+    pub cron: Mutex<CronScheduler>,
+    pub email_endpoint: Option<String>,
     pub s3_credentials: Option<S3ServerCredentials>,
 }
 
@@ -612,6 +1062,9 @@ impl Default for EdgeState {
         Self {
             realtime: PresenceBroadcastHub::new(256, 512, 30),
             webhooks: Mutex::new(WebhookEngine::from_snapshot(ArtRoot::empty(), 0)),
+            retry_queue: Mutex::new(WebhookRetryQueue::default()),
+            cron: Mutex::new(CronScheduler::default()),
+            email_endpoint: None,
             s3_credentials: None,
         }
     }
@@ -705,6 +1158,64 @@ async fn register_webhook_handler(
     Ok(Json(json!({ "registered": true, "id": sub_id, "trustTier": "AUDITABLE" })))
 }
 
+async fn webhook_stats_handler(State(state): State<Arc<EdgeState>>) -> Json<Value> {
+    let delivered = state.webhooks.lock().unwrap().delivered_count();
+    let rq = state.retry_queue.lock().unwrap();
+    Json(json!({
+        "deliveredCount": delivered,
+        "pendingRetries": rq.pending_count(),
+        "deadLetterCount": rq.dead_letter_count(),
+        "trustTier": "AUDITABLE",
+    }))
+}
+
+async fn register_cron_job_handler(
+    State(state): State<Arc<EdgeState>>,
+    Json(job): Json<CronJob>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let id = job.id.clone();
+    state
+        .cron
+        .lock()
+        .unwrap()
+        .add_job(job)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(json!({ "registered": true, "id": id, "trustTier": "OUTER_EDGE" })))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EmailDispatchRequest {
+    template_id: String,
+    recipient_commitment_hex: String,
+    provider: String,
+    event_id: String,
+}
+
+async fn dispatch_email_handler(
+    State(state): State<Arc<EdgeState>>,
+    Json(req): Json<EmailDispatchRequest>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let envelope = build_email_dispatch_envelope(
+        &req.template_id,
+        &req.recipient_commitment_hex,
+        &req.provider,
+        &req.event_id,
+    )
+    .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    let mut delivered = false;
+    if let Some(endpoint) = state.email_endpoint.as_deref() {
+        dispatch_email_envelope(endpoint, &envelope, Duration::from_secs(5))
+            .await
+            .map_err(|e| (StatusCode::BAD_GATEWAY, e))?;
+        delivered = true;
+    }
+    Ok(Json(json!({
+        "delivered": delivered,
+        "envelope": envelope,
+    })))
+}
+
 async fn presence_handler(
     State(state): State<Arc<EdgeState>>,
     Query(q): Query<PresenceQuery>,
@@ -730,16 +1241,291 @@ async fn broadcast_handler(
         .map_err(|e| (StatusCode::BAD_REQUEST, e))
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RealtimeWsQuery {
+    room: String,
+    member_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum InboundWsFrame {
+    PresenceUpdate {
+        state: Value,
+    },
+    Broadcast {
+        event: String,
+        payload: Value,
+    },
+    Heartbeat {
+        #[serde(default)]
+        state: Option<Value>,
+    },
+}
+
+struct PresenceLeaveGuard {
+    state: Arc<EdgeState>,
+    room: String,
+    member_id: String,
+    connection_id: u64,
+}
+
+impl Drop for PresenceLeaveGuard {
+    fn drop(&mut self) {
+        self.state
+            .realtime
+            .leave_ws_member(&self.room, &self.member_id, self.connection_id);
+    }
+}
+
+async fn realtime_ws_handler(
+    ws: WebSocketUpgrade,
+    State(state): State<Arc<EdgeState>>,
+    Query(q): Query<RealtimeWsQuery>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let room = q.room.trim().to_string();
+    let member_id = q.member_id.trim().to_string();
+    if room.is_empty() || member_id.is_empty() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "room and memberId query parameters must be non-empty".into(),
+        ));
+    }
+    state
+        .realtime
+        .check_join_capacity(&room, &member_id)
+        .map_err(|e| (StatusCode::TOO_MANY_REQUESTS, e))?;
+
+    // Hard socket-level memory ceiling (2x configured max_message_bytes, at least 64 KiB)
+    // so oversized inbound frames can be cleanly rejected with an OPAQUE error frame without
+    // allowing unbounded memory allocation on gigantic frames.
+    let hard_frame_cap = state
+        .realtime
+        .max_message_bytes()
+        .saturating_mul(2)
+        .max(64 * 1024);
+
+    Ok(ws
+        .max_message_size(hard_frame_cap)
+        .max_frame_size(hard_frame_cap)
+        .on_upgrade(move |socket| handle_realtime_ws(socket, state, room, member_id)))
+}
+
+async fn handle_realtime_ws(
+    socket: WebSocket,
+    state: Arc<EdgeState>,
+    room: String,
+    member_id: String,
+) {
+    let (mut ws_tx, mut ws_rx) = socket.split();
+    let (conn_id, room_rx) = match state.realtime.join_ws_member(
+        &room,
+        &member_id,
+        json!({}),
+        current_unix_sec(),
+    ) {
+        Ok(res) => res,
+        Err(err) => {
+            let err_frame = EphemeralWsFrame::error(&room, err);
+            if let Ok(text) = serde_json::to_string(&err_frame) {
+                let _ = ws_tx.send(Message::Text(text)).await;
+            }
+            let _ = ws_tx.send(Message::Close(None)).await;
+            return;
+        }
+    };
+
+    let _leave_guard = PresenceLeaveGuard {
+        state: state.clone(),
+        room: room.clone(),
+        member_id: member_id.clone(),
+        connection_id: conn_id,
+    };
+
+    // Move `room_rx` into an inner block so it drops BEFORE `_leave_guard`, allowing
+    // `leave_ws_member` to observe `receiver_count() == 0` and immediately prune empty rooms.
+    let mut room_rx = room_rx;
+    {
+        let max_bytes = state.realtime.max_message_bytes();
+        let sweep_secs = (state.realtime.presence_ttl_sec() / 2).clamp(1, 10);
+        let mut ttl_interval = tokio::time::interval(Duration::from_secs(sweep_secs));
+        ttl_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        // Consume the immediate first tick so we don't sweep at t=0.
+        ttl_interval.tick().await;
+
+        loop {
+            tokio::select! {
+                biased;
+                recv = room_rx.recv() => {
+                    match recv {
+                        Ok(frame) => {
+                            if let Ok(text) = serde_json::to_string(&frame) {
+                                if ws_tx.send(Message::Text(text)).await.is_err() {
+                                    break;
+                                }
+                            }
+                        }
+                        Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                            let notice = EphemeralWsFrame::error(
+                                &room,
+                                format!("Dropped {skipped} lagged ephemeral frames"),
+                            );
+                            if let Ok(text) = serde_json::to_string(&notice) {
+                                if ws_tx.send(Message::Text(text)).await.is_err() {
+                                    break;
+                                }
+                            }
+                        }
+                        Err(broadcast::error::RecvError::Closed) => break,
+                    }
+                }
+                incoming = ws_rx.next() => {
+                    match incoming {
+                        Some(Ok(Message::Text(text))) => {
+                            if text.len() > max_bytes {
+                                let err_frame = EphemeralWsFrame::error(
+                                    &room,
+                                    format!("Message exceeds max_message_bytes ({max_bytes})"),
+                                );
+                                if let Ok(raw) = serde_json::to_string(&err_frame) {
+                                    if ws_tx.send(Message::Text(raw)).await.is_err() {
+                                        break;
+                                    }
+                                }
+                                continue;
+                            }
+                            match serde_json::from_str::<InboundWsFrame>(&text) {
+                                Ok(InboundWsFrame::PresenceUpdate { state: new_state }) => {
+                                    if let Err(err) = state.realtime.update_ws_presence(
+                                        &room,
+                                        &member_id,
+                                        conn_id,
+                                        new_state,
+                                        current_unix_sec(),
+                                    ) {
+                                        let err_frame = EphemeralWsFrame::error(&room, err);
+                                        if let Ok(raw) = serde_json::to_string(&err_frame) {
+                                            if ws_tx.send(Message::Text(raw)).await.is_err() {
+                                                break;
+                                            }
+                                        }
+                                    }
+                                }
+                                Ok(InboundWsFrame::Heartbeat { state: maybe_state }) => {
+                                    if let Err(err) = state.realtime.heartbeat_ws_presence(
+                                        &room,
+                                        &member_id,
+                                        conn_id,
+                                        maybe_state,
+                                        current_unix_sec(),
+                                    ) {
+                                        let err_frame = EphemeralWsFrame::error(&room, err);
+                                        if let Ok(raw) = serde_json::to_string(&err_frame) {
+                                            if ws_tx.send(Message::Text(raw)).await.is_err() {
+                                                break;
+                                            }
+                                        }
+                                    }
+                                }
+                                Ok(InboundWsFrame::Broadcast { event, payload }) => {
+                                    let _ = state.realtime.heartbeat_ws_presence(
+                                        &room,
+                                        &member_id,
+                                        conn_id,
+                                        None,
+                                        current_unix_sec(),
+                                    );
+                                    if let Err(err) = state.realtime.broadcast(
+                                        &room,
+                                        &event,
+                                        &member_id,
+                                        payload,
+                                    ) {
+                                        let err_frame = EphemeralWsFrame::error(&room, err);
+                                        if let Ok(raw) = serde_json::to_string(&err_frame) {
+                                            if ws_tx.send(Message::Text(raw)).await.is_err() {
+                                                break;
+                                            }
+                                        }
+                                    }
+                                }
+                                Err(err) => {
+                                    let err_frame = EphemeralWsFrame::error(
+                                        &room,
+                                        format!("Invalid ephemeral frame: {err}"),
+                                    );
+                                    if let Ok(raw) = serde_json::to_string(&err_frame) {
+                                        if ws_tx.send(Message::Text(raw)).await.is_err() {
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Some(Ok(Message::Binary(bin))) => {
+                            let msg = if bin.len() > max_bytes {
+                                format!("Message exceeds max_message_bytes ({max_bytes})")
+                            } else {
+                                "Binary frames are not supported; send UTF-8 JSON text frames".into()
+                            };
+                            let err_frame = EphemeralWsFrame::error(&room, msg);
+                            if let Ok(raw) = serde_json::to_string(&err_frame) {
+                                if ws_tx.send(Message::Text(raw)).await.is_err() {
+                                    break;
+                                }
+                            }
+                        }
+                        Some(Ok(Message::Ping(data))) => {
+                            let _ = state.realtime.heartbeat_ws_presence(
+                                &room,
+                                &member_id,
+                                conn_id,
+                                None,
+                                current_unix_sec(),
+                            );
+                            if ws_tx.send(Message::Pong(data)).await.is_err() {
+                                break;
+                            }
+                        }
+                        Some(Ok(Message::Pong(_))) => {
+                            let _ = state.realtime.heartbeat_ws_presence(
+                                &room,
+                                &member_id,
+                                conn_id,
+                                None,
+                                current_unix_sec(),
+                            );
+                        }
+                        Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
+                    }
+                }
+                _ = ttl_interval.tick() => {
+                    let evicted = state.realtime.evict_expired_in_room(&room, current_unix_sec());
+                    if evicted.iter().any(|m| m == &member_id) {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    drop(room_rx);
+}
+
 pub fn build_edge_router(state: Arc<EdgeState>) -> Router {
     Router::new()
         .route("/edge/status", get(edge_status_handler))
         .route("/edge/presign", post(presign_handler))
         .route("/edge/webhooks/subscriptions", post(register_webhook_handler))
+        .route("/edge/webhooks/stats", get(webhook_stats_handler))
+        .route("/edge/cron/jobs", post(register_cron_job_handler))
+        .route("/edge/email/dispatch", post(dispatch_email_handler))
         .route(
             "/edge/realtime/presence",
             get(presence_handler).post(track_presence_handler),
         )
         .route("/edge/realtime/broadcast", post(broadcast_handler))
+        .route("/edge/realtime/ws", get(realtime_ws_handler))
         .with_state(state)
 }
 
@@ -861,19 +1647,27 @@ mod tests {
         assert!(presigned.url.contains("X-Amz-SignedHeaders=host%3Bx-amz-content-sha256"));
         assert!(presigned.url.contains("X-Amz-Signature="));
 
-        // 4. Isolated OPAQUE presence & broadcast hub
+        // 4. Isolated OPAQUE presence & broadcast hub (per-room channel)
         let hub = PresenceBroadcastHub::new(4, 2, 30);
-        let mut rx = hub.subscribe();
+        let mut rx = hub.subscribe_room("doc-1").unwrap();
         assert_eq!(hub.track_presence("doc-1", "alice", json!({"cursor": 12}), 100).unwrap(), 1);
+        let join_frame = rx.try_recv().unwrap();
+        assert_eq!(join_frame.frame_type, "presence_join");
+        assert!(join_frame.ephemeral && !join_frame.verifiable && join_frame.trust_tier == "OPAQUE");
         assert_eq!(hub.list_presence("doc-1", 120).len(), 1);
         assert_eq!(hub.list_presence("doc-1", 131).len(), 0); // expired after 30s TTL
+        let leave_frame = rx.try_recv().unwrap();
+        assert_eq!(leave_frame.frame_type, "presence_leave");
+        assert_eq!(leave_frame.member_id.as_deref(), Some("alice"));
 
         let msg = hub.broadcast("doc-1", "typing", "alice", json!({"active": true})).unwrap();
         assert!(msg.ephemeral);
         assert!(!msg.verifiable);
         assert_eq!(msg.trust_tier, "OPAQUE");
         let received = rx.try_recv().unwrap();
-        assert_eq!(received.event, "typing");
+        assert_eq!(received.frame_type, "broadcast");
+        assert_eq!(received.event.as_deref(), Some("typing"));
+        assert!(received.ephemeral && !received.verifiable && received.trust_tier == "OPAQUE");
     }
 
     #[tokio::test]
@@ -881,6 +1675,9 @@ mod tests {
         let state = Arc::new(EdgeState {
             realtime: PresenceBroadcastHub::new(8, 8, 30),
             webhooks: Mutex::new(WebhookEngine::from_snapshot(ArtRoot::empty(), 0)),
+            retry_queue: Mutex::new(WebhookRetryQueue::default()),
+            cron: Mutex::new(CronScheduler::default()),
+            email_endpoint: None,
             s3_credentials: Some(S3ServerCredentials {
                 endpoint_host: "r2.example.com".into(),
                 bucket: "muabase-blobs".into(),

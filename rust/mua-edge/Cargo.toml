@@ -6,10 +6,15 @@ license.workspace = true
 description = "Outer-tier off-chain async edge for Muabase: diff_proof-verified webhooks, cron, transactional email, S3/R2 SigV4 presigning, and isolated OPAQUE realtime presence/broadcast"
 
 [dependencies]
-axum = "0.7"
+axum = { version = "0.7", features = ["ws"] }
+futures-util = "0.3"
 mua-replica = { path = "../mua-replica" }
 muabase_core = { path = "../muabase_core" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 veritrie = { path = "../../../veritrie" }
+
+[dev-dependencies]
+muanode = { path = "../muanode" }
+tokio-tungstenite = "0.24"
