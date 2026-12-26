@@ -35,16 +35,44 @@ export function findPsinodeBinary({
   return { found: false, path: null, searched: candidates };
 }
 
+export function findMuaEdgeBinary({
+  explicitPath,
+  repoRoot = REPO_ROOT,
+  env = process.env,
+} = {}) {
+  const exe = process.platform === "win32" ? "mua-edge.exe" : "mua-edge";
+  const candidates = [];
+  if (explicitPath) candidates.push(resolve(explicitPath));
+  if (env.MUABASE_EDGE_BIN) candidates.push(resolve(env.MUABASE_EDGE_BIN));
+  candidates.push(join(repoRoot, "rust", "target", "release", exe));
+  candidates.push(join(repoRoot, "rust", "target", "debug", exe));
+
+  const pathEntries = (env.PATH || "").split(delimiter).filter(Boolean);
+  for (const dir of pathEntries) {
+    candidates.push(join(dir, exe));
+  }
+
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) {
+      return { found: true, path: candidate, searched: candidates };
+    }
+  }
+  return { found: false, path: null, searched: candidates };
+}
+
 export function buildDevPlan({
   projectDir = ".",
   mode = DEFAULT_LOCAL_DEV_MODE,
   anchorInterval = 64,
   port = 8080,
+  edgePort = 8085,
   studioPort = 54323,
   dataDir,
   binary,
+  edgeBinary,
   watchDirs,
   noStudio = false,
+  noEdge = false,
   repoRoot = REPO_ROOT,
   env = process.env,
 } = {}) {
@@ -54,10 +82,14 @@ export function buildDevPlan({
     );
   }
   const parsedPort = Number(port);
+  const parsedEdgePort = Number(edgePort);
   const parsedStudioPort = Number(studioPort);
   const parsedAnchorInterval = Number(anchorInterval);
   if (!isValidPort(parsedPort)) {
     throw new Error(`Invalid --port '${port}' (must be an integer 1..65535)`);
+  }
+  if (!noEdge && !isValidPort(parsedEdgePort)) {
+    throw new Error(`Invalid --edge-port '${edgePort}' (must be an integer 1..65535)`);
   }
   if (!noStudio && !isValidPort(parsedStudioPort)) {
     throw new Error(`Invalid --studio-port '${studioPort}' (must be an integer 1..65535)`);
@@ -71,6 +103,7 @@ export function buildDevPlan({
     ? resolve(dataDir)
     : join(resolvedProjectDir, ".muabase", "data");
   const binInfo = findPsinodeBinary({ explicitPath: binary, repoRoot, env });
+  const edgeBinInfo = findMuaEdgeBinary({ explicitPath: edgeBinary, repoRoot, env });
 
   const psinodeArgs = [
     resolvedDataDir,
@@ -118,6 +151,14 @@ export function buildDevPlan({
       binary: binInfo.path,
       args: psinodeArgs,
     },
+    edge: {
+      enabled: !noEdge,
+      found: edgeBinInfo.found,
+      binary: edgeBinInfo.path,
+      endpoint: !noEdge ? `http://127.0.0.1:${parsedEdgePort}` : null,
+      bindAddr: `127.0.0.1:${parsedEdgePort}`,
+      deliveryLog: join(resolvedDataDir, "mua-edge-deliveries.jsonl"),
+    },
     dockerFallback: `docker run --rm -p ${parsedPort}:${parsedPort} -v "${resolvedDataDir}:/data" ghcr.io/tseyt/muabase-psinode:latest /data --mode ${mode} --listen 0.0.0.0:${parsedPort}`,
     watchTargets: resolvedWatchTargets,
     hotReloadPolicy: "preserve-sse-connections",
@@ -147,6 +188,19 @@ export async function runDevStack(plan, { dryRun = false, onReload } = {}) {
     env: process.env,
   });
   children.push(nodeProc);
+
+  if (plan.edge?.enabled && plan.edge.found && plan.edge.binary) {
+    const edgeProc = spawn(plan.edge.binary, [], {
+      stdio: "inherit",
+      env: {
+        ...process.env,
+        MUA_EDGE_BIND_ADDR: plan.edge.bindAddr,
+        MUA_EDGE_MUANODE_ADDR: plan.endpoint.replace(/^https?:\/\//, ""),
+        MUA_EDGE_DELIVERY_LOG: plan.edge.deliveryLog,
+      },
+    });
+    children.push(edgeProc);
+  }
 
   for (const target of plan.watchTargets) {
     try {

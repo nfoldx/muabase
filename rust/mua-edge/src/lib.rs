@@ -22,6 +22,9 @@ use muabase_core::{sha256_bytes, to_hex};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
 use tokio::sync::broadcast;
 use veritrie::{checksum_to_hex, AnchoredDiffProof, ArtRoot, DiffOp};
@@ -90,10 +93,12 @@ pub struct WebhookDelivery {
 }
 
 /// Verifies `veritrie.diff_proof.v1` transitions before emitting idempotent, signed webhook deliveries.
+/// Supports an optional on-disk JSONL delivery log so idempotency survives process restarts.
 pub struct WebhookEngine {
     ingestor: ReplicaIngestor,
     subscriptions: Vec<WebhookSubscription>,
     delivered_keys: BTreeSet<String>,
+    delivery_log_path: Option<PathBuf>,
 }
 
 impl WebhookEngine {
@@ -102,7 +107,32 @@ impl WebhookEngine {
             ingestor: ReplicaIngestor::from_snapshot(root, block_num),
             subscriptions: Vec::new(),
             delivered_keys: BTreeSet::new(),
+            delivery_log_path: None,
         }
+    }
+
+    /// Attaches an append-only JSONL delivery log and reloads previously delivered
+    /// `idempotency_key`s from disk so restarts never double-fire webhooks.
+    pub fn with_delivery_log(mut self, path: PathBuf) -> Result<Self, String> {
+        if path.exists() {
+            let raw = std::fs::read_to_string(&path)
+                .map_err(|e| format!("failed to read delivery log '{}': {e}", path.display()))?;
+            for line in raw.lines() {
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                if let Ok(rec) = serde_json::from_str::<WebhookDelivery>(trimmed) {
+                    self.delivered_keys.insert(rec.idempotency_key);
+                }
+            }
+        }
+        self.delivery_log_path = Some(path);
+        Ok(self)
+    }
+
+    pub fn delivered_count(&self) -> usize {
+        self.delivered_keys.len()
     }
 
     pub fn register_subscription(&mut self, sub: WebhookSubscription) -> Result<(), String> {
@@ -156,7 +186,7 @@ impl WebhookEngine {
                 })
                 .to_string();
                 let sig = hmac_sha256(sub.signing_secret.as_bytes(), payload_json.as_bytes());
-                out.push(WebhookDelivery {
+                let delivery = WebhookDelivery {
                     idempotency_key,
                     subscription_id: sub.id.clone(),
                     block_num: diff.anchor.block_num,
@@ -167,7 +197,18 @@ impl WebhookEngine {
                     payload_json,
                     hmac_sha256_hex: to_hex(&sig),
                     trust_tier: "AUDITABLE".into(),
-                });
+                };
+                if let Some(log_path) = &self.delivery_log_path {
+                    if let Some(parent) = log_path.parent() {
+                        let _ = std::fs::create_dir_all(parent);
+                    }
+                    if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(log_path) {
+                        if let Ok(line) = serde_json::to_string(&delivery) {
+                            let _ = writeln!(f, "{line}");
+                        }
+                    }
+                }
+                out.push(delivery);
             }
         }
         Ok(out)
@@ -262,6 +303,52 @@ pub struct S3ServerCredentials {
     pub region: String,
     pub access_key_id: String,
     pub secret_access_key: String,
+}
+
+impl S3ServerCredentials {
+    /// Loads server-side S3/R2 credentials from `MUA_EDGE_S3_*` environment variables.
+    pub fn from_env() -> Option<Self> {
+        let endpoint_host = std::env::var("MUA_EDGE_S3_ENDPOINT_HOST").ok()?;
+        let bucket = std::env::var("MUA_EDGE_S3_BUCKET").ok()?;
+        let access_key_id = std::env::var("MUA_EDGE_S3_ACCESS_KEY_ID").ok()?;
+        let secret_access_key = std::env::var("MUA_EDGE_S3_SECRET_ACCESS_KEY").ok()?;
+        let region = std::env::var("MUA_EDGE_S3_REGION").unwrap_or_else(|_| "auto".into());
+        if endpoint_host.trim().is_empty()
+            || bucket.trim().is_empty()
+            || access_key_id.trim().is_empty()
+            || secret_access_key.trim().is_empty()
+        {
+            return None;
+        }
+        Some(Self {
+            endpoint_host,
+            bucket,
+            region,
+            access_key_id,
+            secret_access_key,
+        })
+    }
+}
+
+/// Parses a single SSE event block (`event: diff_proof\nid: <n>\ndata: <json>`) emitted by `muanode`.
+pub fn parse_sse_diff_proof_frame(frame: &str) -> Option<(u32, String)> {
+    let mut is_diff = false;
+    let mut id: Option<u32> = None;
+    let mut data_lines = Vec::new();
+    for line in frame.lines() {
+        let l = line.trim_end_matches('\r');
+        if let Some(ev) = l.strip_prefix("event:") {
+            is_diff = ev.trim() == "diff_proof";
+        } else if let Some(raw_id) = l.strip_prefix("id:") {
+            id = raw_id.trim().parse::<u32>().ok();
+        } else if let Some(d) = l.strip_prefix("data:") {
+            data_lines.push(d.trim_start());
+        }
+    }
+    if !is_diff || data_lines.is_empty() {
+        return None;
+    }
+    Some((id.unwrap_or(0), data_lines.join("\n")))
 }
 
 /// Public client request for a presigned PUT URL (contains zero bucket secrets).
@@ -702,6 +789,37 @@ mod tests {
 
         // Replaying the same block fails monotonicity
         assert!(engine.process_diff_proof(&diff).is_err());
+
+        // Persistent delivery log reloads delivered idempotency keys across restarts
+        let log_path = std::env::temp_dir().join(format!(
+            "mua_edge_delivery_log_{}.jsonl",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&log_path);
+        let mut persisted = WebhookEngine::from_snapshot(ArtRoot::empty(), 0)
+            .with_delivery_log(log_path.clone())
+            .unwrap();
+        persisted
+            .register_subscription(WebhookSubscription {
+                id: "sub-orders".into(),
+                key_prefix: "orders/".into(),
+                target_url: "https://hooks.example.org/orders".into(),
+                signing_secret: "super-secret-webhook-key-2026".into(),
+                max_retries: 3,
+            })
+            .unwrap();
+        assert_eq!(persisted.process_diff_proof(&diff).unwrap().len(), 1);
+
+        let reloaded = WebhookEngine::from_snapshot(ArtRoot::empty(), 0)
+            .with_delivery_log(log_path.clone())
+            .unwrap();
+        assert_eq!(reloaded.delivered_count(), 1);
+        let _ = std::fs::remove_file(&log_path);
+
+        // SSE frame parser extracts diff_proof frames cleanly
+        let parsed = parse_sse_diff_proof_frame("event: diff_proof\nid: 7\ndata: {\"version\":\"veritrie.diff_proof.v1\"}\n").unwrap();
+        assert_eq!(parsed.0, 7);
+        assert!(parsed.1.contains("veritrie.diff_proof.v1"));
     }
 
     #[test]
