@@ -20,10 +20,10 @@ jobs:
     name: Tools & Quickstart Drift Guards
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Checkout pinned nfoldx/veritrie
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: nfoldx/veritrie
           ref: 63d8f9ef2bb70628d8ff1bfe5ffabe5778064350
@@ -40,7 +40,7 @@ jobs:
     name: Rust muabase_core (test & clippy)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -63,10 +63,10 @@ jobs:
     name: Headless SDK (typecheck & tests)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Checkout pinned nfoldx/veritrie
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: nfoldx/veritrie
           ref: 63d8f9ef2bb70628d8ff1bfe5ffabe5778064350
@@ -93,10 +93,10 @@ jobs:
     name: C++ VeriTrie (BDD suites, C++->JS proof vectors & bench smoke)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Checkout pinned nfoldx/veritrie
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: nfoldx/veritrie
           ref: 63d8f9ef2bb70628d8ff1bfe5ffabe5778064350
