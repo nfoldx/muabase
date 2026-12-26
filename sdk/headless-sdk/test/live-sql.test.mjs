@@ -245,9 +245,10 @@ test("GIVEN unsafe SQL, float literals, or private tables WHEN validated THEN re
 
   // Single-source-of-truth parity against spec/golden-vectors.json
   const { readFileSync } = await import("node:fs");
-  const { resolve } = await import("node:path");
   const { CONSEQUENTIAL_CANONICAL_SERVICES } = await import("../dist/core.js");
-  const golden = JSON.parse(readFileSync(resolve("../../spec/golden-vectors.json"), "utf8"));
+  const golden = JSON.parse(
+    readFileSync(new URL("../../../spec/golden-vectors.json", import.meta.url), "utf8"),
+  );
   assert.deepEqual([...CONSEQUENTIAL_CANONICAL_SERVICES], golden.consequentialServices);
   for (const badSql of golden.liveSqlVectors.rejected) {
     assert.throws(() => parseLiveSql(badSql), `Expected golden rejected SQL to fail: ${badSql}`);
