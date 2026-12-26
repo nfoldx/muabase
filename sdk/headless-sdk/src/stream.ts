@@ -109,3 +109,93 @@ export function parseTableUpdateEvent(rawData: string): TableUpdateEvent | null 
     return null;
   }
 }
+
+/**
+ * Ephemeral Realtime Presence & Broadcast (TrustTier::Opaque).
+ * Strictly isolated from durable `veritrie.diff_proof.v1` state transitions so UIs
+ * never confuse ephemeral multiplayer/typing events with settled consensus state.
+ */
+export interface EphemeralPresenceMember {
+  memberId: string;
+  state: Record<string, unknown>;
+  updatedAtSec: number;
+}
+
+export interface EphemeralBroadcastEnvelope {
+  room: string;
+  event: string;
+  sender: string;
+  payload: unknown;
+  readonly ephemeral: true;
+  readonly verifiable: false;
+  readonly trustTier: "OPAQUE";
+}
+
+export interface EphemeralRealtimeChannel {
+  readonly room: string;
+  readonly trustTier: "OPAQUE";
+  broadcast(event: string, sender: string, payload: unknown): Promise<EphemeralBroadcastEnvelope>;
+  listPresence(nowSec?: number): Promise<{
+    room: string;
+    members: EphemeralPresenceMember[];
+    ephemeral: true;
+    verifiable: false;
+    trustTier: "OPAQUE";
+  }>;
+}
+
+export function createEphemeralChannel(params: {
+  edgeEndpoint: string;
+  room: string;
+  fetchImpl?: typeof fetch;
+}): EphemeralRealtimeChannel {
+  const base = params.edgeEndpoint.replace(/\/+$/, "");
+  const room = params.room.trim();
+  if (!room) {
+    throw new Error("Ephemeral channel room must be non-empty");
+  }
+  const doFetch = params.fetchImpl ?? globalThis.fetch;
+
+  return {
+    room,
+    trustTier: "OPAQUE",
+    async broadcast(event, sender, payload) {
+      const res = await doFetch(`${base}/edge/realtime/broadcast`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ room, event, sender, payload }),
+      });
+      if (!res.ok) {
+        throw new Error(`Ephemeral broadcast failed with HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as Record<string, unknown>;
+      return {
+        room: String(data.room ?? room),
+        event: String(data.event ?? event),
+        sender: String(data.sender ?? sender),
+        payload: data.payload ?? payload,
+        ephemeral: true,
+        verifiable: false,
+        trustTier: "OPAQUE",
+      };
+    },
+    async listPresence(nowSec) {
+      const qs = new URLSearchParams({ room });
+      if (nowSec !== undefined) qs.set("now_sec", String(nowSec));
+      const res = await doFetch(`${base}/edge/realtime/presence?${qs.toString()}`, {
+        method: "GET",
+      });
+      if (!res.ok) {
+        throw new Error(`Ephemeral presence query failed with HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as { members?: EphemeralPresenceMember[] };
+      return {
+        room,
+        members: Array.isArray(data.members) ? data.members : [],
+        ephemeral: true,
+        verifiable: false,
+        trustTier: "OPAQUE",
+      };
+    },
+  };
+}

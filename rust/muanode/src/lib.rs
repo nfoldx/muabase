@@ -10,25 +10,29 @@
 
 use axum::{
     extract::{Query, State},
-    http::{header, StatusCode},
-    response::IntoResponse,
+    http::{HeaderMap, StatusCode},
+    response::sse::{Event, KeepAlive, Sse},
     routing::{get, post},
     Json, Router,
 };
 use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
+use futures_core::Stream;
 use muabase_core::{
-    authorize_live_sql, execute_live_sql, from_hex, parse_live_sql, to_hex, ServiceAbiSchema,
+    authorize_live_sql, execute_live_sql_paged, from_hex, parse_live_sql, to_hex, ServiceAbiSchema,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::convert::Infallible;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
+use std::time::Duration;
 use tokio::sync::broadcast;
 use veritrie::{
     anchored_diff_proof_to_json, anchored_proof_to_json, checksum_to_hex, AnchoredDiffProof,
-    AnchoredMerkleProof, ArtRoot, BlockHeaderAnchor, Checksum256, CowArt, DwalConfig, DwalEngine,
-    DwalOp, Merkleizer, PinLane, PinnedStatePool, ValueTag, PROOF_VERSION,
+    AnchoredMerkleProof, ArtRoot, BlockHeaderAnchor, Checksum256, CowArt, DaxExtentBuilder,
+    DaxExtentHeader, DaxExtentView, DwalConfig, DwalEngine, DwalOp, DwalStats, Merkleizer,
+    PinLane, PinnedStatePool, ValueTag, PROOF_VERSION,
 };
 use verivm::VeriVm;
 
@@ -137,6 +141,22 @@ impl ConsensusEngine for QuorumBftEngine {
     }
 }
 
+pub const MAX_DIFF_HISTORY: usize = 256;
+
+/// Map `NodeMode` to its durability `DwalConfig`:
+/// - `Dev`: buffered (no `fdatasync`).
+/// - `Anchored`: group-commit `fdatasync` every 64 commits (matches anchor interval).
+/// - `Witnessed`: group-commit `fdatasync` every 16 commits.
+/// - `Federated`: strict per-commit `fdatasync` before BFT seal.
+pub fn dwal_config_for_mode(mode: NodeMode) -> DwalConfig {
+    match mode {
+        NodeMode::Dev => DwalConfig::buffered(),
+        NodeMode::Anchored => DwalConfig::group_commit(64),
+        NodeMode::Witnessed => DwalConfig::group_commit(16),
+        NodeMode::Federated => DwalConfig::strict_fsync(),
+    }
+}
+
 pub struct NodeState {
     pub mode: NodeMode,
     pub producer: String,
@@ -147,9 +167,11 @@ pub struct NodeState {
     pub block_num: RwLock<u32>,
     pub schemas: RwLock<BTreeMap<String, ServiceAbiSchema>>,
     pub table_rows: RwLock<BTreeMap<String, Vec<Value>>>,
-    pub diff_bus: broadcast::Sender<String>,
+    pub diff_bus: broadcast::Sender<(u32, String)>,
+    diff_history: RwLock<VecDeque<(u32, String)>>,
     pub consensus: Option<Arc<dyn ConsensusEngine>>,
     signing_key: SigningKey,
+    data_dir: Option<PathBuf>,
     dwal: Mutex<Option<DwalEngine>>,
 }
 
@@ -159,7 +181,14 @@ impl NodeState {
         producer: impl Into<String>,
         consensus: Option<Arc<dyn ConsensusEngine>>,
     ) -> Result<Self, String> {
-        Self::new_with_key_and_dwal(mode, producer, consensus, SigningKey::from_bytes(&[0x42u8; 32]), None)
+        Self::new_with_key_and_dwal(
+            mode,
+            producer,
+            consensus,
+            SigningKey::from_bytes(&[0x42u8; 32]),
+            None,
+            None,
+        )
     }
 
     pub fn open_with_dwal<P: AsRef<Path>>(
@@ -168,16 +197,34 @@ impl NodeState {
         producer: impl Into<String>,
         consensus: Option<Arc<dyn ConsensusEngine>>,
     ) -> Result<Self, String> {
+        let dir_path = dir.as_ref().to_path_buf();
+        let dwal_cfg = dwal_config_for_mode(mode);
         let (dwal, recovered) =
-            DwalEngine::open(dir, DwalConfig::default()).map_err(|e| e.to_string())?;
+            DwalEngine::open(&dir_path, dwal_cfg).map_err(|e| e.to_string())?;
         let mut node = Self::new_with_key_and_dwal(
             mode,
             producer,
             consensus,
             SigningKey::from_bytes(&[0x42u8; 32]),
+            Some(dir_path.clone()),
             Some(dwal),
         )?;
         let mut root = ArtRoot::empty();
+        let mut base_block_num: u32 = 0;
+        let dax_path = dir_path.join("state.vdax");
+        if dax_path.exists() {
+            let bytes = DaxExtentBuilder::load_file(&dax_path, true).map_err(|e| e.to_string())?;
+            let view = DaxExtentView::new(&bytes);
+            let reader = view.parse_extent(false).map_err(|e| format!("{e:?}"))?;
+            for (k, _tag, v) in reader.iter() {
+                root = node.art.upsert(&root, k, v);
+            }
+            let computed = Merkleizer::compute_root(&root);
+            if computed != reader.header().state_root {
+                return Err("DAX extent state_root mismatch during recovery".into());
+            }
+            base_block_num = reader.header().checkpoint_block_num as u32;
+        }
         for rec in &recovered {
             match rec.op {
                 DwalOp::Upsert => root = node.art.upsert(&root, &rec.key, &rec.value),
@@ -185,7 +232,7 @@ impl NodeState {
             }
         }
         *node.root.get_mut().unwrap() = root;
-        *node.block_num.get_mut().unwrap() = recovered.len() as u32;
+        *node.block_num.get_mut().unwrap() = base_block_num.saturating_add(recovered.len() as u32);
         Ok(node)
     }
 
@@ -194,6 +241,7 @@ impl NodeState {
         producer: impl Into<String>,
         consensus: Option<Arc<dyn ConsensusEngine>>,
         signing_key: SigningKey,
+        data_dir: Option<PathBuf>,
         dwal: Option<DwalEngine>,
     ) -> Result<Self, String> {
         if mode == NodeMode::Federated {
@@ -215,10 +263,48 @@ impl NodeState {
             schemas: RwLock::new(BTreeMap::new()),
             table_rows: RwLock::new(BTreeMap::new()),
             diff_bus: tx,
+            diff_history: RwLock::new(VecDeque::with_capacity(MAX_DIFF_HISTORY)),
             consensus,
             signing_key,
+            data_dir,
             dwal: Mutex::new(dwal),
         })
+    }
+
+    pub fn dwal_stats(&self) -> Option<DwalStats> {
+        self.dwal.lock().unwrap().as_ref().map(|d| d.stats())
+    }
+
+    pub fn flush_dwal(&self) -> Result<usize, String> {
+        if let Some(dwal) = self.dwal.lock().unwrap().as_mut() {
+            dwal.flush_and_sync().map_err(|e| e.to_string())
+        } else {
+            Ok(0)
+        }
+    }
+
+    /// Compact the current `ArtRoot` snapshot to an immutable `state.vdax` extent
+    /// (with Bloom filter + Merkle root + CRC32) and truncate `dwal.log` atomically
+    /// with respect to `commit_kv` (holds `root` + `block_num` write locks across compaction).
+    pub fn compact_to_dax(&self) -> Result<DaxExtentHeader, String> {
+        let dir = self
+            .data_dir
+            .as_ref()
+            .ok_or_else(|| "compact_to_dax requires a persistent data_dir".to_string())?;
+        let root_guard = self.root.write().unwrap();
+        let num_guard = self.block_num.write().unwrap();
+        let sync_on_create = self.mode != NodeMode::Dev;
+        let header = DaxExtentBuilder::write_atomic(
+            &dir.join("state.vdax"),
+            &root_guard,
+            *num_guard as u64,
+            sync_on_create,
+        )
+        .map_err(|e| e.to_string())?;
+        if let Some(dwal) = self.dwal.lock().unwrap().as_mut() {
+            dwal.checkpoint_truncate().map_err(|e| e.to_string())?;
+        }
+        Ok(header)
     }
 
     pub fn verifying_key(&self) -> VerifyingKey {
@@ -244,15 +330,15 @@ impl NodeState {
         let post_hash = Merkleizer::compute_root(&post_root);
         let next_block = *num_guard + 1;
 
-        if let Some(dwal) = self.dwal.lock().unwrap().as_mut() {
-            dwal.stage_upsert(key.to_vec(), value.to_vec());
-            dwal.group_commit().map_err(|e| e.to_string())?;
-        }
-
         if let Some(eng) = &self.consensus {
             if self.mode == NodeMode::Federated {
                 let _qc = eng.propose_block(next_block, post_hash)?;
             }
+        }
+
+        if let Some(dwal) = self.dwal.lock().unwrap().as_mut() {
+            dwal.stage_upsert(key.to_vec(), value.to_vec());
+            dwal.group_commit().map_err(|e| e.to_string())?;
         }
         let block_id = format!("{next_block:08x}{}", &checksum_to_hex(&post_hash)[8..]);
         let header_sig = self.sign_header(next_block, &block_id, &post_hash);
@@ -268,8 +354,28 @@ impl NodeState {
         *root_guard = post_root;
         *num_guard = next_block;
 
-        let _ = self.diff_bus.send(anchored_diff_proof_to_json(&diff));
+        let diff_json = anchored_diff_proof_to_json(&diff);
+        {
+            let mut hist = self.diff_history.write().unwrap();
+            if hist.len() >= MAX_DIFF_HISTORY {
+                hist.pop_front();
+            }
+            hist.push_back((next_block, diff_json.clone()));
+        }
+        if self.diff_bus.receiver_count() > 0 {
+            let _ = self.diff_bus.send((next_block, diff_json));
+        }
         Ok(diff)
+    }
+
+    pub fn replay_diffs_after(&self, last_event_id: u32) -> Vec<(u32, String)> {
+        self.diff_history
+            .read()
+            .unwrap()
+            .iter()
+            .filter(|(blk, _)| *blk > last_event_id)
+            .cloned()
+            .collect()
     }
 
     pub fn prove_key(&self, key: &[u8], lane: PinLane) -> Option<AnchoredMerkleProof> {
@@ -373,18 +479,64 @@ async fn live_sql_handler(
             service_tables.insert(table_name.to_string(), v.clone());
         }
     }
-    let rows = execute_live_sql(&query, &service_tables)
+    let page = execute_live_sql_paged(&query, &service_tables, Some(schema))
         .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
-    Ok(Json(json!({ "rows": rows })))
+    Ok(Json(json!({
+        "rows": page.rows,
+        "hasMore": page.has_more,
+        "nextOffset": page.next_offset,
+        "totalMatched": page.total_matched,
+        "indexUsed": page.index_used,
+    })))
 }
 
-async fn diff_sse_handler(State(state): State<Arc<NodeState>>) -> impl IntoResponse {
+#[derive(Deserialize)]
+struct DiffStreamQuery {
+    #[serde(rename = "lastEventId")]
+    last_event_id: Option<u32>,
+}
+
+async fn diff_sse_handler(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Query(q): Query<DiffStreamQuery>,
+) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+    let header_id = headers
+        .get("last-event-id")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<u32>().ok());
+    let mut cursor = q.last_event_id.or(header_id).unwrap_or(0);
+    // Subscribe BEFORE snapshotting history so no commits are missed between replay and live tail
     let mut rx = state.diff_bus.subscribe();
-    let body = match rx.try_recv() {
-        Ok(payload) => format!("event: diff_proof\ndata: {payload}\n\n"),
-        Err(_) => "event: keepalive\ndata: {}\n\n".to_string(),
+    let backlog = state.replay_diffs_after(cursor);
+
+    let stream = async_stream::stream! {
+        for (blk, payload) in backlog {
+            cursor = blk;
+            yield Ok(Event::default().event("diff_proof").id(blk.to_string()).data(payload));
+        }
+        loop {
+            match rx.recv().await {
+                Ok((blk, payload)) => {
+                    if blk <= cursor {
+                        continue;
+                    }
+                    cursor = blk;
+                    yield Ok(Event::default().event("diff_proof").id(blk.to_string()).data(payload));
+                }
+                Err(broadcast::error::RecvError::Lagged(_)) => {
+                    yield Ok(Event::default().event("resync_required").data("{}"));
+                }
+                Err(broadcast::error::RecvError::Closed) => break,
+            }
+        }
     };
-    ([(header::CONTENT_TYPE, "text/event-stream")], body)
+
+    Sse::new(stream).keep_alive(
+        KeepAlive::new()
+            .interval(Duration::from_secs(15))
+            .text("keepalive"),
+    )
 }
 
 #[derive(Deserialize)]
@@ -394,6 +546,8 @@ struct ExecWasmRequest {
     arg0: i32,
     arg1: i32,
     fuel_limit: u64,
+    #[serde(default)]
+    verify_oracle: bool,
 }
 
 async fn exec_wasm_handler(
@@ -403,9 +557,8 @@ async fn exec_wasm_handler(
     let wasm = from_hex(&req.wasm_hex).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     let pre = Merkleizer::compute_root(&state.root.read().unwrap());
     let tx_root = verivm::sha256_bytes(&wasm);
-    let trace = state
-        .vm
-        .execute_and_verify_oracle(
+    let trace = if req.verify_oracle {
+        state.vm.execute_and_verify_oracle(
             &wasm,
             &req.entrypoint,
             req.arg0,
@@ -415,13 +568,27 @@ async fn exec_wasm_handler(
             tx_root,
             pre,
         )
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("{e:?}")))?;
+    } else {
+        state.vm.execute_i32_pair(
+            verivm::BackendKind::Wasmtime,
+            &wasm,
+            &req.entrypoint,
+            req.arg0,
+            req.arg1,
+            req.fuel_limit,
+            pre,
+            tx_root,
+            pre,
+        )
+    }
+    .map_err(|e| (StatusCode::BAD_REQUEST, format!("{e:?}")))?;
     Ok(Json(json!({
         "version": trace.version,
         "resultI32": trace.result_i32,
         "fuelUsed": trace.fuel_used,
         "dynamicFuelUsed": trace.dynamic_fuel_used,
         "traceCommitment": to_hex(&trace.trace_commitment),
+        "oracleVerified": req.verify_oracle,
     })))
 }
 
@@ -449,8 +616,11 @@ mod tests {
             .commit_kv(b"custody/solvency", br#"{"status":"SOLVENT"}"#)
             .unwrap();
         assert_eq!(diff.anchor.block_num, 1);
-        let broadcast_json = rx.try_recv().unwrap();
+        let (blk_id, broadcast_json) = rx.try_recv().unwrap();
+        assert_eq!(blk_id, 1);
         assert!(broadcast_json.contains("veritrie.diff_proof.v1"));
+        assert_eq!(node.replay_diffs_after(0).len(), 1);
+        assert_eq!(node.replay_diffs_after(1).len(), 0);
 
         let proof = node
             .prove_key(b"custody/solvency", PinLane::ExitCritical)
@@ -481,7 +651,7 @@ mod tests {
         assert!(NodeState::new(NodeMode::Federated, "v1", Some(bad_fed)).is_err());
 
         // Multi-org, multi-provider 3f+1 federated set accepted
-        let good_fed = Arc::new(QuorumBftEngine {
+        let good_fed: Arc<dyn ConsensusEngine> = Arc::new(QuorumBftEngine {
             validators: vec![
                 ValidatorSeat { id: "v1".into(), org: "org-a".into(), provider: "hetzner".into() },
                 ValidatorSeat { id: "v2".into(), org: "org-b".into(), provider: "ovh".into() },
@@ -489,7 +659,7 @@ mod tests {
                 ValidatorSeat { id: "v4".into(), org: "org-d".into(), provider: "hetzner".into() },
             ],
         });
-        let fed_node = NodeState::new(NodeMode::Federated, "v1", Some(good_fed)).unwrap();
+        let fed_node = NodeState::new(NodeMode::Federated, "v1", Some(Arc::clone(&good_fed))).unwrap();
         let d = fed_node.commit_kv(b"waqf/corpus", b"1000000").unwrap();
         assert_eq!(d.anchor.header_signature.len(), 128); // 64-byte Ed25519 hex signature
 
@@ -506,17 +676,53 @@ mod tests {
         );
         assert!(fed_node.verifying_key().verify(payload.as_bytes(), &sig).is_ok());
 
-        // Verify on-disk DWAL persistence and crash recovery
+        // Verify on-disk DWAL persistence, NodeMode fsync wiring, DAX compaction, and crash recovery
         let dir = std::env::temp_dir().join(format!("muanode_dwal_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let expected_root = {
             let persistent = NodeState::open_with_dwal(&dir, NodeMode::Anchored, "p1", None).unwrap();
-            persistent.commit_kv(b"custody/reserve", b"500000").unwrap().anchor.state_root
+            let r1 = persistent.commit_kv(b"custody/reserve", b"500000").unwrap().anchor.state_root;
+            // Anchored mode coalesces fsyncs every 64 commits
+            assert_eq!(persistent.dwal_stats().unwrap().fsync_count, 0);
+            persistent.flush_dwal().unwrap();
+            assert_eq!(persistent.dwal_stats().unwrap().fsync_count, 1);
+            r1
         };
         let reopened = NodeState::open_with_dwal(&dir, NodeMode::Anchored, "p1", None).unwrap();
         assert_eq!(*reopened.block_num.read().unwrap(), 1);
         assert_eq!(Merkleizer::compute_root(&reopened.root.read().unwrap()), expected_root);
+
+        // Compact live state to DAX extent, add one more DWAL write, and recover both
+        let hdr = reopened.compact_to_dax().unwrap();
+        assert_eq!(hdr.entry_count, 1);
+        assert_eq!(hdr.state_root, expected_root);
+        let root_after_dax = reopened
+            .commit_kv(b"custody/pool", b"750000")
+            .unwrap()
+            .anchor
+            .state_root;
+        drop(reopened);
+
+        let recovered_dax = NodeState::open_with_dwal(&dir, NodeMode::Anchored, "p1", None).unwrap();
+        assert_eq!(*recovered_dax.block_num.read().unwrap(), 2);
+        assert_eq!(
+            Merkleizer::compute_root(&recovered_dax.root.read().unwrap()),
+            root_after_dax
+        );
         let _ = std::fs::remove_dir_all(&dir);
+
+        // Federated mode enforces strict per-commit fdatasync
+        let fed_dir =
+            std::env::temp_dir().join(format!("muanode_fed_dwal_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&fed_dir);
+        let fed_dwal = NodeState::open_with_dwal(&fed_dir, NodeMode::Federated, "v1", Some(good_fed))
+            .unwrap();
+        fed_dwal.commit_kv(b"waqf/k1", b"100").unwrap();
+        assert_eq!(fed_dwal.dwal_stats().unwrap().fsync_count, 1);
+        fed_dwal.commit_kv(b"waqf/k2", b"200").unwrap();
+        assert_eq!(fed_dwal.dwal_stats().unwrap().fsync_count, 2);
+        drop(fed_dwal);
+        let _ = std::fs::remove_dir_all(&fed_dir);
     }
 
     #[test]
@@ -534,6 +740,7 @@ mod tests {
                         ty: ScalarType::U64,
                         optional: false,
                     }],
+                    indexes: vec![],
                 },
                 TableAbi {
                     name: "private_keys".into(),
@@ -544,6 +751,7 @@ mod tests {
                         ty: ScalarType::U64,
                         optional: false,
                     }],
+                    indexes: vec![],
                 },
             ],
             views: vec![],

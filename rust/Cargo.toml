@@ -6,6 +6,7 @@ members = [
     "gen-cpp-doc",
     "md2man",
     "mua-attest",
+    "mua-edge",
     "mua-replica",
     "mua-watch",
     "muabase-cli",
@@ -35,6 +36,7 @@ members = [
 
 default-members = [
     "mua-attest",
+    "mua-edge",
     "mua-replica",
     "mua-watch",
     "muabase-cli",
