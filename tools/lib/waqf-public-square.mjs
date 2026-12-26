@@ -6,7 +6,7 @@
  *    wired directly to `@muabase/headless-sdk` and `useMuabaseTable`.
  * 2. Zero-dependency, strict-CSP (`script-src 'self'`, no external CDNs) static assets
  *    (`public/*`, `sites-deploy.json`, `scripts/preview.mjs`) ready for immediate `sites`
- *    deployment or `--mode standalone` preview without `npm install`.
+ *    deployment or `--mode dev` preview without `npm install`.
  */
 
 import { readFileSync } from "node:fs";

@@ -254,7 +254,7 @@ function buildRepositoryMap(repoRoot) {
     "",
     "| Layer | Path | Purpose |",
     "| :--- | :--- | :--- |",
-    "| Storage & Merkle Engine (C++20) | `libraries/veritrie/` | DWAL, `CowArt`, `TxSession`, `RealtimeBus`, `live_sql` (`muabase.live_sql.v1`), `veritrie.state_proof.v1` SHA-256 proofs, `--mode standalone|anchor|bft` |",
+    "| Storage & Merkle Engine (Rust) | `nfoldx/veritrie` | DWAL, `CowArt`, `PinnedStatePool`, `live_sql` (`muabase.live_sql.v1`), `veritrie.state_proof.v1` SHA-256 proofs, `--mode dev|anchored|witnessed|federated` |",
     "| Core Rust Invariants | `rust/muabase_core/` | Shared validation, attestation, triage, Schulze Condorcet, privacy commitments, `#[view]` & zero-RLS live SQL gates, WebAuthn P-256 |",
     "| In-Process Test Harness | `rust/muabase_test/` | Atomic rollback `TestContext`, private table & live SQL enforcement, deterministic clock/RNG |",
     "| Headless TypeScript SDK | `sdk/headless-sdk/` | `@muabase/headless-sdk` — typed clients for all 15 services, live SQL (`querySql` / `useMuabaseSql`) & GraphQL (`useMuabaseTable`), offline Merkle verification |",
