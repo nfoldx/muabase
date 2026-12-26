@@ -182,7 +182,7 @@ test("GIVEN muabase.live_sql.v1 parser, tagged template, and typed builder WHEN 
   );
 });
 
-test("GIVEN unsafe SQL, float literals, or private tables WHEN validated THEN rejects immediately with zero SQL RLS", () => {
+test("GIVEN unsafe SQL, float literals, or private tables WHEN validated THEN rejects immediately with zero SQL RLS", async () => {
   for (const bad of [
     "",
     "INSERT INTO LeaseTable VALUES (1)",
@@ -242,6 +242,19 @@ test("GIVEN unsafe SQL, float literals, or private tables WHEN validated THEN re
   assert.equal(grouped[0].cnt, 2);
   assert.equal(grouped[0].total_rent, 30000);
   assert.equal(grouped[0].peak_rent, 18000);
+
+  // Single-source-of-truth parity against spec/golden-vectors.json
+  const { readFileSync } = await import("node:fs");
+  const { resolve } = await import("node:path");
+  const { CONSEQUENTIAL_CANONICAL_SERVICES } = await import("../dist/core.js");
+  const golden = JSON.parse(readFileSync(resolve("../../spec/golden-vectors.json"), "utf8"));
+  assert.deepEqual([...CONSEQUENTIAL_CANONICAL_SERVICES], golden.consequentialServices);
+  for (const badSql of golden.liveSqlVectors.rejected) {
+    assert.throws(() => parseLiveSql(badSql), `Expected golden rejected SQL to fail: ${badSql}`);
+  }
+  for (const goodSql of golden.liveSqlVectors.allowed) {
+    assert.ok(parseLiveSql(goodSql), `Expected golden allowed SQL to parse: ${goodSql}`);
+  }
 
   assert.throws(() => bindSqlParams("SELECT * FROM LeaseTable WHERE id = $1", [1.25]), /Floating-point/);
 

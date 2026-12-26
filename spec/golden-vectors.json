@@ -127,5 +127,28 @@
       "operatorFeesAllowed": false,
       "depositorWithdrawalsAllowed": true
     }
-  ]
+  ],
+  "consequentialServices": [
+    "tokens",
+    "payrails",
+    "custody",
+    "waqf",
+    "escrow",
+    "netting",
+    "yields",
+    "riskpool",
+    "groups"
+  ],
+  "liveSqlVectors": {
+    "rejected": [
+      "SELECT AVG(rent_cents) FROM LeaseTable",
+      "SELECT * FROM LeaseTable WHERE rent_cents = 12.5",
+      "CREATE POLICY p ON LeaseTable USING (true)",
+      "SELECT * FROM LeaseTable FULL JOIN AssetPoolTable ON LeaseTable.token_id = AssetPoolTable.token_id"
+    ],
+    "allowed": [
+      "SELECT p.token_id, l.lessee FROM AssetPoolTable p LEFT JOIN LeaseTable l ON p.token_id = l.token_id ORDER BY p.token_id ASC",
+      "SELECT status, COUNT(*) AS cnt, SUM(rent_cents) AS total_rent, MAX(rent_cents) AS peak_rent FROM LeaseTable GROUP BY status ORDER BY total_rent DESC"
+    ]
+  }
 }
