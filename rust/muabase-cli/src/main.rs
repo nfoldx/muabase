@@ -18,7 +18,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Build a Zone 1 Wasm service package (replaces cargo-psibase)
+    /// Build a Verifiable Core Wasm service package (replaces cargo-psibase)
     Build {
         #[arg(long, default_value = ".")]
         manifest_dir: String,

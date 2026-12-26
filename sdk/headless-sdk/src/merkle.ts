@@ -206,7 +206,7 @@ export async function verifyAnchorHeaderAsync(
 
 /**
  * Full multi-step `veritrie.state_proof.v1` verifier (single-entry, multi-step leaf/terminal,
- * 3-Zone `valueRedacted`, plus optional `headerSignature` & monotonic `blockNum` checks).
+ * Private-Edge `valueRedacted`, plus optional `headerSignature` & monotonic `blockNum` checks).
  */
 export async function verifyStateProof(
   bundle: VeriTrieStateProofBundle,
@@ -293,7 +293,7 @@ export async function verifyStateProof(
 /**
  * Builds a deterministic, offline-verifiable single-entry `veritrie.state_proof.v1` receipt proof
  * compatible with `node tools/verify-merkle-proof.mjs`.
- * Set `redactValue: true` to emit a 3-Zone commitment-only proof withholding raw `valueHex`.
+ * Set `redactValue: true` to emit a Private-Edge commitment-only proof withholding raw `valueHex`.
  */
 export async function buildSingleEntryReceiptProof(params: {
   keyUtf8: string;
@@ -341,7 +341,7 @@ export async function buildSingleEntryReceiptProof(params: {
 
 /**
  * Verifies a single-entry `veritrie.state_proof.v1` receipt proof locally via WebCrypto SHA-256.
- * Supports both full-value proofs and 3-Zone commitment-only (`valueRedacted: true`) proofs.
+ * Supports both full-value proofs and Private-Edge commitment-only (`valueRedacted: true`) proofs.
  */
 export async function verifySingleEntryReceiptProof(
   bundle: VeriTrieStateProofBundle,

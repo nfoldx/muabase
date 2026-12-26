@@ -4,11 +4,11 @@ The `sites` service is used to host content for an account and serve it over HTT
 
 ## Architectural Role: Signing Consoles & Public-Square Treasury UIs
 
-Within Muabase's **3-Zone Epistemic Boundary** ([`OPINIONS.md`](../../../OPINIONS.md), [`doc/REGULATORY_THESIS.md`](../../REGULATORY_THESIS.md)), consensus-hosted `sites` should be scoped intentionally rather than treated as general-purpose asset storage:
+Within Muabase's **concentric Core–Witness–Edge boundary** ([`OPINIONS.md`](../../../OPINIONS.md), [`doc/REGULATORY_THESIS.md`](../../REGULATORY_THESIS.md)), consensus-hosted `sites` should be scoped intentionally rather than treated as general-purpose asset storage:
 
 1. **Verifiable Signing Consoles (`IntentPreview` + `supervisor.{{root}}` Isolation):** Host deterministic signing frontends on `sites` with strict CSP (`script-src 'self'`) and content-hashed `ETag`s so users reviewing `muabase.intent.v1` `IntentPreview` receipts and submitting `intent_hash` confirmations do not depend on mutable third-party CDNs.
 2. **Transparent Public-Square Treasury & Prudential UIs:** Host read-only civic accountability consoles—such as `Waqf` aggregate conservation (`endowmentCount`, `totalCorpusLocked`, `totalYieldAvailable`), `custody` live `prudential_snapshot` solvency & *Taṭhīr* dashboards, and zero-PII humanitarian corridor conservation totals—directly alongside the consensus state they inspect.
-3. **Keep High-Churn Media & PII Off-Chain:** Plaintext KYC/PII, selective-disclosure decryption payloads, physical appraisal documents, and WebRTC media belong off consensus storage (Zone 3).
+3. **Keep High-Churn Media & PII Off-Chain:** Plaintext KYC/PII, selective-disclosure decryption payloads, physical appraisal documents, and WebRTC media belong off consensus storage (Private Edge).
 4. **Gateway Trust Boundary & `Branding` Utility Note:** Browsers connecting through a remote public gateway still rely on that gateway's TLS/DNS unless running a local `psinode` or verifying asset hashes against an anchored root. Note that `branding.{{root}}` in the CSP table below references `packages/user/Branding`, which is retained solely as an internal upstream host-name/logo utility for `Homepage`/`Supervisor`/`Sites` and is not one of Muabase's 15 canonical protocol services.
 
 # Service docs

@@ -627,12 +627,12 @@
     "deploymentProfiles": {
       "coreKernel": {
         "trustTier": "VERIFIABLE",
-        "description": "Minimal Zone 1 verifiable kernel services required for identity, credentials, governance circles, explicit intent staging, full-reserve custody, and RWA asset pools.",
+        "description": "Minimal Verifiable Core kernel services required for identity, credentials, governance circles, explicit intent staging, full-reserve custody, and RWA asset pools.",
         "services": ["auth-delg", "creds", "staged-tx", "groups", "custody", "tokens"]
       },
       "optInDomain": {
         "trustTier": "VERIFIABLE",
-        "description": "Opt-in Zone 1 domain services layered on coreKernel without altering the 15 canonical Wasm service slugs.",
+        "description": "Opt-in Verifiable Core domain services layered on coreKernel without altering the 15 canonical Wasm service slugs.",
         "services": ["lease", "payrails", "netting", "yields", "evals", "claims", "riskpool", "waqf", "escrow"]
       }
     },

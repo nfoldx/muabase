@@ -273,7 +273,7 @@ TEST_CASE("SharedDatabase serves direct O(log N) state, redacted, and range proo
    CHECK(root1_svc != root2_svc);
    CHECK(root2_svc != root2_nat);
 
-   // Inclusion + redacted 3-Zone proof + non-inclusion on latest head rev2
+   // Inclusion + redacted Private-Edge proof + non-inclusion on latest head rev2
    veritrie::BlockHeaderAnchor anchor2{
        .block_num = 2,
        .block_id  = std::string(64, '2'),

@@ -1,7 +1,7 @@
 //! `muanode` — Rust-native Muabase node replacing legacy C++ `psinode`.
 //!
 //! Composes:
-//! - Zone 1 primitives: `nfoldx/veritrie` (COW-ART + `PinnedStatePool` `ExitCritical`),
+//! - Verifiable Core primitives: `nfoldx/veritrie` (COW-ART + `PinnedStatePool` `ExitCritical`),
 //!   `nfoldx/verivm` (stock `wasmtime` + `wasmi` oracle), `nfoldx/veripack`.
 //! - Private-by-default `TableAccessGate` + read-only `muabase.live_sql.v1` views.
 //! - Real-time `veritrie.diff_proof.v1` broadcast bus (SSE-ready).
@@ -32,7 +32,7 @@ use veritrie::{
 };
 use verivm::VeriVm;
 
-/// The 15 immutable canonical Zone 1 Wasm service slugs.
+/// The 15 immutable canonical Verifiable Core Wasm service slugs.
 pub const CANONICAL_SERVICE_SLUGS: [&str; 15] = [
     "tokens",
     "lease",

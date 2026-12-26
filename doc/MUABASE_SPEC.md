@@ -13,7 +13,7 @@ This specification defines Muabase's normative execution modes, composable pull-
 | Concern | Authoritative Source | Scope |
 | :--- | :--- | :--- |
 | **15 Services, 30 Keys & Bounds** | `spec/protocol-manifest.json` | Canonical service slugs, tables, actions, queries, dual-locale dictionary, and bounds |
-| **4-Pillar & Custody Thesis** | `doc/REGULATORY_THESIS.md` | 3-Zone epistemic boundary, Software-as-Free-Speech, Continuous Prudential Proof, *Waqt*/*ʿAql* |
+| **4-Pillar & Custody Thesis** | `doc/REGULATORY_THESIS.md` | Concentric Core–Witness–Edge boundary, Software-as-Free-Speech, Continuous Prudential Proof, *Waqt*/*ʿAql* |
 | **Design Convictions & Trade-offs** | `OPINIONS.md` | Architectural trade-offs and credible non-goals |
 | **Jurisprudence & AAOIFI Proofs** | `compliance.md` | Classical *Fiqh al-Mu‘amalat* derivations, AAOIFI citations, and SSB audit checklist |
 | **VeriTrie Engine Internals** | `libraries/veritrie/README.md` | SAL, COW-ART, DWAL, parallel batching, compaction, and neutral storage trade-offs |
@@ -23,7 +23,7 @@ This specification defines Muabase's normative execution modes, composable pull-
 
 ## 2. Execution Modes & Anchoring Topology (`standalone` / `anchor` / `bft`)
 
-`psinode --mode` scales a single codebase from local development to multi-validator consensus while respecting the 3-Zone Epistemic Boundary (`doc/REGULATORY_THESIS.md`):
+`psinode --mode` scales a single codebase from local development to multi-validator consensus while respecting the concentric Core–Witness–Edge boundary (`doc/REGULATORY_THESIS.md`):
 
 ```mermaid
 flowchart LR
@@ -34,7 +34,7 @@ flowchart LR
     ExtAnchor -.->|"Producers::recordExternalAnchor"| BFT
 ```
 
-1. **`anchor` (default production):** Single-node DWAL with group-commit `fdatasync` and periodic `Merkleizer` checkpoint sealing every `--anchor-interval` commits (`anchor_interval_commits >= 1`). Emits offline-verifiable `veritrie.state_proof.v1` (including 3-Zone `valueRedacted` commitments), `veritrie.range_proof.v1`, and `veritrie.diff_proof.v1` bundles for external checkpointing via `tools/checkpoint-anchor.mjs` and `Producers::recordExternalAnchor`.
+1. **`anchor` (default production):** Single-node DWAL with group-commit `fdatasync` and periodic `Merkleizer` checkpoint sealing every `--anchor-interval` commits (`anchor_interval_commits >= 1`). Emits offline-verifiable `veritrie.state_proof.v1` (including Private-Edge `valueRedacted` commitments), `veritrie.range_proof.v1`, and `veritrie.diff_proof.v1` bundles for external checkpointing via `tools/checkpoint-anchor.mjs` and `Producers::recordExternalAnchor`.
 2. **`standalone` (local dev):** Single-node DWAL execution (`127.0.0.1:8080`, producer `"local"`) with zero peer configuration and crash recovery on restart.
 3. **`bft` (adversarial opt-in):** $3f + 1$ Byzantine Fault Tolerant consensus (`validator_count >= 4`) with **Joint Consensus** validator reconfiguration and per-block durable Merkle root sealing. Under Managed Cloud (`muabase.cloud.v1`), `hybrid-bft` enforces anti-theater peer diversity: managed cloud node(s) never control $\ge Q = \lfloor 2N / 3 \rfloor + 1$ finality quorum and external independent operators meet $E \ge Q$ across distinct infrastructure providers.
 4. **Resource Accounting:** Capacity across all modes uses bounded `cpu-limit` quotas and anti-Sybil sponsor policies (`creds::configureSponsorPolicy`), with zero native volatile gas tokens.
@@ -95,7 +95,7 @@ The trailing `\n` is mandatory. Segments reject `\r` and `\n`; `service`, `actio
 Implemented in `libraries/veritrie/src/merkleizer.cpp` and `src/detail/merkle_hash.hpp` using little-endian length prefixes (`u16_le`, `u32_le`) and three domain-separation tags (`0x01`, `0x02`, `0x03`):
 
 - **Empty Root:** `32` zero bytes (`0x00..00`).
-- **Leaf Entry (`0x01`):** `entry_hash = SHA-256(0x01 || u32_le(key_len) || key || u8(value_tag) || u32_le(val_len) || val)` (`ValueTag::Bytes = 0x00`; `ValueTag::Subtree` recursively hashes the nested subtree root). Under 3-Zone commitment-only proofs (`valueRedacted: true`), raw `valueHex` is withheld (`""`) while `entryHash` proves membership against the root.
+- **Leaf Entry (`0x01`):** `entry_hash = SHA-256(0x01 || u32_le(key_len) || key || u8(value_tag) || u32_le(val_len) || val)` (`ValueTag::Bytes = 0x00`; `ValueTag::Subtree` recursively hashes the nested subtree root). Under Private-Edge commitment-only proofs (`valueRedacted: true`), raw `valueHex` is withheld (`""`) while `entryHash` proves membership against the root.
 - **Split Node Core (`0x02`):** `SHA-256(0x02 || u8(has_terminal) || [terminal_hash] || u16_le(child_count) || children_sorted_by_branch_byte(u8(is_leaf) || u8(branch_byte) || u16_le(edge_prefix_len) || edge_prefix || core_hash))`.
 - **Root Envelope (`0x03`):** `state_root = SHA-256(0x03 || u16_le(root_prefix_len) || root_prefix || core_hash)`.
 - **Ordered Range Proofs (`veritrie.range_proof.v1`):** Proves omission-resistant completeness over half-open `[lower_key, upper_key)` with bounded `limit` and pagination witness (`has_more`, `next_key`, `next_entry_hash`).

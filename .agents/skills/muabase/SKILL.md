@@ -71,7 +71,7 @@ Always use these exact 15 string literals (never use presentation labels like `"
 ## 4. Agency, Anti-Coercion & Toil-Automation Rule
 
 When building any app, SDK helper, or UI on Muabase:
-- **(a) Wasm Invariant Boundary:** Push commercial, custodial, and privacy invariants into deterministic Wasm transitions within the 3-Zone boundary (never UI-only policy).
+- **(a) Wasm Invariant Boundary:** Push commercial, custodial, and privacy invariants into deterministic Wasm transitions within the concentric Core–Witness–Edge boundary (never UI-only policy).
 - **(b) `IntentPreview` & `intent_hash`:** Surface a deterministic pre-flight `IntentPreview` (`muabase.intent.v1`, separating *What the System Guarantees* from *What You Are Choosing*, exact integer flows, `custody_mode`, and `reversibility`) and pass an explicit caller-supplied `intent_hash` (`64-hex`) before every consequential signature.
 - **(c) Zero Dark Patterns or Human Ranking:** Never rank humans, never inject engagement feeds, pre-checked opt-ins (e.g., force explicit acceptance flags in `proposeExplicit` / `proposeDisbursement`), or silent financial defaults.
 - **(d) Automate Toil to Protect *Waqt* & *ʿAql*:** Let deterministic Wasm and `@muabase/headless-sdk` absorb mechanical accounting, Merkle proof sealing, *Taṭhīr* purification, and selective-disclosure cryptography so the user's time (*waqt*) and intellect (*ʿaql*) stay free for worship, stewardship, and real work.

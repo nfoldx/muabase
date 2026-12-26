@@ -1,6 +1,6 @@
 # AGENTS.md — Muabase AI Agent Instructions
 
-Welcome, AI coding agent! This repository is **Muabase**, a verifiable, real-time backend built on `psibase` and verifiable ordered copy-on-write trie storage (`VeriTrie` + `libraries/veritrie`), grounded in the Four-Pillar Architectural Thesis: **Constrain the Machine, Free the Human** (*Ḥawāss*/*Khabar*/*ʿAql* epistemic hygiene across a strict 3-Zone boundary; Software-as-Free-Speech + Continuous Prudential Proof; Preserved Moral Agency via `IntentPreview`; and Automating Toil to protect human *waqt* and *ʿaql*).
+Welcome, AI coding agent! This repository is **Muabase**, a verifiable, real-time backend built on `psibase` and verifiable ordered copy-on-write trie storage (`VeriTrie` + `libraries/veritrie`), grounded in the Four-Pillar Architectural Thesis: **Constrain the Machine, Free the Human** (*Ḥawāss*/*Khabar*/*ʿAql* epistemic hygiene across a strict concentric Core–Witness–Edge boundary; Software-as-Free-Speech + Continuous Prudential Proof; Preserved Moral Agency via `IntentPreview`; and Automating Toil to protect human *waqt* and *ʿaql*).
 
 ## Quick Orientation
 
@@ -20,7 +20,7 @@ Welcome, AI coding agent! This repository is **Muabase**, a verifiable, real-tim
 
 ## Rust-Native Trust-Tiered Architecture & Decisions (`nfoldx`)
 
-Muabase is organized under `github.com/nfoldx` into a strict **Zone 1 Verifiable Core** (`veritrie`, `verivm`, `veripack`) powering the Rust-native **`muanode`** and explicit outer trust tiers:
+Muabase is organized under `github.com/nfoldx` into a strict **Verifiable Core** (`veritrie`, `verivm`, `veripack`) powering the Rust-native **`muanode`** and explicit outer trust tiers:
 
 ```mermaid
 flowchart LR
@@ -32,7 +32,7 @@ flowchart LR
     Node -->|"diff_proof.v1"| Replica["mua-replica (Auditable Replica)"]
 ```
 
-- **Strict `Veri-` naming:** Reserve `Veri-` strictly for Zone 1 provable primitives (`veritrie`, `verivm`, `veripack`). Never use `Veri-` on outer tiers (`mua-watch`, `mua-attest`, `mua-replica`) and never use `VeriTime`.
+- **Strict `Veri-` naming:** Reserve `Veri-` strictly for Verifiable Core provable primitives (`veritrie`, `verivm`, `veripack`). Never use `Veri-` on outer tiers (`mua-watch`, `mua-attest`, `mua-replica`) and never use `VeriTime`.
 - **Clean cutovers only (zero legacy shims):** `muabase.intent.v1` encodes canonical `VeriPack` bytes + explicit `trust_tier` (`VERIFIABLE`, `FALSIFIABLE`, `ATTESTED`, `ACCOUNTABLE`, `AUDITABLE`, `PROBABILISTIC`, `OPAQUE`). `rust/Cargo.toml` `default-members` runs the 7 Rust-native crates (`mua-attest`, `mua-replica`, `mua-watch`, `muabase-cli`, `muabase_core`, `muanode`, `muatest`).
 - **Stock Wasm engines only:** `verivm` wraps stock `wasmtime` (fast path) + stock `wasmi` (oracle) with `wasmparser` float rejection; never fork `libwasmtime`.
 - **Verification before committing:**
@@ -49,7 +49,7 @@ flowchart LR
 - **Exact integer units**: Never pass raw floats into `{ value }` or minor-unit cent fields; use deterministic `u128` fixed-point integer math in `yields` (zero `f64`).
 - **Hardcoded invariants**: `tangibleRatioBps >= 5100` (with accredited `rwa-appraiser` attestation), `witnessQuorum >= 2` (Circle-governed `domain_badge` witnesses only), `protocolFeeDeduction === 0` for `ZAKAT_TAMLIK_100` with verified *Qabd* receipt, `protocolSaasFeeBps <= 500`, 64-hex-char SHA-256 digests with zero PII on-chain, `charitySinkAccount` defaults to `"charity"`, full-reserve `custody` solvency (`verified_reserve >= total_liabilities` with `FROZEN_SHORTFALL` / `FROZEN_STALE` keeping user exits open) and *Taṭhīr* 100% purification to `"charity"`, and explicit `intent_hash` (`muabase.intent.v1`).
 - **Agency, Anti-Coercion & Toil-Automation Rule**: Every app, UI, SDK helper, and agent workflow MUST:
-  1. Push commercial, custodial, and privacy invariants into deterministic Wasm transitions (never UI-only promises) within the 3-Zone boundary;
+  1. Push commercial, custodial, and privacy invariants into deterministic Wasm transitions (never UI-only promises) within the concentric Core–Witness–Edge boundary;
   2. Surface a deterministic pre-flight `IntentPreview` (`muabase.intent.v1`, separating *What the System Guarantees* from *What You Are Choosing*) and pass an explicit caller-supplied `intent_hash` (`64-hex`) before every consequential or irreversible user signature;
   3. Never rank humans (`evals` ranks 32-byte artifact digests only; `creds` issues Circle-governed domain badges only — ban global numeric `trust_score` / `precision_score`) and never inject dark patterns, engagement feeds, pre-checked opt-ins, or silent financial defaults;
   4. Automate mechanical, evidentiary, accounting, and compliance toil in Wasm/SDK tooling so the machine handles the drudgery while protecting human *waqt* (time) and *ʿaql* (intellect) for worship, stewardship, and meaningful work.

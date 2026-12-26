@@ -10,7 +10,7 @@ import {
 /**
  * Zero-dependency OAuth / OIDC / Supabase Auth -> WebAuthn P-256 Passkey migration helpers.
  *
- * Keeps raw OAuth `sub`, email addresses, and user profiles strictly off-chain (Zone 3) while
+ * Keeps raw OAuth `sub`, email addresses, and user profiles strictly off-chain (Private Edge) while
  * registering scoped NIST P-256 passkeys (`auth-delg::registerPasskey`), issuing domain
  * competence badges (`creds::issueDomainBadge`), and sealing selective-disclosure envelopes.
  */

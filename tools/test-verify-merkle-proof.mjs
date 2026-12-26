@@ -167,7 +167,7 @@ test('GIVEN offline empty-tree, single-entry non-inclusion, and option-mismatch 
   assert.equal(verifyAnchoredProof({ version: PROOF_VERSION }).valid, false);
 });
 
-test('GIVEN buildReceiptProof WHEN verified by verifyAnchoredProof and verifyReceiptProof THEN full and 3-Zone redacted proofs match C++ parity', async () => {
+test('GIVEN buildReceiptProof WHEN verified by verifyAnchoredProof and verifyReceiptProof THEN full and Private-Edge redacted proofs match C++ parity', async () => {
   const receipt = await buildReceiptProof({
     keyUtf8: 'receipt/veritrie/parity/1',
     receiptPayload: { amount: 1000, currency: 'USD' },

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Zero-dependency offline verifier for VeriTrie JSON proofs:
-//   - veritrie.state_proof.v1 (full & 3-Zone valueRedacted commitments)
+//   - veritrie.state_proof.v1 (full & Private-Edge valueRedacted commitments)
 //   - veritrie.range_proof.v1 (omission-resistant ordered range completeness)
 //   - veritrie.diff_proof.v1  (sparse skeleton state-transition pre_root -> post_root)
 // Cryptographically mirrors libraries/veritrie/src/merkle_verify.cpp and detail/merkle_hash.hpp (domain tags 0x01/0x02/0x03).

@@ -1,7 +1,7 @@
 //! `mua-replica` — Auditable-tier off-consensus read replica fed strictly by verified
 //! `veritrie.diff_proof.v1` transitions (`pre_state_root -> post_state_root`).
 //!
-//! Keeps heavy SQL / OLAP / PostGIS / pgvector read workloads completely off Zone 1
+//! Keeps heavy SQL / OLAP / PostGIS / pgvector read workloads completely off Verifiable Core
 //! consensus nodes while maintaining cryptographic root parity with the anchored chain.
 
 use veritrie::{
