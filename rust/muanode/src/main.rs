@@ -4,16 +4,17 @@ use std::sync::Arc;
 
 #[tokio::main]
 async fn main() {
-    let mode_env = std::env::var("MUABASE_NODE_MODE").unwrap_or_else(|_| "standalone".into());
+    let mode_env = std::env::var("MUABASE_NODE_MODE").unwrap_or_else(|_| "dev".into());
     let mode = match mode_env.as_str() {
-        "anchor" => NodeMode::Anchor,
-        "bft" => NodeMode::Bft,
-        _ => NodeMode::Standalone,
+        "anchored" => NodeMode::Anchored,
+        "witnessed" => NodeMode::Witnessed,
+        "federated" => NodeMode::Federated,
+        _ => NodeMode::Dev,
     };
     let bind = std::env::var("MUABASE_BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:8080".into());
     let producer = std::env::var("MUABASE_PRODUCER").unwrap_or_else(|_| "muanode-local".into());
 
-    let consensus: Option<Arc<dyn ConsensusEngine>> = if mode == NodeMode::Bft {
+    let consensus: Option<Arc<dyn ConsensusEngine>> = if mode == NodeMode::Federated {
         Some(Arc::new(QuorumBftEngine {
             validators: vec![
                 ValidatorSeat { id: "v1".into(), org: "org-a".into(), provider: "hetzner".into() },

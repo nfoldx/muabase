@@ -234,7 +234,7 @@ test("GIVEN muabase dev --dry-run --json WHEN invoked on a scaffolded app THEN v
         "dev",
         dir,
         "--mode",
-        "anchor",
+        "anchored",
         "--anchor-interval",
         "32",
         "--port",
@@ -245,7 +245,7 @@ test("GIVEN muabase dev --dry-run --json WHEN invoked on a scaffolded app THEN v
     );
     assert.equal(devPlan.ok, true);
     assert.equal(devPlan.dryRun, true);
-    assert.equal(devPlan.mode, "anchor");
+    assert.equal(devPlan.mode, "anchored");
     assert.equal(devPlan.anchorInterval, 32);
     assert.equal(devPlan.endpoint, "http://127.0.0.1:8091");
     assert.equal(devPlan.realtimeSseUrl, "http://127.0.0.1:8091/events/sse");
@@ -316,12 +316,12 @@ test("GIVEN muabase init --template waqf WHEN scaffolded THEN ships strict-CSP P
     );
     assert.equal(verifyOut.valid, true);
 
-    // Verify standalone boot plan
+    // Verify dev boot plan
     const devPlan = JSON.parse(
-      runCli(["dev", dir, "--mode", "standalone", "--dry-run", "--json"]),
+      runCli(["dev", dir, "--mode", "dev", "--dry-run", "--json"]),
     );
     assert.equal(devPlan.ok, true);
-    assert.equal(devPlan.mode, "standalone");
+    assert.equal(devPlan.mode, "dev");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -337,8 +337,10 @@ test("GIVEN muabase cloud CLI subcommands WHEN running init, provision, deploy, 
         dir,
         "--name",
         "waqf-cloud",
-        "--topology",
-        "hybrid-bft",
+        "--mode",
+        "federated",
+        "--hosting",
+        "hybrid",
         "--region",
         "eu-central",
         "--custody-mode",
@@ -351,7 +353,8 @@ test("GIVEN muabase cloud CLI subcommands WHEN running init, provision, deploy, 
     assert.equal(initRes.ok, true);
     const configPath = join(dir, "muabase.cloud.json");
     assert.ok(existsSync(configPath));
-    assert.equal(initRes.manifest.topology, "hybrid-bft");
+    assert.equal(initRes.manifest.mode, "federated");
+    assert.equal(initRes.manifest.hosting, "hybrid");
     assert.equal(initRes.manifest.validators.length, 4);
 
     const provDry = JSON.parse(
@@ -397,8 +400,9 @@ test("GIVEN muabase cloud CLI subcommands WHEN running init, provision, deploy, 
     const statusDry = JSON.parse(
       runCli(["cloud", "status", "--config", configPath, "--dry-run", "--json"]),
     );
-    assert.equal(statusDry.simulatedStatus.topology, "hybrid-bft");
-    assert.equal(statusDry.simulatedStatus.hybridBft.quorumThreshold, 3);
+    assert.equal(statusDry.simulatedStatus.mode, "federated");
+    assert.equal(statusDry.simulatedStatus.hosting, "hybrid");
+    assert.equal(statusDry.simulatedStatus.hybridFederated.quorumThreshold, 3);
 
     const peersOk = JSON.parse(
       runCli(["cloud", "peers", "--config", configPath, "--dry-run", "--json"]),
@@ -425,7 +429,7 @@ test("GIVEN muabase cloud CLI subcommands WHEN running init, provision, deploy, 
           "--dry-run",
           "--json",
         ]),
-      /Hybrid BFT Anti-Theater Violation/,
+      /Hybrid (Federated|BFT) Anti-Theater Violation/,
     );
 
     const { stateProof } = buildSyntheticAnchoredStateProof({

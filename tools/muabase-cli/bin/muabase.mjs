@@ -49,15 +49,15 @@ Commands:
   init <dir>              Scaffold a zero-middleware Muabase app (with .mcp.json + AGENTS.md + tests)
                           --template <${Object.keys(SCAFFOLD_TEMPLATES).join("|")}> (default: rental)
                           --endpoint <url>  --transport <gateway|subdomain>  --locale <institutional|muamalat>
-  dev [dir]               Boot local psinode (standalone|anchor|bft) + Studio + hot-reload watcher
-                          --mode <standalone|anchor|bft>  --port <8080>  --studio-port <54323>
+  dev [dir]               Boot local psinode (dev|anchored|witnessed|federated) + Studio + hot-reload watcher
+                          --mode <dev|anchored|witnessed|federated>  --port <8080>  --studio-port <54323>
                           --anchor-interval <64>  --data <dir>  --binary <path>  --no-studio  --dry-run
   cloud <subcommand>      Manage Verifiable Managed Cloud (muabase.cloud.v1):
-                          init [dir]              Generate muabase.cloud.json (--topology anchor|hybrid-bft)
-                          provision               Provision managed anchor or hybrid 3f+1 BFT deployment
+                          init [dir]              Generate muabase.cloud.json (--mode anchored|witnessed|federated --hosting managed|hybrid)
+                          provision               Provision managed anchored or hybrid witnessed/federated deployment
                           deploy                  Deploy canonical Wasm services (--services) & sites (--sites)
                           status                  Inspect finality, checkpoint lag, cold backups & origin health
-                          peers                   Validate/configure external 3f+1 BFT peers (--peers|--peers-file)
+                          peers                   Validate/configure external 3f+1 federated peers (--peers|--peers-file)
                           verify-anchor           Verify L1/L2 checkpoint anchor against veritrie.state_proof.v1
                           export-snapshot         Export & verify portable VeriTrie exit bundle (--out <file>)
   gen <abi.json>          Generate strict TypeScript client (public tables, #[view]s, branded unit types)
@@ -130,6 +130,7 @@ function parseFlags(argv) {
       salt: { type: "string" },
       params: { type: "string" },
       config: { type: "string" },
+      hosting: { type: "string" },
       topology: { type: "string" },
       region: { type: "string" },
       "anchor-target": { type: "string" },
@@ -239,7 +240,9 @@ function loadCloudManifestFromFlags(flags, fallbackDir = ".") {
   return buildCloudManifest({
     ...existing,
     ...(flags.name ? { projectSlug: flags.name } : {}),
-    ...(flags.topology ? { topology: flags.topology } : {}),
+    ...(flags.mode && flags.mode !== "inspect" && flags.mode !== "configure" ? { mode: flags.mode } : {}),
+    ...(flags.hosting ? { hosting: flags.hosting } : {}),
+    ...(flags.topology ? { hosting: flags.topology } : {}),
     ...(flags.region ? { region: flags.region } : {}),
     ...(flags.custodyMode ? { custodyMode: flags.custodyMode } : {}),
     ...(flags.anchorTarget ? { targetChain: flags.anchorTarget } : {}),
@@ -283,7 +286,8 @@ async function runCloudCommand(rest, flags) {
       const projectSlug = flags.name || basename(resolve(targetDir));
       const manifest = buildCloudManifest({
         projectSlug,
-        topology: flags.topology || "anchor",
+        mode: flags.mode || "anchored",
+        ...(flags.hosting || flags.topology ? { hosting: flags.hosting || flags.topology } : {}),
         region: flags.region || "us-east",
         custodyMode: flags.custodyMode || "SHURA_CO_CUSTODY",
         targetChain: flags.anchorTarget || "bitcoin_op_return",
@@ -312,7 +316,7 @@ async function runCloudCommand(rest, flags) {
         flags.json,
         [
           `${flags.dryRun ? "[dry-run] " : ""}Initialized ${CLOUD_MANIFEST_VERSION} manifest -> ${configPath}`,
-          `  Topology:   ${manifest.topology} (region=${manifest.region}, custody=${manifest.custodyMode})`,
+          `  Trust Mode: ${manifest.mode} (hosting=${manifest.hosting}, region=${manifest.region}, custody=${manifest.custodyMode})`,
           `  Origins:    ${manifest.origins.sitesWildcard} | WebAuthn=${manifest.origins.supervisorOrigin}`,
           `  Anchor:     ${manifest.anchoring.targetChain} every ${manifest.anchoring.anchorIntervalCommits} commits`,
           `  IntentHash: ${intentPreview.intentHash}`,
@@ -330,7 +334,7 @@ async function runCloudCommand(rest, flags) {
         dryRun: flags.dryRun,
       });
       emit(res, flags.json, [
-        `Muabase Cloud Provision (${manifest.topology}${res.dryRun ? ", dry-run" : ""})`,
+        `Muabase Cloud Provision (${manifest.mode}/${manifest.hosting}${res.dryRun ? ", dry-run" : ""})`,
         `  Project:    ${manifest.projectSlug}`,
         `  Endpoint:   ${manifest.origins.rpcEndpoint}`,
         `  IntentHash: ${res.intentPreview.intentHash}`,
@@ -377,7 +381,7 @@ async function runCloudCommand(rest, flags) {
       const st = res.simulatedStatus || res.data;
       emit(res, flags.json, [
         `Muabase Cloud Status (${manifest.projectSlug}${res.dryRun ? ", dry-run" : ""})`,
-        `  Topology:   ${st?.topology || manifest.topology} (${st?.health || "unknown"})`,
+        `  Trust Mode: ${st?.mode || manifest.mode} (${st?.hosting || manifest.hosting}, ${st?.health || "unknown"})`,
         `  Origins:    ${manifest.origins.sitesWildcard} | ${manifest.origins.supervisorOrigin}`,
       ]);
       return;
@@ -397,7 +401,7 @@ async function runCloudCommand(rest, flags) {
         dryRun: flags.dryRun,
       });
       emit(res, flags.json, [
-        `Hybrid 3f + 1 BFT Validator Topology (${manifest.projectSlug})`,
+        `Hybrid 3f + 1 Federated Validator Topology (${manifest.projectSlug})`,
         `  Validators: N=${res.evaluation.validatorCount} (f=${res.evaluation.faultToleranceF}, quorum=${res.evaluation.quorumThreshold})`,
         `  Mix:        managed=${res.evaluation.managedCount}, external=${res.evaluation.externalCount}`,
         `  Anti-Theater Guard: PASS`,
@@ -519,7 +523,7 @@ async function main() {
       const projectDir = rest[0] || ".";
       const plan = buildDevPlan({
         projectDir,
-        mode: flags.mode || "standalone",
+        mode: flags.mode || "dev",
         anchorInterval: flags.anchorInterval ? Number(flags.anchorInterval) : 64,
         port: flags.port ? Number(flags.port) : 8080,
         studioPort: flags.studioPort ? Number(flags.studioPort) : 54323,

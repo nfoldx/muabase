@@ -10,12 +10,14 @@ export const CHECKPOINT_ANCHOR_VERSION = "muabase.checkpoint_anchor.v1" as const
 export const MANAGED_CLOUD_OPERATOR_ID = "muabase-cloud" as const;
 
 export type StudioEnvironmentProfileId =
-    | "local"
-    | "cloud-anchor"
-    | "hybrid-bft"
+    | "dev"
+    | "cloud-anchored"
+    | "hybrid-federated"
     | "sandbox";
 
-export type CloudTopologyMode = "anchor" | "hybrid-bft";
+export type CloudTrustMode = "anchored" | "witnessed" | "federated";
+export type CloudHostingTopology = "managed" | "hybrid";
+export type CloudTopologyMode = CloudHostingTopology;
 export type CloudRegionId =
     | "us-east"
     | "eu-central"
@@ -39,7 +41,8 @@ export interface StudioEnvironmentProfile {
     id: StudioEnvironmentProfileId;
     label: string;
     shortLabel: string;
-    executionMode: "standalone" | "anchor" | "bft";
+    executionMode: "dev" | "anchored" | "witnessed" | "federated";
+    hosting: "self-hosted" | "managed" | "hybrid";
     defaultEndpoint: string;
     defaultCloudApiEndpoint: string;
     description: string;
@@ -47,30 +50,33 @@ export interface StudioEnvironmentProfile {
 
 export const STUDIO_ENVIRONMENT_PROFILES: readonly StudioEnvironmentProfile[] = [
     {
-        id: "local",
-        label: "Local muanode",
-        shortLabel: "Local muanode",
-        executionMode: "standalone",
+        id: "dev",
+        label: "Local muanode (dev)",
+        shortLabel: "Local (dev)",
+        executionMode: "dev",
+        hosting: "self-hosted",
         defaultEndpoint: "http://localhost:8080",
         defaultCloudApiEndpoint: "https://api.cloud.muabase.dev",
-        description: "Single-node local DWAL runtime (http://localhost:8080)",
+        description: "Local dev sandbox DWAL runtime (http://localhost:8080)",
     },
     {
-        id: "cloud-anchor",
-        label: "Managed Cloud (anchor)",
-        shortLabel: "Cloud (anchor)",
-        executionMode: "anchor",
+        id: "cloud-anchored",
+        label: "Managed Cloud (anchored)",
+        shortLabel: "Cloud (anchored)",
+        executionMode: "anchored",
+        hosting: "managed",
         defaultEndpoint: "https://app.muabase.cloud",
         defaultCloudApiEndpoint: "https://api.cloud.muabase.dev",
         description:
-            "Managed --mode anchor with L1/L2 checkpoints, isolated origins & sponsor budget",
+            "Managed --mode anchored with L1/L2 checkpoints, isolated origins & sponsor budget",
     },
     {
-        id: "hybrid-bft",
-        label: "Hybrid BFT",
-        shortLabel: "Hybrid BFT",
-        executionMode: "bft",
-        defaultEndpoint: "https://bft.muabase.cloud",
+        id: "hybrid-federated",
+        label: "Hybrid Federated",
+        shortLabel: "Hybrid Federated",
+        executionMode: "federated",
+        hosting: "hybrid",
+        defaultEndpoint: "https://fed.muabase.cloud",
         defaultCloudApiEndpoint: "https://api.cloud.muabase.dev",
         description:
             "3f + 1 Joint Consensus pairing managed node(s) with independent external peers",
@@ -79,7 +85,8 @@ export const STUDIO_ENVIRONMENT_PROFILES: readonly StudioEnvironmentProfile[] = 
         id: "sandbox",
         label: "Sandbox",
         shortLabel: "Sandbox",
-        executionMode: "standalone",
+        executionMode: "dev",
+        hosting: "self-hosted",
         defaultEndpoint: "sandbox://veritrie-local",
         defaultCloudApiEndpoint: "https://api.cloud.muabase.dev",
         description: "Offline in-browser VeriTrie & invariant simulator",
@@ -100,7 +107,8 @@ export interface CloudValidatorPeer {
 export interface CloudManifest {
     version: typeof CLOUD_MANIFEST_VERSION;
     projectSlug: string;
-    topology: CloudTopologyMode;
+    mode: CloudTrustMode;
+    hosting: CloudHostingTopology;
     region: CloudRegionId;
     custodyMode: CloudCustodyMode;
     origins: {
@@ -402,7 +410,8 @@ export function createDefaultStudioHybridValidators(
 export function createDefaultCloudManifest(
     options: {
         projectSlug?: string;
-        topology?: CloudTopologyMode;
+        mode?: CloudTrustMode;
+        hosting?: CloudHostingTopology;
         region?: CloudRegionId;
         custodyMode?: CloudCustodyMode;
         targetChain?: CloudAnchorTarget;
@@ -411,7 +420,9 @@ export function createDefaultCloudManifest(
     } = {},
 ): CloudManifest {
     const projectSlug = normalizeCloudSlug(options.projectSlug || "amanah-app");
-    const topology: CloudTopologyMode = options.topology || "anchor";
+    const mode: CloudTrustMode = options.mode || "anchored";
+    const hosting: CloudHostingTopology =
+        options.hosting || (mode === "anchored" ? "managed" : "hybrid");
     const region: CloudRegionId = options.region || "us-east";
     const custodyMode: CloudCustodyMode =
         options.custodyMode || "SHURA_CO_CUSTODY";
@@ -426,7 +437,8 @@ export function createDefaultCloudManifest(
     return {
         version: CLOUD_MANIFEST_VERSION,
         projectSlug,
-        topology,
+        mode,
+        hosting,
         region,
         custodyMode,
         origins: {
@@ -645,16 +657,17 @@ export async function buildStudioCloudIntentPreview(input: {
         input.custodyMode || m.custodyMode || "SHURA_CO_CUSTODY";
     const reversibility: CloudReversibilityKind =
         input.action === "configureHybridPeers" ||
-        (input.action === "provisionInstance" && m.topology === "hybrid-bft")
+        (input.action === "provisionInstance" && m.mode === "federated")
             ? "TIMELOCKED_MIGRATION"
             : "REVERSIBLE";
 
     const rawParams: Record<string, string> = {
         anchor_interval: String(m.anchoring.anchorIntervalCommits),
+        hosting: m.hosting,
+        mode: m.mode,
         project_slug: m.projectSlug,
         region: m.region,
         target_chain: m.anchoring.targetChain,
-        topology: m.topology,
     };
     for (const [k, v] of Object.entries(input.params ?? {})) {
         if (v === undefined || v === null) continue;
@@ -702,9 +715,9 @@ export async function buildStudioCloudIntentPreview(input: {
         "1-command portable VeriTrie snapshot + veritrie.state_proof.v1 exit to self-hosted psinode stays open.",
         `Isolated sites (${m.origins.sitesWildcard}) and WebAuthn origin (${m.origins.supervisorOrigin}) prevent key leakage.`,
     ];
-    if (m.topology === "hybrid-bft" || input.action === "configureHybridPeers") {
+    if (m.mode === "federated" || input.action === "configureHybridPeers") {
         systemGuarantees.push(
-            "Anti-theater 3f + 1 BFT invariant blocks single-vendor quorum concentration (managed nodes < 2f + 1).",
+            "Anti-theater 3f + 1 federated invariant blocks single-vendor quorum concentration (managed nodes < 2f + 1).",
         );
     }
     if (input.action === "configureSponsorQuota") {
@@ -714,13 +727,13 @@ export async function buildStudioCloudIntentPreview(input: {
     }
 
     const defaultChoices = [
-        `Topology: ${m.topology} in region '${m.region}'`,
+        `Trust mode: ${m.mode} (${m.hosting}) in region '${m.region}'`,
         `Custody posture: ${chosenCustody} (user exit preserved)`,
         `External anchor target: ${m.anchoring.targetChain} every ${m.anchoring.anchorIntervalCommits} commits`,
     ];
-    if (m.topology === "hybrid-bft") {
+    if (m.mode === "federated") {
         defaultChoices.push(
-            `Hybrid BFT validator peers: ${m.validators.length} nodes`,
+            `Hybrid federated validator peers: ${m.validators.length} nodes`,
         );
     }
 
@@ -751,7 +764,8 @@ export async function buildStudioPortableExitBundle(
     const keyUtf8 = `cloud/exit/${manifest.projectSlug}`;
     const valuePayload = {
         projectSlug: manifest.projectSlug,
-        topology: manifest.topology,
+        mode: manifest.mode,
+        hosting: manifest.hosting,
         custodyMode: manifest.custodyMode,
         rootDomain: manifest.origins.rootDomain,
         blockNum: cleanBlock,
@@ -934,7 +948,7 @@ export async function buildStudioPortableExitBundle(
             commands: [
                 `node tools/verify-merkle-proof.mjs ./exit-state-proof.json --expected-root ${stateRoot}`,
                 `psibase-load-snapshot ./${manifest.projectSlug}-block-${cleanBlock}.veritrie.snapshot --verify-state-root ${stateRoot}`,
-                `psinode ./data --mode anchor --anchor-interval ${manifest.anchoring.anchorIntervalCommits} --listen 127.0.0.1:8080`,
+                `psinode ./data --mode anchored --anchor-interval ${manifest.anchoring.anchorIntervalCommits} --listen 127.0.0.1:8080`,
             ],
         },
     };
@@ -1034,12 +1048,13 @@ export function buildStudioRouteParitySpec(input: {
     if (input.pathname === "/cloud") {
         return {
             title: "Managed Cloud Provision & Exit Parity",
-            cli: `node tools/muabase-cli/bin/muabase.mjs cloud provision --name ${input.manifest.projectSlug} --topology ${input.manifest.topology} --region ${input.manifest.region} --custody-mode ${input.manifest.custodyMode} --anchor-target ${input.manifest.anchoring.targetChain} --dry-run --json`,
+            cli: `node tools/muabase-cli/bin/muabase.mjs cloud provision --name ${input.manifest.projectSlug} --mode ${input.manifest.mode} --hosting ${input.manifest.hosting} --region ${input.manifest.region} --custody-mode ${input.manifest.custodyMode} --anchor-target ${input.manifest.anchoring.targetChain} --dry-run --json`,
             mcpTool: "muabase_cloud_manage",
             mcpArgs: {
                 action: "provision",
                 projectSlug: input.manifest.projectSlug,
-                topology: input.manifest.topology,
+                mode: input.manifest.mode,
+                hosting: input.manifest.hosting,
                 region: input.manifest.region,
                 custodyMode: input.manifest.custodyMode,
                 anchorTarget: input.manifest.anchoring.targetChain,
@@ -1122,12 +1137,13 @@ export function buildCloudPanelParitySpecs(
     return {
         provision: {
             title: "Provision Instance (muabase.cloud.v1)",
-            cli: `node tools/muabase-cli/bin/muabase.mjs cloud provision --name ${manifest.projectSlug} --topology ${manifest.topology} --region ${manifest.region} --custody-mode ${manifest.custodyMode} --anchor-target ${manifest.anchoring.targetChain} --anchor-interval ${manifest.anchoring.anchorIntervalCommits} ${cloudFlag} --dry-run --json`,
+            cli: `node tools/muabase-cli/bin/muabase.mjs cloud provision --name ${manifest.projectSlug} --mode ${manifest.mode} --hosting ${manifest.hosting} --region ${manifest.region} --custody-mode ${manifest.custodyMode} --anchor-target ${manifest.anchoring.targetChain} --anchor-interval ${manifest.anchoring.anchorIntervalCommits} ${cloudFlag} --dry-run --json`,
             mcpTool: "muabase_cloud_manage",
             mcpArgs: {
                 action: "provision",
                 projectSlug: manifest.projectSlug,
-                topology: manifest.topology,
+                mode: manifest.mode,
+                hosting: manifest.hosting,
                 region: manifest.region,
                 custodyMode: manifest.custodyMode,
                 anchorTarget: manifest.anchoring.targetChain,

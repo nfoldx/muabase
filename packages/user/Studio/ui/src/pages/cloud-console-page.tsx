@@ -39,9 +39,10 @@ import {
     VALID_CLOUD_REGIONS,
     type CloudAnchorTarget,
     type CloudCustodyMode,
+    type CloudHostingTopology,
     type CloudManifest,
     type CloudRegionId,
-    type CloudTopologyMode,
+    type CloudTrustMode,
     type CloudValidatorPeer,
     type StudioCloudIntentPreview,
 } from "../lib/studio-cloud";
@@ -72,8 +73,9 @@ export const CloudConsolePage: React.FC = () => {
     const [projectSlug, setProjectSlug] = useState<string>(
         cloudManifest.projectSlug,
     );
-    const [topology, setTopology] = useState<CloudTopologyMode>(
-        cloudManifest.topology,
+    const [mode, setMode] = useState<CloudTrustMode>(cloudManifest.mode);
+    const [hosting, setHosting] = useState<CloudHostingTopology>(
+        cloudManifest.hosting,
     );
     const [region, setRegion] = useState<CloudRegionId>(cloudManifest.region);
     const [custodyMode, setCustodyMode] = useState<CloudCustodyMode>(
@@ -120,7 +122,8 @@ export const CloudConsolePage: React.FC = () => {
     const draftManifest = useMemo<CloudManifest>(() => {
         const base = createDefaultCloudManifest({
             projectSlug,
-            topology,
+            mode,
+            hosting,
             region,
             custodyMode,
             targetChain,
@@ -441,23 +444,26 @@ export const CloudConsolePage: React.FC = () => {
                         </label>
                         <label className="space-y-1 text-xs">
                             <span className="text-muted-foreground font-medium">
-                                Topology
+                                Trust Mode &amp; Hosting
                             </span>
                             <select
-                                aria-label="Managed Cloud Topology"
-                                value={topology}
-                                onChange={(e) =>
-                                    setTopology(
-                                        e.target.value as CloudTopologyMode,
-                                    )
-                                }
+                                aria-label="Managed Cloud Trust Mode"
+                                value={mode}
+                                onChange={(e) => {
+                                    const next = e.target.value as CloudTrustMode;
+                                    setMode(next);
+                                    setHosting(next === "anchored" ? "managed" : "hybrid");
+                                }}
                                 className="border-border bg-background w-full rounded border px-2.5 py-1.5 font-mono text-xs"
                             >
-                                <option value="anchor">
-                                    anchor (Default Prod)
+                                <option value="anchored">
+                                    anchored / managed (Default Prod)
                                 </option>
-                                <option value="hybrid-bft">
-                                    hybrid-bft (3f + 1 Multi-Org)
+                                <option value="witnessed">
+                                    witnessed / hybrid (External Witnesses)
+                                </option>
+                                <option value="federated">
+                                    federated / hybrid (3f + 1 Multi-Org)
                                 </option>
                             </select>
                         </label>

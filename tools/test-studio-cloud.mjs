@@ -22,12 +22,13 @@ import {
 test("GIVEN Studio studio-cloud.ts and tools/lib/cloud.mjs WHEN evaluating Hybrid BFT, IntentPreview hashes, and Exit Bundles THEN Studio matches CLI/MCP 1:1", async () => {
   assert.deepEqual(
     STUDIO_ENVIRONMENT_PROFILES.map((p) => p.label),
-    ["Local muanode", "Managed Cloud (anchor)", "Hybrid BFT", "Sandbox"],
+    ["Local muanode (dev)", "Managed Cloud (anchored)", "Hybrid Federated", "Sandbox"],
   );
 
   const cliManifest = buildCloudManifest({
     projectSlug: "studio-parity",
-    topology: "hybrid-bft",
+    mode: "federated",
+    hosting: "hybrid",
     region: "eu-central",
     custodyMode: "SHURA_CO_CUSTODY",
     targetChain: "evm_l2_calldata",
@@ -35,7 +36,8 @@ test("GIVEN Studio studio-cloud.ts and tools/lib/cloud.mjs WHEN evaluating Hybri
   });
   const studioManifest = createDefaultCloudManifest({
     projectSlug: "studio-parity",
-    topology: "hybrid-bft",
+    mode: "federated",
+    hosting: "hybrid",
     region: "eu-central",
     custodyMode: "SHURA_CO_CUSTODY",
     targetChain: "evm_l2_calldata",

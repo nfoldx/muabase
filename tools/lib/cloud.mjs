@@ -25,7 +25,9 @@ export const CLOUD_EXIT_SNAPSHOT_VERSION = "muabase.exit_snapshot.v1";
 export const DEFAULT_CLOUD_API_ENDPOINT = "https://api.cloud.muabase.dev";
 export const MANAGED_CLOUD_OPERATOR_ID = "muabase-cloud";
 
-export const VALID_CLOUD_TOPOLOGIES = Object.freeze(["anchor", "hybrid-bft"]);
+export const VALID_CLOUD_MODES = Object.freeze(["anchored", "witnessed", "federated"]);
+export const VALID_CLOUD_HOSTING = Object.freeze(["managed", "hybrid"]);
+export const VALID_CLOUD_TOPOLOGIES = VALID_CLOUD_HOSTING;
 export const VALID_CLOUD_REGIONS = Object.freeze([
   "us-east",
   "eu-central",
@@ -278,7 +280,9 @@ export function assertHybridBftTopology(validators = []) {
 
 export function buildCloudManifest(options = {}) {
   const projectSlug = normalizeSlug(options.projectSlug || options.name || "my-muabase-app");
-  const topology = String(options.topology || "anchor").trim();
+  const mode = String(options.mode || "anchored").trim();
+  const defaultHosting = mode === "anchored" ? "managed" : "hybrid";
+  const hosting = String(options.hosting || options.topology || defaultHosting).trim();
   const region = String(options.region || "us-east").trim();
   const custodyMode = String(options.custodyMode || options.custody_mode || "SHURA_CO_CUSTODY").trim();
   const rootDomain = String(options.rootDomain || `${projectSlug}.muabase.cloud`).trim();
@@ -296,14 +300,15 @@ export function buildCloudManifest(options = {}) {
   const validators =
     options.validators !== undefined
       ? options.validators
-      : topology === "hybrid-bft"
+      : mode === "federated"
         ? buildDefaultHybridValidators(projectSlug, region)
         : [];
 
   const manifest = {
     version: CLOUD_MANIFEST_VERSION,
     projectSlug,
-    topology,
+    mode,
+    hosting,
     region,
     custodyMode,
     origins: {
@@ -347,8 +352,17 @@ export function validateCloudManifest(manifest) {
   if (typeof manifest.projectSlug !== "string" || !SLUG_RE.test(manifest.projectSlug)) {
     errors.push("projectSlug must be lowercase alphanumeric/hyphen (1..48 chars).");
   }
-  if (!VALID_CLOUD_TOPOLOGIES.includes(manifest.topology)) {
-    errors.push(`Invalid topology '${manifest.topology}' (expected ${VALID_CLOUD_TOPOLOGIES.join(", ")}).`);
+  if (!VALID_CLOUD_MODES.includes(manifest.mode)) {
+    errors.push(`Invalid mode '${manifest.mode}' (expected ${VALID_CLOUD_MODES.join(", ")}).`);
+  }
+  if (!VALID_CLOUD_HOSTING.includes(manifest.hosting)) {
+    errors.push(`Invalid hosting '${manifest.hosting}' (expected ${VALID_CLOUD_HOSTING.join(", ")}).`);
+  }
+  if (manifest.mode === "anchored" && manifest.hosting === "hybrid") {
+    errors.push("Invalid hosting 'hybrid' for mode 'anchored' (use 'managed', or choose mode 'witnessed' / 'federated' for 'hybrid').");
+  }
+  if ((manifest.mode === "witnessed" || manifest.mode === "federated") && manifest.hosting === "managed") {
+    errors.push(`Anti-theater violation: mode '${manifest.mode}' forbids 'managed'-only hosting (use 'hybrid').`);
   }
   if (!VALID_CLOUD_REGIONS.includes(manifest.region)) {
     errors.push(`Invalid region '${manifest.region}' (expected ${VALID_CLOUD_REGIONS.join(", ")}).`);
@@ -417,10 +431,10 @@ export function validateCloudManifest(manifest) {
   }
 
   let bftSummary = null;
-  if (manifest.topology === "hybrid-bft") {
+  if (manifest.mode === "federated") {
     bftSummary = evaluateHybridBftTopology(manifest.validators);
     if (!bftSummary.valid) {
-      errors.push(`Hybrid BFT Anti-Theater Violation: ${bftSummary.errors.join("; ")}`);
+      errors.push(`Hybrid Federated Anti-Theater Violation: ${bftSummary.errors.join("; ")}`);
     }
   }
 
@@ -459,16 +473,17 @@ export function buildCloudIntentPreview({
   const chosenCustody = custodyMode || m.custodyMode || "SHURA_CO_CUSTODY";
   const reversibility =
     action === "configureHybridPeers" ||
-    (action === "provisionInstance" && m.topology === "hybrid-bft")
+    (action === "provisionInstance" && m.mode === "federated")
       ? "TIMELOCKED_MIGRATION"
       : "REVERSIBLE";
 
   const baseParams = {
     anchor_interval: String(m.anchoring.anchorIntervalCommits),
+    hosting: m.hosting,
+    mode: m.mode,
     project_slug: m.projectSlug,
     region: m.region,
     target_chain: m.anchoring.targetChain,
-    topology: m.topology,
   };
   for (const [k, v] of Object.entries(params || {})) {
     if (v === undefined || v === null) continue;
@@ -480,9 +495,9 @@ export function buildCloudIntentPreview({
     "1-command portable VeriTrie snapshot + veritrie.state_proof.v1 exit to self-hosted psinode stays open.",
     `Isolated sites (${m.origins.sitesWildcard}) and WebAuthn origin (${m.origins.supervisorOrigin}) prevent key leakage.`,
   ];
-  if (m.topology === "hybrid-bft" || action === "configureHybridPeers") {
+  if (m.mode === "federated" || action === "configureHybridPeers") {
     systemGuarantees.push(
-      "Anti-theater 3f + 1 BFT invariant blocks single-vendor quorum concentration (managed nodes < 2f + 1).",
+      "Anti-theater 3f + 1 federated invariant blocks single-vendor quorum concentration (managed nodes < 2f + 1).",
     );
   }
   if (action === "configureSponsorQuota") {
@@ -497,12 +512,12 @@ export function buildCloudIntentPreview({
   }
 
   const defaultChoices = [
-    `Topology: ${m.topology} in region '${m.region}'`,
+    `Trust mode: ${m.mode} (${m.hosting}) in region '${m.region}'`,
     `Custody posture: ${chosenCustody} (user exit preserved)`,
     `External anchor target: ${m.anchoring.targetChain} every ${m.anchoring.anchorIntervalCommits} commits`,
   ];
-  if (m.topology === "hybrid-bft") {
-    defaultChoices.push(`Hybrid BFT validator peers: ${m.validators.length} nodes`);
+  if (m.mode === "federated") {
+    defaultChoices.push(`Hybrid federated validator peers: ${m.validators.length} nodes`);
   }
 
   return previewIntent({
@@ -806,7 +821,7 @@ export function buildPortableExitBundle({
       commands: [
         `node tools/verify-merkle-proof.mjs ./exit-state-proof.json --expected-root ${cleanHex(anchor.stateRoot)}`,
         `psibase-load-snapshot ./${m.projectSlug}-block-${anchor.blockNum}.veritrie.snapshot --verify-state-root ${cleanHex(anchor.stateRoot)}`,
-        `psinode ./data --mode anchor --anchor-interval ${m.anchoring.anchorIntervalCommits} --listen 127.0.0.1:8080`,
+        `psinode ./data --mode anchored --anchor-interval ${m.anchoring.anchorIntervalCommits} --listen 127.0.0.1:8080`,
       ],
     },
   };
@@ -1082,7 +1097,8 @@ export function createCloudControlPlaneClient({
           request: { method: "GET", url, headers: redactedHeaders() },
           simulatedStatus: {
             projectSlug: m.projectSlug,
-            topology: m.topology,
+            mode: m.mode,
+            hosting: m.hosting,
             region: m.region,
             custodyMode: m.custodyMode,
             health: "healthy",
@@ -1095,8 +1111,8 @@ export function createCloudControlPlaneClient({
               maxSponsoredActionsPerDay: m.sponsorPolicy.maxSponsoredActionsPerDay,
               dailyCpuBudgetUs: m.sponsorPolicy.dailyCpuBudgetUs,
             },
-            hybridBft:
-              m.topology === "hybrid-bft" ? evaluateHybridBftTopology(m.validators) : null,
+            hybridFederated:
+              m.mode === "federated" ? evaluateHybridBftTopology(m.validators) : null,
           },
         };
       }
@@ -1117,7 +1133,8 @@ export function createCloudControlPlaneClient({
       const m = buildCloudManifest({
         ...(manifest || {}),
         projectSlug: slug,
-        topology: "hybrid-bft",
+        mode: "federated",
+        hosting: "hybrid",
         ...(validators !== undefined ? { validators } : {}),
       });
       const evaluation = assertHybridBftTopology(m.validators);

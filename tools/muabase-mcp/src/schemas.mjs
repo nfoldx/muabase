@@ -367,10 +367,15 @@ export const TOOLS = [
           description: "Managed Cloud lifecycle operation.",
         },
         projectSlug: { type: "string", description: "Deployment slug (lowercase alphanumeric/hyphen)." },
-        topology: {
+        mode: {
           type: "string",
-          enum: ["anchor", "hybrid-bft"],
-          description: "Execution topology ('anchor' default prod or 'hybrid-bft' 3f + 1 multi-org consensus).",
+          enum: ["anchored", "witnessed", "federated"],
+          description: "Trust mode ('anchored' default prod, 'witnessed' live external witnesses, or 'federated' 3f + 1 multi-org consensus).",
+        },
+        hosting: {
+          type: "string",
+          enum: ["managed", "hybrid"],
+          description: "Hosting topology ('managed' for anchored, or 'hybrid' for witnessed/federated with external independent peers).",
         },
         region: {
           type: "string",

@@ -71,12 +71,13 @@ test("GIVEN @muabase/cli packed via npm pack WHEN extracted outside the repo THE
     const cloudDry = JSON.parse(
       execFileSync(
         process.execPath,
-        [cliBin, "cloud", "init", scaffoldDir, "--topology", "hybrid-bft", "--dry-run", "--json"],
+        [cliBin, "cloud", "init", scaffoldDir, "--mode", "federated", "--hosting", "hybrid", "--dry-run", "--json"],
         { cwd: workDir, encoding: "utf8" },
       ),
     );
     assert.equal(cloudDry.ok, true);
-    assert.equal(cloudDry.manifest.topology, "hybrid-bft");
+    assert.equal(cloudDry.manifest.mode, "federated");
+    assert.equal(cloudDry.manifest.hosting, "hybrid");
     assert.equal(cloudDry.manifest.validators.length, 4);
   } finally {
     rmSync(workDir, { recursive: true, force: true });
@@ -131,7 +132,8 @@ test("GIVEN @muabase/mcp packed via npm pack WHEN extracted outside the repo THE
           arguments: {
             action: "export_snapshot",
             projectSlug: "packed-cloud",
-            topology: "hybrid-bft",
+            mode: "federated",
+            hosting: "hybrid",
             dryRun: true,
           },
         },

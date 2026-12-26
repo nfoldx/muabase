@@ -545,7 +545,7 @@ node tools/generate-llms-full.mjs --bundle /tmp/muabase-llm-bundle
 - **Composable pull-based primitives over vertical tables in core services.** Core Wasm services should own small, tenant-isolated primitives that emit immutable receipts (`AttestationReceipt`, `TriageReceipt`, `RankingReceipt`) for apps to pull and compose. Reject adding domain-specific or single-vertical tables into core services.
 - **Private-by-default state with explicit `#[view]` gates—zero SQL RLS policy sprawl.** Storage tables are internal implementation details, not an accidental public API. Clients query and subscribe via live SQL-style (`muabase.live_sql.v1`) and GraphQL interfaces strictly over explicitly opted-in `public` tables and deterministic caller-scoped Rust `#[view]` functions (`TableAccessGate` returns `403` on direct reads of private tables)—eliminating per-table SQL Row-Level Security (`CREATE POLICY` / `SECURITY DEFINER`) policy maintenance by construction.
 - **Verifiable frontends belong alongside verifiable state.** A consensus-verified backend fronted by a mutable centralized CDN still lets an operator or compromised deploy silently alter what users see and sign. Close that mutable-CDN supply-chain hole by serving critical signing interfaces and transparent public-square treasury dashboards from consensus-anchored state with isolated key-signing origins, while stating gateway TLS/DNS trust boundaries honestly rather than hand-waving them away.
-- **Progressive trust over all-or-nothing cluster ceremony.** Developers should start locally (`standalone`) with zero cluster overhead, run production single-operator deployments with Merkle checkpoint sealing (`anchor` default production profile), and opt up into `3f + 1` consensus (`bft`) as adversarial multi-party trust demands grow—never offering fake "managed decentralization" where a single cloud operator or provider controls `>= 3f + 1` or `2f + 1` quorum.
+- **Progressive trust over all-or-nothing cluster ceremony.** Developers should start in a local sandbox (`dev`) with zero cluster overhead, run production single-operator deployments with Merkle checkpoint sealing (`anchored` default production profile, `self-hosted` or `managed`), add live independent witnesses (`witnessed` via `mua-watch`/`mua-attest`/`mua-replica`, `self-hosted` or `hybrid`), and opt up into `3f + 1` multi-org consensus (`federated`, `self-hosted` or `hybrid`) as adversarial multi-party trust demands grow—never offering fake "managed decentralization" where a single cloud operator or provider controls `>= 3f + 1` or `2f + 1` quorum.
 - **Verifiable Managed Cloud with 1:1 agent parity and cryptographic exit—never BaaS blind trust or lock-in.** Even when AI agents commoditize baseline container provisioning, day-2 operations (wildcard TLS/DNS for isolated `sites` and `supervisor.{{root}}` signing origins, automated `veritrie.state_proof.v1` L1/L2 checkpoint anchoring, `segments.cold` backups, `creds` gasless sponsor budgets, and multi-org Hybrid `3f + 1` BFT peering) remain heavy operational toil. Offloading that drudgery protects human *waqt* and *ʿaql* only when paired with strict exit guarantees: zero protocol-author keys, anti-theater `3f + 1` peer-diversity enforcement (managed nodes stay `< 2f + 1`), deterministic `muabase.intent.v1` previews across Studio `/cloud`, `@muabase/cli --json --dry-run`, and `@muabase/mcp`, and a 1-command `export-snapshot` exit bundle (`VeriTrie` snapshot + `veritrie.state_proof.v1`/`diff_proof.v1` + `SELF_CUSTODY` / `SHURA_CO_CUSTODY` `UNILATERAL_USER_EXIT`) back to self-hosted `psinode`.
 - **Automating toil is the operational engine of freedom (*Waqt* & *ʿAql* protection).** Protecting a human's time (*waqt*), intellect (*ʿaql*), and energy for worship, stewardship, and meaningful work is a core Islamic objective. Software that forces users to manually audit contracts, reconcile ledgers, configure brittle privacy guards, or wire middleware plumbing drains *waqt* and degrades *ikhtiyār*. Deterministic Wasm absorbs mechanical, evidentiary, and compliance toil automatically while reserving moral judgment strictly for the human.
 - **Make deterministic execution fast and low-cost.** Lower the tax of deterministic verification by fusing memory-mapped storage, microsecond offline Merkle proofs, zero-gas resource accounting, fixed-point `u128` math (zero `f64`), progressive trust, and reusable Wasm primitives consumable from plain TypeScript.
@@ -1320,11 +1320,13 @@ Extend an existing test, doc, or diagram when one covers the area; add a new one
       "OPERATOR_OPS",
       "CHARITY_SINK"
     ],
-    "executionModes": {
-      "defaultProduction": "anchor",
-      "localDev": "standalone",
-      "adversarialOptIn": "bft"
+    "trustModes": {
+      "localDev": "dev",
+      "defaultProduction": "anchored",
+      "witnessedProduction": "witnessed",
+      "federatedOptIn": "federated"
     },
+    "hostingTopologies": ["self-hosted", "managed", "hybrid"],
     "hashesAndPrivacy": {
       "sha256Format": "Non-zero 32-byte hex string (64 hex chars, optionally 0x-prefixed).",
       "zeroPiiRule": "Never store beneficiary names, addresses, or plaintext off-ramp IBANs on-chain.",
@@ -1530,22 +1532,25 @@ This specification defines Muabase's normative execution modes, composable pull-
 
 ---
 
-## 2. Execution Modes & Anchoring Topology (`standalone` / `anchor` / `bft`)
+## 2. Trust Modes & Hosting Topologies (`dev` / `anchored` / `witnessed` / `federated`)
 
-`psinode --mode` scales a single codebase from local development to multi-validator consensus while respecting the concentric Core–Witness–Edge boundary (`doc/REGULATORY_THESIS.md`):
+`muanode --mode` scales a single codebase from local development to multi-org consensus while respecting the concentric Core–Witness–Edge boundary (`doc/REGULATORY_THESIS.md`), paired orthogonally with hosting topology (`self-hosted` | `managed` | `hybrid`):
 
 ```mermaid
 flowchart LR
-    Standalone["--mode standalone\n(Local DWAL + Replay)"] -->|"Add --mode anchor"| Anchor["--mode anchor (Default Prod)\n(Group-Commit DWAL + Periodic Merkleizer)"]
-    Anchor -->|"Add --mode bft (N >= 4)"| BFT["--mode bft\n(3f + 1 Validators + Joint Consensus)"]
-    Anchor -->|"POST /native/proof/state\n(veritrie.state_proof.v1)"| ExtAnchor["External Checkpoint Anchor\n(tools/checkpoint-anchor.mjs -> OP_RETURN / EVM)"]
-    BFT -->|"Per-Block Sealed Root"| ExtAnchor
-    ExtAnchor -.->|"Producers::recordExternalAnchor"| BFT
+    Dev["--mode dev\n(Local DWAL + Replay)"] -->|"Add --mode anchored"| Anchored["--mode anchored (Default Prod)\n(Group-Commit DWAL + Periodic Merkleizer)"]
+    Anchored -->|"Add --mode witnessed"| Witnessed["--mode witnessed\n(Single Sequencer + mua-watch/mua-attest/mua-replica)"]
+    Witnessed -->|"Add --mode federated (N >= 4)"| Federated["--mode federated\n(3f + 1 Validators + Joint Consensus)"]
+    Anchored -->|"POST /native/proof/state\n(veritrie.state_proof.v1)"| ExtAnchor["External Checkpoint Anchor\n(tools/checkpoint-anchor.mjs -> OP_RETURN / EVM)"]
+    Witnessed -->|"veritrie.diff_proof.v1"| ExtAnchor
+    Federated -->|"Per-Block Sealed Root"| ExtAnchor
+    ExtAnchor -.->|"Producers::recordExternalAnchor"| Federated
 ```
 
-1. **`anchor` (default production):** Single-node DWAL with group-commit `fdatasync` and periodic `Merkleizer` checkpoint sealing every `--anchor-interval` commits (`anchor_interval_commits >= 1`). Emits offline-verifiable `veritrie.state_proof.v1` (including Private-Edge `valueRedacted` commitments), `veritrie.range_proof.v1`, and `veritrie.diff_proof.v1` bundles for external checkpointing via `tools/checkpoint-anchor.mjs` and `Producers::recordExternalAnchor`.
-2. **`standalone` (local dev):** Single-node DWAL execution (`127.0.0.1:8080`, producer `"local"`) with zero peer configuration and crash recovery on restart.
-3. **`bft` (adversarial opt-in):** $3f + 1$ Byzantine Fault Tolerant consensus (`validator_count >= 4`) with **Joint Consensus** validator reconfiguration and per-block durable Merkle root sealing. Under Managed Cloud (`muabase.cloud.v1`), `hybrid-bft` enforces anti-theater peer diversity: managed cloud node(s) never control $\ge Q = \lfloor 2N / 3 \rfloor + 1$ finality quorum and external independent operators meet $E \ge Q$ across distinct infrastructure providers.
+1. **`dev` (local sandbox, `self-hosted`):** Single-node DWAL execution (`127.0.0.1:8080`, producer `"local"`) with zero peer configuration and crash recovery on restart.
+2. **`anchored` (default production, `self-hosted` | `managed`):** Single-operator DWAL with group-commit `fdatasync` and periodic `Merkleizer` checkpoint sealing every `--anchor-interval` commits (`anchor_interval_commits >= 1`). Emits offline-verifiable `veritrie.state_proof.v1` (including Private-Edge `valueRedacted` commitments), `veritrie.range_proof.v1`, and `veritrie.diff_proof.v1` bundles for external checkpointing via `tools/checkpoint-anchor.mjs` and `Producers::recordExternalAnchor`.
+3. **`witnessed` (live external verification, `self-hosted` | `hybrid`):** Single-operator sequencer paired with live independent external witnesses (`mua-watch`, `mua-attest`, `mua-replica`) verifying `veritrie.diff_proof.v1` and raising cryptographic equivocation alarms without full `3f + 1` BFT cluster ceremony. Forbids `managed`-only hosting.
+4. **`federated` (adversarial opt-in, `self-hosted` | `hybrid`):** $3f + 1$ Byzantine Fault Tolerant consensus (`validator_count >= 4`) with **Joint Consensus** validator reconfiguration and per-block durable Merkle root sealing. Under Managed Cloud (`muabase.cloud.v1`), `hosting: "hybrid"` enforces anti-theater peer diversity: managed cloud node(s) never control $\ge Q = \lfloor 2N / 3 \rfloor + 1$ finality quorum and external independent operators meet $E \ge Q$ across distinct infrastructure providers; `managed`-only hosting is forbidden.
 4. **Resource Accounting:** Capacity across all modes uses bounded `cpu-limit` quotas and anti-Sybil sponsor policies (`creds::configureSponsorPolicy`), with zero native volatile gas tokens.
 
 ---
@@ -1626,9 +1631,9 @@ Implemented in parallel across `libraries/veritrie/include/veritrie/live_sql.hpp
 
 Implemented strictly off-chain in `tools/lib/cloud.mjs`, `@muabase/cli` (`muabase cloud`), `@muabase/mcp` (`muabase_cloud_manage`, `muabase_cloud_verify_anchor`), and Studio (`/cloud`), never as a 16th Wasm service slug:
 
-- **Control-Plane Manifest (`muabase.cloud.v1`):** Declares `projectSlug`, `topology` (`anchor` | `hybrid-bft`), `region`, `custodyMode`, `origins` (`sitesWildcard: "*.<root>"`, isolated `supervisorOrigin: "https://supervisor.<root>"`, `isolatedWebAuthn: true`), `anchoring` (`enabled: true`, `anchorIntervalCommits >= 1`, `targetChain`, `coldSegmentBackup: "segments.cold"`), `sponsorPolicy` (compiled to `creds::configureSponsorPolicy` over canonical service slugs only), and `validators` (for `hybrid-bft`). Consequential control-plane calls target `` `$MUABASE_CLOUD_API` `` and bind a caller-confirmed `muabase.intent.v1` `intentHash` (`service=muabase.cloud.v1`).
-- **Hybrid $3f + 1$ BFT Anti-Theater Invariant:** For $N \ge 4$ validators with quorum $Q = \lfloor 2N / 3 \rfloor + 1$, every `hybrid-bft` set enforces $C_{\text{managed}} \ge 1$, $C_{\text{external}} \ge Q$, unique external `operatorId`s distinct from `muabase-cloud`, and $\max(\text{count}_{\text{operator}}), \max(\text{count}_{\text{provider}}) < Q$.
-- **Portable Cryptographic Exit (`muabase.exit_snapshot.v1`):** Bundles `manifest`, `coldSegments`, `veritrie.state_proof.v1`, `veritrie.diff_proof.v1`, `muabase.checkpoint_anchor.v1`, `snapshotDigest`, `selfHostRestore` (`psibase-load-snapshot` + `psinode --mode anchor`), and `unilateralExitAction` (`SELF_CUSTODY` client keys or `SHURA_CO_CUSTODY` `UNILATERAL_USER_EXIT`).
+- **Control-Plane Manifest (`muabase.cloud.v1`):** Declares `projectSlug`, `mode` (`anchored` | `witnessed` | `federated`), `hosting` (`managed` | `hybrid`), `region`, `custodyMode`, `origins` (`sitesWildcard: "*.<root>"`, isolated `supervisorOrigin: "https://supervisor.<root>"`, `isolatedWebAuthn: true`), `anchoring` (`enabled: true`, `anchorIntervalCommits >= 1`, `targetChain`, `coldSegmentBackup: "segments.cold"`), `sponsorPolicy` (compiled to `creds::configureSponsorPolicy` over canonical service slugs only), and `validators` (for `federated` / `hybrid`). Consequential control-plane calls target `` `$MUABASE_CLOUD_API` `` and bind a caller-confirmed `muabase.intent.v1` `intentHash` (`service=muabase.cloud.v1`).
+- **Hybrid $3f + 1$ Federated Anti-Theater Invariant:** For $N \ge 4$ validators with quorum $Q = \lfloor 2N / 3 \rfloor + 1$, every `federated` + `hybrid` set enforces $C_{\text{managed}} \ge 1$, $C_{\text{external}} \ge Q$, unique external `operatorId`s distinct from `muabase-cloud`, and $\max(\text{count}_{\text{operator}}), \max(\text{count}_{\text{provider}}) < Q$.
+- **Portable Cryptographic Exit (`muabase.exit_snapshot.v1`):** Bundles `manifest`, `coldSegments`, `veritrie.state_proof.v1`, `veritrie.diff_proof.v1`, `muabase.checkpoint_anchor.v1`, `snapshotDigest`, `selfHostRestore` (`psibase-load-snapshot` + `psinode --mode anchored`), and `unilateralExitAction` (`SELF_CUSTODY` client keys or `SHURA_CO_CUSTODY` `UNILATERAL_USER_EXIT`).
 
 ---
 
@@ -2568,7 +2573,7 @@ cargo run --release --example veritrie_bench
 1. **SAL (`sal.hpp`)** — Segment allocator over demand-paged `mmap` hot segments with `64M` virtual object slots (`MAP_NORESERVE`), explicit per-slot generation counters, `O(1)` `free_bitmap` 16-slot cacheline-group co-location, bounded-memory 2-generation × 16-stripe epoch reclamation (`HotReadGuard`), `hot_cache_budget_bytes` spilling sealed segments to `segments.cold` via **16-lane striped `io_uring` cold readers** (`AsyncColdReader` / `pread` + `1/N^2` MFU promotion), and unlinked `/tmp` ephemeral cold spill (`ephemeral_cold_file`) for `ReadOnly` opens.
 2. **COW-ART, TxSession & Pinned Handles (`cow_art.hpp`, `tx_session.hpp`, `pinned_handle.hpp`)** — Adaptive Radix Tree with path-compressed inner nodes, packed `BTreeLeaf` buckets, multi-slot `ValueTag::Subtree` references, `O(log N)` structural `splice_range` / `remove_range` / `is_equal_range`, ordered cursor ops (`lower_bound`, `less_than`, `max_with_prefix`), abort-safe `TxSession` SAL garbage draining, persistent caller-participating `WaveWorkerPool` in `execute_parallel_batch`, and pooled speculative `PinnedStatePool` / `PinnedStateHandle` arenas with hard per-connection quotas and `StreamPriority::ExitCritical` isolation.
 3. **DWAL, Merkleizer & Chunked Snapshots (`dwal.hpp`, `proof.hpp`, `chunked_merkle.hpp`, `merkle_verify.cpp`, `proof_json.cpp`)** — Buffered RW/RO overlay with IEEE-CRC32 WAL group commit coalescing `::fdatasync` outside state locks (`LeaderFollower`), generation-safe `(PtrAddress, slot_generation, path_hash, path_len)` Merkle memoization, three offline-verifiable SHA-256 proof schemas (domain tags `0x01`/`0x02`/`0x03`: `veritrie.state_proof.v1` including Private-Edge `valueRedacted` commitments, `veritrie.range_proof.v1` omission-resistant ordered completeness + pagination, and `veritrie.diff_proof.v1` sparse `Opaque`-skeleton state transitions), thread-local OpenSSL `EVP_MD_CTX` hashing, and size-gated (`>= 512 KiB`, `<= 40%` dirty) runtime-dispatched AVX2 8-lane chunked Merkle snapshots (`compute_snapshot_manifest`, `plan_snapshot_delta`).
-4. **Store, DAX Extents, Modes & Realtime (`store.hpp`, `dax_extent.hpp`, `node_mode.hpp`, `realtime_bus.hpp`, `live_sql.hpp`)** — Exclusive `veritrie.lock` (`flock`) writer coordination, `veritrie.ckpt` fast tail recovery, persistent `veritrie.log` DAG checkpointing, `auto_compact_bytes` + `Store::compact()`, **contiguous-arena `Delta` overlays** with byte quotas and `Mark` save/restore, **finalized-epoch (`>= 100` epochs) read-only `4 KiB`-aligned `DaxExtentView` snapshots** pinning `Merkleizer` roots, `Standalone`/`Anchor` (durable `SyncPolicy::Flush` default)/`Bft` node runtimes, and `RealtimeEventBus::publish_diff_commit` SSE/WS + `muabase.live_sql.v1` query/delta fan-out.
+4. **Store, DAX Extents, Modes & Realtime (`store.hpp`, `dax_extent.hpp`, `node_mode.hpp`, `realtime_bus.hpp`, `live_sql.hpp`)** — Exclusive `veritrie.lock` (`flock`) writer coordination, `veritrie.ckpt` fast tail recovery, persistent `veritrie.log` DAG checkpointing, `auto_compact_bytes` + `Store::compact()`, **contiguous-arena `Delta` overlays** with byte quotas and `Mark` save/restore, **finalized-epoch (`>= 100` epochs) read-only `4 KiB`-aligned `DaxExtentView` snapshots** pinning `Merkleizer` roots, `Dev`/`Anchored` (durable `SyncPolicy::Flush` default)/`Witnessed`/`Federated` node runtimes, and `RealtimeEventBus::publish_diff_commit` SSE/WS + `muabase.live_sql.v1` query/delta fan-out.
 
 VeriTrie is deliberately **hermetic**: zero `#include <psibase/...>`, zero `#include <psio/...>`, and zero chain-domain logic reside in `libraries/veritrie`.
 
@@ -2590,9 +2595,9 @@ flowchart LR
 - **Path-compressed ART vs. fixed 64-way `mmap` trie tiers:** Triedent stored nodes in a fixed 4-tier ring (`hot`/`warm`/`cool`/`cold`) with 64-way branching that amplified storage on long structured keys (accounts, indices, prefixes). VeriTrie compresses shared prefixes in `ArtInner`, packs small subtrees into `BTreeLeaf`, and bounds hot RAM via `hot_cache_budget_bytes` spilling sealed segments to `segments.cold`.
 - **RLIMIT-bounded striped `io_uring` cold reads & leader-follower WAL sync:** Shards `AsyncColdReader` across up to 16 independent `io_uring` mutex stripes bounded by `RLIMIT_NOFILE`/`RLIMIT_MEMLOCK` so cold-demoted reads scale cleanly without exhausting container quotas, and coalesces `::fdatasync` calls across concurrent writers outside `RootSlot::mtx`, `wal_mtx`, and `state_mtx`.
 - **Bounded memory reclamation & `ExitCritical` speculative previews:** Replaced ad-hoc unpinned buffers with 2-generation × 16-stripe `HotReadGuard` epochs, draining deferred SAL garbage automatically on aborted `TxSession` / `abort_frame()` scopes while backing `psinode`'s `POST /api/<service>/preview/<method>` (`muabase.intent.v1`) with pooled `PinnedStatePool` mmap arenas (`StreamPriority::ExitCritical` shielded via `evict_standard_under_pressure` under `FROZEN_SHORTFALL` pressure).
-- **Contiguous `Delta` arena overlays & persistent worker pools:** Pushes speculative byte-metered write buffering (`DeltaQuotaExceeded`, nested `Mark` rollbacks) onto a single contiguous buffer below `psibase::Database`, reuses a caller-participating `WaveWorkerPool` across `execute_parallel_batch` waves, and coalesces per-block `set_top_root` syncs in `Flush`/`None` modes while persisting `writeRevision()` immediately under `SyncPolicy::Full` (`Bft`).
+- **Contiguous `Delta` arena overlays & persistent worker pools:** Pushes speculative byte-metered write buffering (`DeltaQuotaExceeded`, nested `Mark` rollbacks) onto a single contiguous buffer below `psibase::Database`, reuses a caller-participating `WaveWorkerPool` across `execute_parallel_batch` waves, and coalesces per-block `set_top_root` syncs in `Flush`/`None` modes while persisting `writeRevision()` immediately under `SyncPolicy::Full` (`Federated`).
 - **Tiered read-only DAX extents & gated SIMD chunked snapshots:** Compacts finalized epochs (`>= 100` epochs old, optionally automated in `psinode` via `--database-dax-archive`) into zero-copy `4 KiB`-aligned `DaxExtentView` files (`v2` superblock anchoring `Merkleizer` state roots + Bloom + binary block fence index), while gating x86-64 runtime AVX2 (8-lane) and ARM64 NEON (4-lane) chunked Merkle hashing strictly at `>= 512 KiB` and `<= 40%` dirty chunks.
-- **Private-by-default live SQL, bounded `MerklePool` & guarded gateways:** `psibase::SharedDatabase` (`computeStateRoot`, `proveState`, `proveRange`, `proveDiff`, `archiveFinalizedExtent`) shards proof contexts across hardware-bounded stripes (`<= 65,536` memo entries/stripe). `psinode` enforces private-by-default `TableAccessGate` (`HTTP 403` unless opted into `--public-table`) with read-only `DbMode::rpc()` Wasm `view()` execution and deterministic `ORDER BY` on `POST /api/<service>/sql`, restricts unsigned `/api/<service>/action/<method>` dispatch to `Standalone` mode, and skips `onCommit` `proveDiff` work whenever `RealtimeEventBus` has zero subscribers.
+- **Private-by-default live SQL, bounded `MerklePool` & guarded gateways:** `psibase::SharedDatabase` (`computeStateRoot`, `proveState`, `proveRange`, `proveDiff`, `archiveFinalizedExtent`) shards proof contexts across hardware-bounded stripes (`<= 65,536` memo entries/stripe). `psinode` enforces private-by-default `TableAccessGate` (`HTTP 403` unless opted into `--public-table`) with read-only `DbMode::rpc()` Wasm `view()` execution and deterministic `ORDER BY` on `POST /api/<service>/sql`, restricts unsigned `/api/<service>/action/<method>` dispatch to `Dev` mode, and skips `onCommit` `proveDiff` work whenever `RealtimeEventBus` has zero subscribers.
 - **Exclusive writer safety, fast checkpoint tails & self-healing compaction:** `veritrie.lock` (`flock`) prevents concurrent multi-process corruption; `veritrie.ckpt` accelerates reopen tail replay; `veritrie.log` deduplicates shared DAG nodes across commits, truncates torn crash tails on `ReadWrite` open (rejecting corrupt tails on `ReadOnly`), and compacts unreachable history via `Store::compact()` or `auto_compact_bytes` (default `256 MiB` in `psinode`).
 
 ---
@@ -2605,7 +2610,7 @@ flowchart LR
 | **Verifiable State Proofs** | Native (`veritrie.state_proof.v1` incl. Private-Edge `valueRedacted`, `range_proof.v1`, `diff_proof.v1`) | Designed around native trie hashing | None built-in | None built-in |
 | **RAM vs. >100 GB Cold State** | **Trade-off:** `hot_cache_budget_bytes` spills sealed segments to `segments.cold` (`16-lane io_uring`/`pread` + MFU promotion), and finalized `>= 100`-epoch snapshots compact to `DaxExtentView` read-only extents; `MAP_NORESERVE` control/generation tables for active segments still scale with active object count compared to pure disk page-tree engines | Disk-paged block allocator supports multi-hundred-GB databases natively from disk pages | Zero-copy OS file mmap scales past RAM when IO-bound, fragile under cross-process write locking | Mature file-backed page cache |
 | **Write Concurrency & Footprints** | Wait-free readers (`ArtRoot` snapshots + `HotReadGuard`), contiguous `Delta`, `PinnedStatePool`, leader-follower DWAL coalescing, and persistent `WaveWorkerPool` parallel batches | Single-writer / multi-reader MVCC | Single writer / lock-free readers | File/WAL lock; SQL overhead |
-| **Operational Modes** | Single binary defaults to durable `Anchor` (`SyncPolicy::Flush`, `64 MiB` Delta quota, `256 MiB` auto-compact) alongside `Standalone` and `Bft` (`3f+1`) modes with exclusive `veritrie.lock` | Consensus-coupled chain store | Embedded library only | Embedded library only |
+| **Operational Modes** | Single binary defaults to durable `Anchored` (`SyncPolicy::Flush`, `64 MiB` Delta quota, `256 MiB` auto-compact) alongside `Dev`, `Witnessed`, and `Federated` (`3f+1`) modes with exclusive `veritrie.lock` | Consensus-coupled chain store | Embedded library only | Embedded library only |
 
 **Bottom line:** Choose **VeriTrie** when ordered snapshot isolation, bounded delta metering, pooled client speculative handles, deterministic wave-parallel batches, multi-root composition, zero-copy historical DAX extents, and compact offline-verifiable point/range/diff Merkle proofs are primary requirements. Pure disk-resident page-tree engines still win on minimal startup metadata footprint for cold multi-terabyte mutable stores where control-slot virtual tables would consume significant metadata RAM.
 
@@ -17535,9 +17540,10 @@ namespace veritrie
 {
    enum class NodeExecutionMode : std::uint8_t
    {
-      Standalone = 0,  // Single-node local DWAL, zero BFT quorum overhead
-      Anchor     = 1,  // Single-node DWAL + periodic Merkle checkpoint emission
-      Bft        = 2,  // 3f + 1 validator BFT quorum + per-block Merkle root
+      Dev       = 0,  // Local dev sandbox DWAL, zero quorum overhead
+      Anchored  = 1,  // Single-operator DWAL + periodic Merkle checkpoint emission
+      Witnessed = 2,  // Single-operator DWAL + live independent external witnesses
+      Federated = 3,  // 3f + 1 multi-org validator quorum + per-block Merkle root
    };
 
    std::optional<NodeExecutionMode> parse_node_mode(std::string_view mode_str) noexcept;
@@ -17545,16 +17551,18 @@ namespace veritrie
 
    struct NodeModeConfig
    {
-      NodeExecutionMode mode                    = NodeExecutionMode::Standalone;
+      NodeExecutionMode mode                    = NodeExecutionMode::Dev;
       std::uint64_t     anchor_interval_commits = 64;
       bool              sync_wal_on_commit      = false;
       std::uint32_t     validator_count         = 1;
+      std::uint32_t     witness_count           = 0;
       std::string       producer_name           = "local";
       std::size_t       segment_bytes           = 1024 * 1024;
    };
 
-   // Validates mode invariants (e.g., BFT requires validator_count >= 4 for 3f + 1 safety,
-   // Anchor requires anchor_interval_commits >= 1). Throws std::invalid_argument on violation.
+   // Validates mode invariants (e.g., Federated requires validator_count >= 4 for 3f + 1 safety,
+   // Witnessed requires witness_count >= 1 and anchor_interval_commits >= 1,
+   // Anchored requires anchor_interval_commits >= 1). Throws std::invalid_argument on violation.
    void validate_node_mode_config(const NodeModeConfig& cfg);
 
    struct CheckpointRecord
@@ -17565,8 +17573,9 @@ namespace veritrie
    };
 
    // Execution-mode runtime binding SegmentAllocator, CowArt, DwalEngine, and Merkleizer.
-   // Supports zero-config single-node DWAL crash recovery (Standalone), periodic Merkle
-   // checkpointing (Anchor), and strict per-commit durable Merkle sealing (Bft).
+   // Supports zero-config local DWAL crash recovery (Dev), periodic Merkle checkpointing
+   // (Anchored), live external witness verification (Witnessed), and strict per-commit
+   // durable Merkle sealing (Federated).
    class ModeRuntime
    {
      public:

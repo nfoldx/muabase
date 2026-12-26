@@ -28,7 +28,7 @@ flowchart LR
         Wasm["15 Deterministic Wasm Services\n(Private-by-Default #[view] Gates + custody)"]
         Storage["VeriTrie / libraries/veritrie\n(COW-ART Trie + DWAL + Offline Merkle Proofs)"]
         Sites["Consensus-Anchored Signing &amp; Treasury UIs\n(Verifiable Frontends · Isolated Key Origins)"]
-        Trust["Progressive Trust\nstandalone &rarr; anchor (prod default) &rarr; 3f+1 bft"]
+        Trust["Progressive Trust\ndev &rarr; anchored (prod default) &rarr; witnessed &rarr; federated (3f+1)"]
         Wasm <--> Storage
     end
 
@@ -44,7 +44,7 @@ Muabase delivers **zero-plumbing, in-memory speed with consensus truth** so real
 - **Zero plumbing &amp; fast determinism:** One node binary replaces your app server, ORM, cache, webhook glue, and chain indexer (`29.84 µs` p50 proof generation, `56.48 µs` p50 offline verification in `VeriTrie` benchmarks; see [bench/README.md](bench/README.md)), using bounded resource quotas instead of a volatile gas token, `u128` fixed-point math, and 15 reusable Wasm primitives exposed directly to TypeScript.
 - **Automate compliance &amp; accounting toil in code—not corporate promises:** Deterministic Wasm enforces capped commercial fee ceilings (`<= 500 bps` SaaS / `93/4/3` default), zero-fee `100%` pass-through disbursements, full-reserve segregated custody with live Merkle Proof of Solvency (`custody`), explicit pre-flight `IntentPreview` consequence receipts (`muabase.intent.v1` + `intent_hash`), dual-witness SHA-256 attestations, zero-PII commitments, zero people-ranking, and charity-sink penalty routing—eliminating fragile reconciliation plumbing so users never rely on operator goodwill.
 - **End-to-end verifiable apps—closing the mutable-CDN frontend hole:** An auditable backend fronted by a mutable CDN still lets an operator or compromised deploy silently swap what users see and sign. Muabase can serve critical signing interfaces and public treasury dashboards directly from consensus-anchored state with isolated key-signing origins—so the UI is as verifiable as the ledger behind it ([verifiable frontends &amp; gateway trust model](doc/src/default-apps/sites.md)).
-- **Progressive trust without rewrites:** Prototype locally on one node (`--mode standalone`), deploy auditable production ledgers with periodic Merkle checkpoints (`--mode anchor`, production default), or opt into `3f + 1` Byzantine consensus (`--mode bft`) by flag without changing application code.
+- **Progressive trust without rewrites:** Prototype locally on one node (`--mode dev`), deploy auditable production ledgers with periodic Merkle checkpoints (`--mode anchored`, production default), add live independent witnesses (`--mode witnessed` via `mua-watch`/`mua-attest`/`mua-replica`), or opt into multi-org `3f + 1` Byzantine consensus (`--mode federated`) by flag without changing application code—paired orthogonally with `self-hosted`, `managed`, or `hybrid` hosting.
 
 > **Design philosophy &amp; thesis:** The architectural convictions behind Muabase—*"Constrain the Machine, Free the Human"*, continuous prudential proof vs. paper licensing, and the *Fiqh al-Mu‘amalat* methodology—are documented separately in [OPINIONS.md](OPINIONS.md), [doc/REGULATORY_THESIS.md](doc/REGULATORY_THESIS.md), and [compliance.md](compliance.md).
 
@@ -67,15 +67,16 @@ Credible neutrality means separating **where alternatives lead today** (includin
 
 ---
 
-## Execution Modes
+## Trust Modes & Hosting Topologies
 
-`psinode --mode` and Managed Cloud (`muabase.cloud.v1`) let an application scale from local prototyping to multi-org consensus without rewriting service code—while forbidding fake single-vendor "managed decentralization":
+`muanode --mode` and Managed Cloud (`muabase.cloud.v1`) separate **trust mode** (`dev` → `anchored` → `witnessed` → `federated`) from **hosting topology** (`self-hosted` | `managed` | `hybrid`)—so apps scale without rewriting service code while forbidding fake single-vendor "managed decentralization":
 
-| Mode | Flag / Control-Plane | Durability & Consensus | Verifiability | Best For |
+| Trust Mode | Allowed Hosting | Durability & Consensus | Verifiability | Best For |
 | :--- | :--- | :--- | :--- | :--- |
-| **Anchor** *(default production)* | `--mode anchor --anchor-interval 64` *(or Managed Cloud `anchor`)* | Single-node DWAL + periodic group-commit `fdatasync` + `segments.cold` backup | Periodic `veritrie.state_proof.v1` checkpoints (`tools/checkpoint-anchor.mjs` / `muabase cloud verify-anchor`) | Auditable production ledgers without 4-node cluster ceremony |
-| **Standalone** *(local dev)* | `--mode standalone` | Single-node DWAL (`127.0.0.1:8080`, producer `"local"`), crash recovery on restart | On-demand `/native/proof/state` | Local dev, single-operator prototypes |
-| **BFT / Hybrid BFT** *(adversarial opt-in)* | `--mode bft` *(or Managed Cloud `hybrid-bft` `3f + 1`)* | `3f + 1` Byzantine validator quorum (`N >= 4`) + Joint Consensus; anti-theater guard blocks single-operator/provider quorum (`external >= floor(2N/3) + 1`) | Per-block sealed Merkle root + external L1/L2 anchors + portable `export-snapshot` exit | Multi-party adversarial markets, escrow, endowments, corridors |
+| **Dev** (`--mode dev`) | `self-hosted` | Single-node local DWAL (`127.0.0.1:8080`, producer `"local"`), crash recovery on restart | On-demand `/native/proof/state` | Local dev, single-operator prototypes |
+| **Anchored** *(default prod, `--mode anchored --anchor-interval 64`)* | `self-hosted` \| `managed` | Single-operator DWAL + periodic group-commit `fdatasync` + `segments.cold` backup | Periodic `veritrie.state_proof.v1` checkpoints (`tools/checkpoint-anchor.mjs` / `muabase cloud verify-anchor`) | Auditable production ledgers without cluster ceremony |
+| **Witnessed** (`--mode witnessed`) | `self-hosted` \| `hybrid` *(no `managed`-only)* | Single-operator sequencer + live independent external witnesses (`mua-watch`, `mua-attest`, `mua-replica`) | Continuous `veritrie.diff_proof.v1` verification & equivocation alarms + periodic checkpoints | Fast single-sequencer UX with independent live auditing (CPA, Shariah board, partner orgs) |
+| **Federated** (`--mode federated`, `3f + 1`) | `self-hosted` \| `hybrid` *(no `managed`-only)* | `3f + 1` Byzantine validator quorum (`N >= 4`) + Joint Consensus; anti-theater guard blocks single-operator/provider quorum (`external >= floor(2N/3) + 1`) | Per-block sealed Merkle root + external L1/L2 anchors + portable `export-snapshot` exit | Multi-party adversarial markets, escrow, endowments, corridors |
 
 See [bench/README.md](bench/README.md) for reproducible in-process `VeriTrie` throughput, SSE fanout, and Merkle latency benchmarks across these sealing profiles.
 
@@ -98,10 +99,10 @@ node tools/muabase-cli/bin/muabase.mjs init ./my-app --template rental
 node tools/muabase-cli/bin/muabase.mjs doctor --json
 
 # 3. Preview local node + Studio + file-watcher plan (--dry-run works without a local psinode binary)
-node tools/muabase-cli/bin/muabase.mjs dev ./my-app --mode standalone --port 8080 --dry-run
+node tools/muabase-cli/bin/muabase.mjs dev ./my-app --mode dev --port 8080 --dry-run
 
-# 4. Initialize, preflight Managed Cloud (anchor or hybrid-bft), and verify 1-command exit snapshot
-node tools/muabase-cli/bin/muabase.mjs cloud init ./my-app --topology anchor --custody-mode SHURA_CO_CUSTODY
+# 4. Initialize, preflight Managed Cloud (anchored/managed or witnessed|federated/hybrid), and verify 1-command exit snapshot
+node tools/muabase-cli/bin/muabase.mjs cloud init ./my-app --mode anchored --hosting managed --custody-mode SHURA_CO_CUSTODY
 node tools/muabase-cli/bin/muabase.mjs cloud provision --config ./my-app/muabase.cloud.json --dry-run --json
 node tools/muabase-cli/bin/muabase.mjs cloud export-snapshot --config ./my-app/muabase.cloud.json --out ./exit.json --dry-run --json
 ```

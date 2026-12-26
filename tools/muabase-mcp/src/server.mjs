@@ -598,7 +598,8 @@ export function createMuabaseMcpServer(config = {}) {
               ? { ...args.manifest }
               : {};
           if (args.projectSlug) baseManifestInput.projectSlug = args.projectSlug;
-          if (args.topology) baseManifestInput.topology = args.topology;
+          if (args.mode) baseManifestInput.mode = args.mode;
+          if (args.hosting) baseManifestInput.hosting = args.hosting;
           if (args.region) baseManifestInput.region = args.region;
           if (args.custodyMode) baseManifestInput.custodyMode = args.custodyMode;
           if (args.anchorTarget) baseManifestInput.targetChain = args.anchorTarget;
@@ -674,7 +675,8 @@ export function createMuabaseMcpServer(config = {}) {
             case "peers": {
               const manifest = buildCloudManifest({
                 ...baseManifestInput,
-                topology: "hybrid-bft",
+                mode: "federated",
+                hosting: "hybrid",
               });
               return okResult(
                 await cloudClient.peers({

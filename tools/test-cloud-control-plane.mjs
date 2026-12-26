@@ -17,26 +17,61 @@ import {
   verifyPortableExitBundle,
 } from "./lib/cloud.mjs";
 
-test("GIVEN muabase.cloud.v1 manifests WHEN building anchor and hybrid-bft topologies THEN valid configs pass and bad slugs/quotas fail", () => {
+test("GIVEN muabase.cloud.v1 manifests WHEN building anchored/managed, witnessed/hybrid, and federated/hybrid topologies THEN valid configs pass and anti-theater/bad slugs/quotas fail", () => {
   const anchorManifest = buildCloudManifest({
     projectSlug: "amanah-hub",
-    topology: "anchor",
+    mode: "anchored",
+    hosting: "managed",
     region: "eu-central",
     custodyMode: "SHURA_CO_CUSTODY",
   });
   assert.equal(anchorManifest.version, CLOUD_MANIFEST_VERSION);
-  assert.equal(anchorManifest.topology, "anchor");
+  assert.equal(anchorManifest.mode, "anchored");
+  assert.equal(anchorManifest.hosting, "managed");
   assert.equal(anchorManifest.origins.sitesWildcard, "*.amanah-hub.muabase.cloud");
   assert.equal(anchorManifest.origins.supervisorOrigin, "https://supervisor.amanah-hub.muabase.cloud");
   assert.equal(anchorManifest.origins.isolatedWebAuthn, true);
   assert.equal(validateCloudManifest(anchorManifest).valid, true);
 
+  const witnessedManifest = buildCloudManifest({
+    projectSlug: "masjid-witness",
+    mode: "witnessed",
+    hosting: "hybrid",
+    region: "me-south",
+    custodyMode: "SHURA_CO_CUSTODY",
+  });
+  assert.equal(witnessedManifest.mode, "witnessed");
+  assert.equal(witnessedManifest.hosting, "hybrid");
+  assert.equal(validateCloudManifest(witnessedManifest).valid, true);
+
+  assert.throws(
+    () =>
+      buildCloudManifest({
+        projectSlug: "bad-witness-managed",
+        mode: "witnessed",
+        hosting: "managed",
+      }),
+    /Anti-theater violation/i,
+  );
+  assert.throws(
+    () =>
+      buildCloudManifest({
+        projectSlug: "bad-fed-managed",
+        mode: "federated",
+        hosting: "managed",
+      }),
+    /Anti-theater violation/i,
+  );
+
   const hybridManifest = buildCloudManifest({
     projectSlug: "waqf-mesh",
-    topology: "hybrid-bft",
+    mode: "federated",
+    hosting: "hybrid",
     region: "me-south",
     custodyMode: "WADIAH_TRUST",
   });
+  assert.equal(hybridManifest.mode, "federated");
+  assert.equal(hybridManifest.hosting, "hybrid");
   assert.equal(hybridManifest.validators.length, 4);
   assert.equal(validateCloudManifest(hybridManifest).bftSummary.quorumThreshold, 3);
 
@@ -169,7 +204,8 @@ test("GIVEN Hybrid 3f + 1 BFT anti-theater validator guard WHEN testing quorum c
 test("GIVEN Managed Cloud anchors and exit snapshots WHEN verifying proofs and tampering THEN real proofs verify and tampering fails", () => {
   const manifest = buildCloudManifest({
     projectSlug: "waqf-prod",
-    topology: "hybrid-bft",
+    mode: "federated",
+    hosting: "hybrid",
     custodyMode: "SHURA_CO_CUSTODY",
     targetChain: "evm_l2_calldata",
   });
@@ -222,7 +258,7 @@ test("GIVEN Managed Cloud HTTP control-plane client WHEN using dryRun and mock f
     },
   });
 
-  const manifest = buildCloudManifest({ projectSlug: "rental-cloud", topology: "anchor" });
+  const manifest = buildCloudManifest({ projectSlug: "rental-cloud", mode: "anchored", hosting: "managed" });
   const preview = buildCloudIntentPreview({
     action: "provisionInstance",
     manifest,

@@ -21,22 +21,25 @@ This specification defines Muabase's normative execution modes, composable pull-
 
 ---
 
-## 2. Execution Modes & Anchoring Topology (`standalone` / `anchor` / `bft`)
+## 2. Trust Modes & Hosting Topologies (`dev` / `anchored` / `witnessed` / `federated`)
 
-`psinode --mode` scales a single codebase from local development to multi-validator consensus while respecting the concentric Core–Witness–Edge boundary (`doc/REGULATORY_THESIS.md`):
+`muanode --mode` scales a single codebase from local development to multi-org consensus while respecting the concentric Core–Witness–Edge boundary (`doc/REGULATORY_THESIS.md`), paired orthogonally with hosting topology (`self-hosted` | `managed` | `hybrid`):
 
 ```mermaid
 flowchart LR
-    Standalone["--mode standalone\n(Local DWAL + Replay)"] -->|"Add --mode anchor"| Anchor["--mode anchor (Default Prod)\n(Group-Commit DWAL + Periodic Merkleizer)"]
-    Anchor -->|"Add --mode bft (N >= 4)"| BFT["--mode bft\n(3f + 1 Validators + Joint Consensus)"]
-    Anchor -->|"POST /native/proof/state\n(veritrie.state_proof.v1)"| ExtAnchor["External Checkpoint Anchor\n(tools/checkpoint-anchor.mjs -> OP_RETURN / EVM)"]
-    BFT -->|"Per-Block Sealed Root"| ExtAnchor
-    ExtAnchor -.->|"Producers::recordExternalAnchor"| BFT
+    Dev["--mode dev\n(Local DWAL + Replay)"] -->|"Add --mode anchored"| Anchored["--mode anchored (Default Prod)\n(Group-Commit DWAL + Periodic Merkleizer)"]
+    Anchored -->|"Add --mode witnessed"| Witnessed["--mode witnessed\n(Single Sequencer + mua-watch/mua-attest/mua-replica)"]
+    Witnessed -->|"Add --mode federated (N >= 4)"| Federated["--mode federated\n(3f + 1 Validators + Joint Consensus)"]
+    Anchored -->|"POST /native/proof/state\n(veritrie.state_proof.v1)"| ExtAnchor["External Checkpoint Anchor\n(tools/checkpoint-anchor.mjs -> OP_RETURN / EVM)"]
+    Witnessed -->|"veritrie.diff_proof.v1"| ExtAnchor
+    Federated -->|"Per-Block Sealed Root"| ExtAnchor
+    ExtAnchor -.->|"Producers::recordExternalAnchor"| Federated
 ```
 
-1. **`anchor` (default production):** Single-node DWAL with group-commit `fdatasync` and periodic `Merkleizer` checkpoint sealing every `--anchor-interval` commits (`anchor_interval_commits >= 1`). Emits offline-verifiable `veritrie.state_proof.v1` (including Private-Edge `valueRedacted` commitments), `veritrie.range_proof.v1`, and `veritrie.diff_proof.v1` bundles for external checkpointing via `tools/checkpoint-anchor.mjs` and `Producers::recordExternalAnchor`.
-2. **`standalone` (local dev):** Single-node DWAL execution (`127.0.0.1:8080`, producer `"local"`) with zero peer configuration and crash recovery on restart.
-3. **`bft` (adversarial opt-in):** $3f + 1$ Byzantine Fault Tolerant consensus (`validator_count >= 4`) with **Joint Consensus** validator reconfiguration and per-block durable Merkle root sealing. Under Managed Cloud (`muabase.cloud.v1`), `hybrid-bft` enforces anti-theater peer diversity: managed cloud node(s) never control $\ge Q = \lfloor 2N / 3 \rfloor + 1$ finality quorum and external independent operators meet $E \ge Q$ across distinct infrastructure providers.
+1. **`dev` (local sandbox, `self-hosted`):** Single-node DWAL execution (`127.0.0.1:8080`, producer `"local"`) with zero peer configuration and crash recovery on restart.
+2. **`anchored` (default production, `self-hosted` | `managed`):** Single-operator DWAL with group-commit `fdatasync` and periodic `Merkleizer` checkpoint sealing every `--anchor-interval` commits (`anchor_interval_commits >= 1`). Emits offline-verifiable `veritrie.state_proof.v1` (including Private-Edge `valueRedacted` commitments), `veritrie.range_proof.v1`, and `veritrie.diff_proof.v1` bundles for external checkpointing via `tools/checkpoint-anchor.mjs` and `Producers::recordExternalAnchor`.
+3. **`witnessed` (live external verification, `self-hosted` | `hybrid`):** Single-operator sequencer paired with live independent external witnesses (`mua-watch`, `mua-attest`, `mua-replica`) verifying `veritrie.diff_proof.v1` and raising cryptographic equivocation alarms without full `3f + 1` BFT cluster ceremony. Forbids `managed`-only hosting.
+4. **`federated` (adversarial opt-in, `self-hosted` | `hybrid`):** $3f + 1$ Byzantine Fault Tolerant consensus (`validator_count >= 4`) with **Joint Consensus** validator reconfiguration and per-block durable Merkle root sealing. Under Managed Cloud (`muabase.cloud.v1`), `hosting: "hybrid"` enforces anti-theater peer diversity: managed cloud node(s) never control $\ge Q = \lfloor 2N / 3 \rfloor + 1$ finality quorum and external independent operators meet $E \ge Q$ across distinct infrastructure providers; `managed`-only hosting is forbidden.
 4. **Resource Accounting:** Capacity across all modes uses bounded `cpu-limit` quotas and anti-Sybil sponsor policies (`creds::configureSponsorPolicy`), with zero native volatile gas tokens.
 
 ---
@@ -117,9 +120,9 @@ Implemented in parallel across `libraries/veritrie/include/veritrie/live_sql.hpp
 
 Implemented strictly off-chain in `tools/lib/cloud.mjs`, `@muabase/cli` (`muabase cloud`), `@muabase/mcp` (`muabase_cloud_manage`, `muabase_cloud_verify_anchor`), and Studio (`/cloud`), never as a 16th Wasm service slug:
 
-- **Control-Plane Manifest (`muabase.cloud.v1`):** Declares `projectSlug`, `topology` (`anchor` | `hybrid-bft`), `region`, `custodyMode`, `origins` (`sitesWildcard: "*.<root>"`, isolated `supervisorOrigin: "https://supervisor.<root>"`, `isolatedWebAuthn: true`), `anchoring` (`enabled: true`, `anchorIntervalCommits >= 1`, `targetChain`, `coldSegmentBackup: "segments.cold"`), `sponsorPolicy` (compiled to `creds::configureSponsorPolicy` over canonical service slugs only), and `validators` (for `hybrid-bft`). Consequential control-plane calls target `` `$MUABASE_CLOUD_API` `` and bind a caller-confirmed `muabase.intent.v1` `intentHash` (`service=muabase.cloud.v1`).
-- **Hybrid $3f + 1$ BFT Anti-Theater Invariant:** For $N \ge 4$ validators with quorum $Q = \lfloor 2N / 3 \rfloor + 1$, every `hybrid-bft` set enforces $C_{\text{managed}} \ge 1$, $C_{\text{external}} \ge Q$, unique external `operatorId`s distinct from `muabase-cloud`, and $\max(\text{count}_{\text{operator}}), \max(\text{count}_{\text{provider}}) < Q$.
-- **Portable Cryptographic Exit (`muabase.exit_snapshot.v1`):** Bundles `manifest`, `coldSegments`, `veritrie.state_proof.v1`, `veritrie.diff_proof.v1`, `muabase.checkpoint_anchor.v1`, `snapshotDigest`, `selfHostRestore` (`psibase-load-snapshot` + `psinode --mode anchor`), and `unilateralExitAction` (`SELF_CUSTODY` client keys or `SHURA_CO_CUSTODY` `UNILATERAL_USER_EXIT`).
+- **Control-Plane Manifest (`muabase.cloud.v1`):** Declares `projectSlug`, `mode` (`anchored` | `witnessed` | `federated`), `hosting` (`managed` | `hybrid`), `region`, `custodyMode`, `origins` (`sitesWildcard: "*.<root>"`, isolated `supervisorOrigin: "https://supervisor.<root>"`, `isolatedWebAuthn: true`), `anchoring` (`enabled: true`, `anchorIntervalCommits >= 1`, `targetChain`, `coldSegmentBackup: "segments.cold"`), `sponsorPolicy` (compiled to `creds::configureSponsorPolicy` over canonical service slugs only), and `validators` (for `federated` / `hybrid`). Consequential control-plane calls target `` `$MUABASE_CLOUD_API` `` and bind a caller-confirmed `muabase.intent.v1` `intentHash` (`service=muabase.cloud.v1`).
+- **Hybrid $3f + 1$ Federated Anti-Theater Invariant:** For $N \ge 4$ validators with quorum $Q = \lfloor 2N / 3 \rfloor + 1$, every `federated` + `hybrid` set enforces $C_{\text{managed}} \ge 1$, $C_{\text{external}} \ge Q$, unique external `operatorId`s distinct from `muabase-cloud`, and $\max(\text{count}_{\text{operator}}), \max(\text{count}_{\text{provider}}) < Q$.
+- **Portable Cryptographic Exit (`muabase.exit_snapshot.v1`):** Bundles `manifest`, `coldSegments`, `veritrie.state_proof.v1`, `veritrie.diff_proof.v1`, `muabase.checkpoint_anchor.v1`, `snapshotDigest`, `selfHostRestore` (`psibase-load-snapshot` + `psinode --mode anchored`), and `unilateralExitAction` (`SELF_CUSTODY` client keys or `SHURA_CO_CUSTODY` `UNILATERAL_USER_EXIT`).
 
 ---
 

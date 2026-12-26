@@ -5,7 +5,7 @@
 //!   `nfoldx/verivm` (stock `wasmtime` + `wasmi` oracle), `nfoldx/veripack`.
 //! - Private-by-default `TableAccessGate` + read-only `muabase.live_sql.v1` views.
 //! - Real-time `veritrie.diff_proof.v1` broadcast bus (SSE-ready).
-//! - Execution modes: `standalone`, `anchor`, and `bft` behind a pluggable `ConsensusEngine` trait
+//! - Trust modes: `dev`, `anchored`, `witnessed`, and `federated` behind a pluggable `ConsensusEngine` trait
 //!   (designed for `commonware-consensus` or `malachite` without hand-rolling BFT crypto).
 
 use axum::{
@@ -54,9 +54,37 @@ pub const CANONICAL_SERVICE_SLUGS: [&str; 15] = [
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum NodeMode {
-    Standalone,
-    Anchor,
-    Bft,
+    Dev,
+    Anchored,
+    Witnessed,
+    Federated,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum HostingTopology {
+    SelfHosted,
+    Managed,
+    Hybrid,
+}
+
+pub fn validate_mode_and_hosting(mode: NodeMode, hosting: HostingTopology) -> Result<(), String> {
+    match (mode, hosting) {
+        (NodeMode::Dev, HostingTopology::SelfHosted) => Ok(()),
+        (NodeMode::Dev, _) => Err("dev mode is restricted to self-hosted local sandboxes".into()),
+        (NodeMode::Anchored, HostingTopology::SelfHosted | HostingTopology::Managed) => Ok(()),
+        (NodeMode::Anchored, HostingTopology::Hybrid) => {
+            Err("anchored mode uses self-hosted or managed hosting (use witnessed or federated for hybrid)".into())
+        }
+        (NodeMode::Witnessed, HostingTopology::Managed) => {
+            Err("witnessed mode requires independent external witnesses (use self-hosted or hybrid, never managed-only)".into())
+        }
+        (NodeMode::Witnessed, HostingTopology::SelfHosted | HostingTopology::Hybrid) => Ok(()),
+        (NodeMode::Federated, HostingTopology::Managed) => {
+            Err("Anti-theater guard: federated mode forbids managed-only hosting (use self-hosted or hybrid)".into())
+        }
+        (NodeMode::Federated, HostingTopology::SelfHosted | HostingTopology::Hybrid) => Ok(()),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,15 +113,15 @@ impl ConsensusEngine for QuorumBftEngine {
 
     fn validate_quorum_diversity(&self) -> Result<(), String> {
         if self.validators.len() < 4 {
-            return Err("BFT requires at least 4 validators (3f + 1, f >= 1)".into());
+            return Err("Federated mode requires at least 4 validators (3f + 1, f >= 1)".into());
         }
         let orgs: BTreeSet<&str> = self.validators.iter().map(|v| v.org.as_str()).collect();
         let providers: BTreeSet<&str> = self.validators.iter().map(|v| v.provider.as_str()).collect();
         if orgs.len() < 3 {
-            return Err("Anti-theater BFT guard: validators must span >= 3 independent orgs".into());
+            return Err("Anti-theater federated guard: validators must span >= 3 independent orgs".into());
         }
         if providers.len() < 2 {
-            return Err("Anti-theater BFT guard: validators must span >= 2 independent providers".into());
+            return Err("Anti-theater federated guard: validators must span >= 2 independent providers".into());
         }
         Ok(())
     }
@@ -168,10 +196,10 @@ impl NodeState {
         signing_key: SigningKey,
         dwal: Option<DwalEngine>,
     ) -> Result<Self, String> {
-        if mode == NodeMode::Bft {
+        if mode == NodeMode::Federated {
             let eng = consensus
                 .as_ref()
-                .ok_or_else(|| "Bft mode requires a ConsensusEngine".to_string())?;
+                .ok_or_else(|| "Federated mode requires a ConsensusEngine".to_string())?;
             eng.validate_quorum_diversity()?;
         }
         let vm = VeriVm::new().map_err(|e| format!("{e:?}"))?;
@@ -222,7 +250,7 @@ impl NodeState {
         }
 
         if let Some(eng) = &self.consensus {
-            if self.mode == NodeMode::Bft {
+            if self.mode == NodeMode::Federated {
                 let _qc = eng.propose_block(next_block, post_hash)?;
             }
         }
@@ -413,8 +441,8 @@ mod tests {
     use muabase_core::{FieldAbi, ScalarType, TableAbi, TableVisibility, SERVICE_ABI_VERSION};
 
     #[test]
-    fn standalone_anchor_and_bft_modes_enforce_proofs_and_anti_theater_quorum() {
-        let node = NodeState::new(NodeMode::Anchor, "mua-prod-1", None).unwrap();
+    fn dev_anchored_witnessed_and_federated_modes_enforce_proofs_and_anti_theater_quorum() {
+        let node = NodeState::new(NodeMode::Anchored, "mua-prod-1", None).unwrap();
         let mut rx = node.diff_bus.subscribe();
 
         let diff = node
@@ -430,8 +458,19 @@ mod tests {
         assert!(proof.proof.is_inclusion);
         assert_eq!(proof.anchor.state_root, diff.anchor.state_root);
 
-        // Single-org BFT set rejected by anti-theater guard
-        let bad_bft = Arc::new(QuorumBftEngine {
+        // Witnessed mode initializes cleanly and enforces hybrid/self-hosted hosting
+        let witnessed_node = NodeState::new(NodeMode::Witnessed, "mua-wit-1", None).unwrap();
+        assert_eq!(witnessed_node.mode, NodeMode::Witnessed);
+        assert!(validate_mode_and_hosting(NodeMode::Witnessed, HostingTopology::Hybrid).is_ok());
+        assert!(validate_mode_and_hosting(NodeMode::Witnessed, HostingTopology::Managed).is_err());
+        assert!(validate_mode_and_hosting(NodeMode::Federated, HostingTopology::Managed).is_err());
+        assert!(validate_mode_and_hosting(NodeMode::Federated, HostingTopology::Hybrid).is_ok());
+        assert!(validate_mode_and_hosting(NodeMode::Anchored, HostingTopology::Managed).is_ok());
+        assert!(validate_mode_and_hosting(NodeMode::Dev, HostingTopology::SelfHosted).is_ok());
+        assert!(validate_mode_and_hosting(NodeMode::Dev, HostingTopology::Managed).is_err());
+
+        // Single-org federated set rejected by anti-theater guard
+        let bad_fed = Arc::new(QuorumBftEngine {
             validators: vec![
                 ValidatorSeat { id: "v1".into(), org: "same".into(), provider: "aws".into() },
                 ValidatorSeat { id: "v2".into(), org: "same".into(), provider: "aws".into() },
@@ -439,10 +478,10 @@ mod tests {
                 ValidatorSeat { id: "v4".into(), org: "same".into(), provider: "aws".into() },
             ],
         });
-        assert!(NodeState::new(NodeMode::Bft, "v1", Some(bad_bft)).is_err());
+        assert!(NodeState::new(NodeMode::Federated, "v1", Some(bad_fed)).is_err());
 
-        // Multi-org, multi-provider 3f+1 BFT set accepted
-        let good_bft = Arc::new(QuorumBftEngine {
+        // Multi-org, multi-provider 3f+1 federated set accepted
+        let good_fed = Arc::new(QuorumBftEngine {
             validators: vec![
                 ValidatorSeat { id: "v1".into(), org: "org-a".into(), provider: "hetzner".into() },
                 ValidatorSeat { id: "v2".into(), org: "org-b".into(), provider: "ovh".into() },
@@ -450,8 +489,8 @@ mod tests {
                 ValidatorSeat { id: "v4".into(), org: "org-d".into(), provider: "hetzner".into() },
             ],
         });
-        let bft_node = NodeState::new(NodeMode::Bft, "v1", Some(good_bft)).unwrap();
-        let d = bft_node.commit_kv(b"waqf/corpus", b"1000000").unwrap();
+        let fed_node = NodeState::new(NodeMode::Federated, "v1", Some(good_fed)).unwrap();
+        let d = fed_node.commit_kv(b"waqf/corpus", b"1000000").unwrap();
         assert_eq!(d.anchor.header_signature.len(), 128); // 64-byte Ed25519 hex signature
 
         // Verify real Ed25519 header_signature cryptographically
@@ -465,16 +504,16 @@ mod tests {
             d.anchor.producer,
             checksum_to_hex(&d.anchor.state_root),
         );
-        assert!(bft_node.verifying_key().verify(payload.as_bytes(), &sig).is_ok());
+        assert!(fed_node.verifying_key().verify(payload.as_bytes(), &sig).is_ok());
 
         // Verify on-disk DWAL persistence and crash recovery
         let dir = std::env::temp_dir().join(format!("muanode_dwal_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let expected_root = {
-            let persistent = NodeState::open_with_dwal(&dir, NodeMode::Anchor, "p1", None).unwrap();
+            let persistent = NodeState::open_with_dwal(&dir, NodeMode::Anchored, "p1", None).unwrap();
             persistent.commit_kv(b"custody/reserve", b"500000").unwrap().anchor.state_root
         };
-        let reopened = NodeState::open_with_dwal(&dir, NodeMode::Anchor, "p1", None).unwrap();
+        let reopened = NodeState::open_with_dwal(&dir, NodeMode::Anchored, "p1", None).unwrap();
         assert_eq!(*reopened.block_num.read().unwrap(), 1);
         assert_eq!(Merkleizer::compute_root(&reopened.root.read().unwrap()), expected_root);
         let _ = std::fs::remove_dir_all(&dir);

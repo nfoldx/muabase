@@ -3,9 +3,9 @@ import { spawn } from "node:child_process";
 import { resolve, join, delimiter } from "node:path";
 import { REPO_ROOT } from "./agent-targets.mjs";
 
-export const VALID_EXECUTION_MODES = ["standalone", "anchor", "bft"];
-export const DEFAULT_LOCAL_DEV_MODE = "standalone";
-export const DEFAULT_PRODUCTION_MODE = "anchor";
+export const VALID_EXECUTION_MODES = ["dev", "anchored", "witnessed", "federated"];
+export const DEFAULT_LOCAL_DEV_MODE = "dev";
+export const DEFAULT_PRODUCTION_MODE = "anchored";
 
 function isValidPort(port) {
   return Number.isInteger(port) && port >= 1 && port <= 65535;
@@ -79,7 +79,7 @@ export function buildDevPlan({
     "--listen",
     `127.0.0.1:${parsedPort}`,
   ];
-  if (mode === "anchor") {
+  if (mode === "anchored" || mode === "witnessed") {
     psinodeArgs.push("--anchor-interval", String(parsedAnchorInterval));
   }
 
@@ -102,7 +102,7 @@ export function buildDevPlan({
     mode,
     defaultProductionMode: DEFAULT_PRODUCTION_MODE,
     localDevMode: DEFAULT_LOCAL_DEV_MODE,
-    multiSovereignOptInMode: "bft",
+    multiSovereignOptInMode: "federated",
     anchorInterval: parsedAnchorInterval,
     projectDir: resolvedProjectDir,
     dataDir: resolvedDataDir,

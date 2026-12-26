@@ -646,11 +646,13 @@
       "OPERATOR_OPS",
       "CHARITY_SINK"
     ],
-    "executionModes": {
-      "defaultProduction": "anchor",
-      "localDev": "standalone",
-      "adversarialOptIn": "bft"
+    "trustModes": {
+      "localDev": "dev",
+      "defaultProduction": "anchored",
+      "witnessedProduction": "witnessed",
+      "federatedOptIn": "federated"
     },
+    "hostingTopologies": ["self-hosted", "managed", "hybrid"],
     "hashesAndPrivacy": {
       "sha256Format": "Non-zero 32-byte hex string (64 hex chars, optionally 0x-prefixed).",
       "zeroPiiRule": "Never store beneficiary names, addresses, or plaintext off-ramp IBANs on-chain.",

@@ -199,13 +199,13 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({
             ? window.location.origin
             : "http://localhost:8080";
     const [environmentProfile, setEnvironmentProfile] =
-        useState<StudioEnvironmentProfileId>("local");
+        useState<StudioEnvironmentProfileId>("dev");
     const [profileEndpoints, setProfileEndpoints] = useState<
         Record<StudioEnvironmentProfileId, string>
     >({
-        local: initialLocalEndpoint,
-        "cloud-anchor": STUDIO_ENVIRONMENT_PROFILES[1].defaultEndpoint,
-        "hybrid-bft": STUDIO_ENVIRONMENT_PROFILES[2].defaultEndpoint,
+        dev: initialLocalEndpoint,
+        "cloud-anchored": STUDIO_ENVIRONMENT_PROFILES[1].defaultEndpoint,
+        "hybrid-federated": STUDIO_ENVIRONMENT_PROFILES[2].defaultEndpoint,
         sandbox: STUDIO_ENVIRONMENT_PROFILES[3].defaultEndpoint,
     });
     const [cloudApiEndpoint, setCloudApiEndpoint] = useState<string>(
@@ -214,7 +214,8 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({
     const [cloudManifest, setCloudManifest] = useState<CloudManifest>(() =>
         createDefaultCloudManifest({
             projectSlug: "amanah-app",
-            topology: "anchor",
+            mode: "anchored",
+            hosting: "managed",
             region: "us-east",
             custodyMode: "SHURA_CO_CUSTODY",
         }),
@@ -274,12 +275,13 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({
     const selectEnvironmentProfile = useCallback(
         (id: StudioEnvironmentProfileId) => {
             setEnvironmentProfile(id);
-            if (id === "cloud-anchor") {
-                setCloudManifest((prev) => ({ ...prev, topology: "anchor" }));
-            } else if (id === "hybrid-bft") {
+            if (id === "cloud-anchored") {
+                setCloudManifest((prev) => ({ ...prev, mode: "anchored", hosting: "managed" }));
+            } else if (id === "hybrid-federated") {
                 setCloudManifest((prev) => ({
                     ...prev,
-                    topology: "hybrid-bft",
+                    mode: "federated",
+                    hosting: "hybrid",
                 }));
             }
         },
@@ -968,12 +970,12 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({
             preview: StudioCloudIntentPreview,
         ): Promise<{ ok: boolean; message: string }> => {
             const t0 = performance.now();
-            if (nextManifest.topology === "hybrid-bft") {
+            if (nextManifest.mode === "federated") {
                 const evalRes = evaluateStudioHybridBftTopology(
                     nextManifest.validators,
                 );
                 if (!evalRes.valid) {
-                    const errMsg = `Hybrid BFT Anti-Theater Violation: ${evalRes.errors.join("; ")}`;
+                    const errMsg = `Hybrid Federated Anti-Theater Violation: ${evalRes.errors.join("; ")}`;
                     pushEvent({
                         id: makeEventId(),
                         timestamp: new Date().toLocaleTimeString(),
@@ -993,16 +995,16 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({
             setCloudManifest(nextManifest);
             setCloudProvisioned(true);
             const targetProfile: StudioEnvironmentProfileId =
-                nextManifest.topology === "hybrid-bft"
-                    ? "hybrid-bft"
-                    : "cloud-anchor";
+                nextManifest.mode === "federated"
+                    ? "hybrid-federated"
+                    : "cloud-anchored";
             setEnvironmentProfile(targetProfile);
             setProfileEndpoints((prev) => ({
                 ...prev,
                 [targetProfile]: nextManifest.origins.rpcEndpoint,
             }));
 
-            const message = `Provisioned Managed Cloud (${nextManifest.topology}) at ${nextManifest.origins.rpcEndpoint} [intent ${preview.intentHash.slice(0, 14)}…]`;
+            const message = `Provisioned Managed Cloud (${nextManifest.mode}/${nextManifest.hosting}) at ${nextManifest.origins.rpcEndpoint} [intent ${preview.intentHash.slice(0, 14)}…]`;
             pushEvent({
                 id: makeEventId(),
                 timestamp: new Date().toLocaleTimeString(),
@@ -1045,10 +1047,11 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({
             }
             setCloudManifest((prev) => ({
                 ...prev,
-                topology: "hybrid-bft",
+                mode: "federated",
+                hosting: "hybrid",
                 validators,
             }));
-            const message = `Validated Hybrid 3f+1 BFT topology (${evalRes.managedCount} managed + ${evalRes.externalCount} independent external peers, quorum=${evalRes.quorumThreshold})`;
+            const message = `Validated Hybrid 3f+1 Federated topology (${evalRes.managedCount} managed + ${evalRes.externalCount} independent external peers, quorum=${evalRes.quorumThreshold})`;
             pushEvent({
                 id: makeEventId(),
                 timestamp: new Date().toLocaleTimeString(),

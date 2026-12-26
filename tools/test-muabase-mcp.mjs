@@ -337,7 +337,8 @@ test("GIVEN muabase_cloud_manage and muabase_cloud_verify_anchor WHEN invoked TH
   const provDry = await dryServer.callTool("muabase_cloud_manage", {
     action: "provision",
     projectSlug: "mcp-cloud",
-    topology: "anchor",
+    mode: "anchored",
+    hosting: "managed",
     region: "us-east",
     custodyMode: "SHURA_CO_CUSTODY",
     dryRun: true,
@@ -350,7 +351,8 @@ test("GIVEN muabase_cloud_manage and muabase_cloud_verify_anchor WHEN invoked TH
   const missingIntent = await dryServer.callTool("muabase_cloud_manage", {
     action: "provision",
     projectSlug: "mcp-cloud",
-    topology: "anchor",
+    mode: "anchored",
+    hosting: "managed",
     region: "us-east",
     custodyMode: "SHURA_CO_CUSTODY",
     dryRun: false,
@@ -371,7 +373,7 @@ test("GIVEN muabase_cloud_manage and muabase_cloud_verify_anchor WHEN invoked TH
     dryRun: true,
   });
   assert.equal(singleVendorPeers.isError, true);
-  assert.match(singleVendorPeers.content[0].text, /Hybrid BFT Anti-Theater Violation/);
+  assert.match(singleVendorPeers.content[0].text, /Hybrid (Federated|BFT) Anti-Theater Violation/);
 
   const badSlugDeploy = await dryServer.callTool("muabase_cloud_manage", {
     action: "deploy",
@@ -412,7 +414,8 @@ test("GIVEN muabase_cloud_manage and muabase_cloud_verify_anchor WHEN invoked TH
   const provLive = await mockServer.callTool("muabase_cloud_manage", {
     action: "provision",
     projectSlug: "mcp-cloud",
-    topology: "anchor",
+    mode: "anchored",
+    hosting: "managed",
     region: "us-east",
     custodyMode: "SHURA_CO_CUSTODY",
     intentHash: provDryJson.intentPreview.intentHash,
