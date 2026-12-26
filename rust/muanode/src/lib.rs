@@ -18,7 +18,9 @@ use axum::{
 use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 use futures_core::Stream;
 use muabase_core::{
-    authorize_live_sql, execute_live_sql_paged, from_hex, parse_live_sql, to_hex, ServiceAbiSchema,
+    authorize_live_sql, execute_live_sql_paged, from_hex, parse_live_sql, select_best_index,
+    to_hex, validate_session_key_authorization, ServiceAbiSchema, SessionKeyGrant, SqlCompareOp,
+    SqlExpr, SqlLiteral, SqlSource,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -142,6 +144,7 @@ impl ConsensusEngine for QuorumBftEngine {
 }
 
 pub const MAX_DIFF_HISTORY: usize = 256;
+pub const MAX_SCAN_ROWS: usize = 10_000;
 
 /// Map `NodeMode` to its durability `DwalConfig`:
 /// - `Dev`: buffered (no `fdatasync`).
@@ -167,6 +170,7 @@ pub struct NodeState {
     pub block_num: RwLock<u32>,
     pub schemas: RwLock<BTreeMap<String, ServiceAbiSchema>>,
     pub table_rows: RwLock<BTreeMap<String, Vec<Value>>>,
+    pub session_grants: RwLock<BTreeMap<String, SessionKeyGrant>>,
     pub diff_bus: broadcast::Sender<(u32, String)>,
     diff_history: RwLock<VecDeque<(u32, String)>>,
     pub consensus: Option<Arc<dyn ConsensusEngine>>,
@@ -262,6 +266,7 @@ impl NodeState {
             block_num: RwLock::new(0),
             schemas: RwLock::new(BTreeMap::new()),
             table_rows: RwLock::new(BTreeMap::new()),
+            session_grants: RwLock::new(BTreeMap::new()),
             diff_bus: tx,
             diff_history: RwLock::new(VecDeque::with_capacity(MAX_DIFF_HISTORY)),
             consensus,
@@ -286,6 +291,7 @@ impl NodeState {
     /// Compact the current `ArtRoot` snapshot to an immutable `state.vdax` extent
     /// (with Bloom filter + Merkle root + CRC32) and truncate `dwal.log` atomically
     /// with respect to `commit_kv` (holds `root` + `block_num` write locks across compaction).
+    #[allow(clippy::readonly_write_lock)]
     pub fn compact_to_dax(&self) -> Result<DaxExtentHeader, String> {
         let dir = self
             .data_dir
@@ -378,6 +384,129 @@ impl NodeState {
             .collect()
     }
 
+    pub fn register_session_grant(&self, grant: SessionKeyGrant) -> Result<String, String> {
+        let id_hex = to_hex(&grant.session_id_hash);
+        self.session_grants
+            .write()
+            .unwrap()
+            .insert(id_hex.clone(), grant);
+        Ok(id_hex)
+    }
+
+    /// Enforces the Zone 1 Consequential Action Gate at the `muanode` admission boundary.
+    /// Looks up `ActionAbi.requires_intent_preview` (fail-closed `true` when unknown).
+    pub fn authorize_action_with_session(
+        &self,
+        session_id_hex: &str,
+        service: &str,
+        method: &str,
+        has_financial_flows: bool,
+        now_sec: u64,
+    ) -> Result<u32, String> {
+        let clean_id = session_id_hex
+            .trim()
+            .strip_prefix("0x")
+            .unwrap_or(session_id_hex.trim())
+            .to_ascii_lowercase();
+        let requires_intent_preview = {
+            let schemas = self.schemas.read().unwrap();
+            schemas
+                .get(service)
+                .and_then(|s| s.actions.iter().find(|a| a.name == method))
+                .map(|a| a.requires_intent_preview)
+                .unwrap_or(true) // Fail-closed default
+        };
+        let mut grants = self.session_grants.write().unwrap();
+        let grant = grants
+            .get_mut(&clean_id)
+            .ok_or_else(|| format!("Unknown ephemeral session key '{clean_id}'"))?;
+        let next_used = validate_session_key_authorization(
+            grant,
+            service,
+            method,
+            requires_intent_preview,
+            has_financial_flows,
+            now_sec,
+        )?;
+        grant.actions_used = next_used;
+        Ok(next_used)
+    }
+
+    /// Commits a structured row into `CowArt` (`tbl/{svc}/{table}/pk/{pk}`) and maintains
+    /// secondary index prefix keys (`idx/{svc}/{table}/{index}/{val}/{pk}`) declared in `TableAbi`.
+    pub fn commit_indexed_row(
+        &self,
+        service: &str,
+        table: &str,
+        row: Value,
+    ) -> Result<AnchoredDiffProof, String> {
+        let (pk_field, indexes) = {
+            let schemas = self.schemas.read().unwrap();
+            let schema = schemas
+                .get(service)
+                .ok_or_else(|| format!("Unknown service '{service}'"))?;
+            let tbl = schema
+                .table(table)
+                .ok_or_else(|| format!("Unknown table '{service}::{table}'"))?;
+            (tbl.primary_key.clone(), tbl.indexes.clone())
+        };
+        let pk_val = row
+            .get(&pk_field)
+            .map(json_scalar_key)
+            .ok_or_else(|| format!("Row missing primary key '{pk_field}'"))?;
+        let row_bytes = serde_json::to_vec(&row).map_err(|e| e.to_string())?;
+        let pk_key = format!("tbl/{service}/{table}/pk/{pk_val}");
+        let diff = self.commit_kv(pk_key.as_bytes(), &row_bytes)?;
+
+        for idx in &indexes {
+            if let Some(first_field) = idx.fields.first() {
+                if let Some(val) = row.get(first_field) {
+                    let fval = json_scalar_key(val);
+                    let idx_key = format!("idx/{service}/{table}/{}/{fval}/{pk_val}", idx.name);
+                    self.commit_kv(idx_key.as_bytes(), pk_val.as_bytes())?;
+                }
+            }
+        }
+        self.table_rows
+            .write()
+            .unwrap()
+            .entry(format!("{service}.{table}"))
+            .or_default()
+            .push(row);
+        Ok(diff)
+    }
+
+    /// Scans a secondary index prefix directly in `CowArt` (bounded by `MAX_SCAN_ROWS`)
+    /// without cloning the full table.
+    pub fn scan_indexed_rows(
+        &self,
+        service: &str,
+        table: &str,
+        index_name: &str,
+        field_value: &str,
+    ) -> Result<Vec<Value>, String> {
+        let root_snap = self.root.read().unwrap().clone();
+        let prefix = format!("idx/{service}/{table}/{index_name}/{field_value}/");
+        let prefix_bytes = prefix.as_bytes();
+        let mut out = Vec::new();
+        for (k, entry) in root_snap.iter() {
+            if k.starts_with(prefix_bytes) {
+                if out.len() >= MAX_SCAN_ROWS {
+                    return Err(format!(
+                        "Index scan exceeded MAX_SCAN_ROWS ({MAX_SCAN_ROWS})"
+                    ));
+                }
+                let pk_val = String::from_utf8_lossy(&entry.bytes);
+                let pk_key = format!("tbl/{service}/{table}/pk/{pk_val}");
+                if let Some(raw) = self.art.get(&root_snap, pk_key.as_bytes()) {
+                    let row: Value = serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
+                    out.push(row);
+                }
+            }
+        }
+        Ok(out)
+    }
+
     pub fn prove_key(&self, key: &[u8], lane: PinLane) -> Option<AnchoredMerkleProof> {
         let root_snap = self.root.read().unwrap().clone();
         let block_num = *self.block_num.read().unwrap();
@@ -459,6 +588,35 @@ async fn proof_handler(
     Ok(anchored_proof_to_json(&proof))
 }
 
+fn json_scalar_key(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.to_string(),
+        Value::Bool(b) => b.to_string(),
+        _ => v.to_string(),
+    }
+}
+
+fn find_eq_literal_for_col(expr: &SqlExpr, col_name: &str) -> Option<String> {
+    match expr {
+        SqlExpr::And(l, r) => {
+            find_eq_literal_for_col(l, col_name).or_else(|| find_eq_literal_for_col(r, col_name))
+        }
+        SqlExpr::Comparison {
+            column,
+            op: SqlCompareOp::Eq,
+            rhs,
+        } if column.column == col_name => match rhs {
+            SqlLiteral::Str(s) => Some(s.clone()),
+            SqlLiteral::Int(i) => Some(i.to_string()),
+            SqlLiteral::Bool(b) => Some(b.to_string()),
+            SqlLiteral::Hex(h) => Some(h.clone()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 async fn live_sql_handler(
     State(state): State<Arc<NodeState>>,
     Json(req): Json<LiveSqlRequest>,
@@ -471,14 +629,54 @@ async fn live_sql_handler(
     let caller = req.caller.as_deref().unwrap_or("anonymous");
     authorize_live_sql(schema, &query, caller)
         .map_err(|e| (StatusCode::FORBIDDEN, e.to_string()))?;
-    let rows_map = state.table_rows.read().unwrap();
+
     let mut service_tables: BTreeMap<String, Vec<Value>> = BTreeMap::new();
-    let prefix = format!("{}.", req.service);
-    for (k, v) in rows_map.iter() {
-        if let Some(table_name) = k.strip_prefix(&prefix) {
-            service_tables.insert(table_name.to_string(), v.clone());
+    let mut used_cow_art_index = false;
+
+    if let (SqlSource::Table { name, .. }, Some(idx_name), Some(expr)) = (
+        &query.source,
+        select_best_index(schema, &query),
+        query.where_expr.as_ref(),
+    ) {
+        if !idx_name.starts_with("pk:") && query.joins.is_empty() {
+            if let Some(idx_abi) = schema
+                .table(name)
+                .and_then(|t| t.indexes.iter().find(|i| i.name == idx_name))
+            {
+                if let Some(first_field) = idx_abi.fields.first() {
+                    if let Some(lit_val) = find_eq_literal_for_col(expr, first_field) {
+                        let indexed_rows = state
+                            .scan_indexed_rows(&req.service, name, &idx_name, &lit_val)
+                            .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+                        if !indexed_rows.is_empty() {
+                            service_tables.insert(name.clone(), indexed_rows);
+                            used_cow_art_index = true;
+                        }
+                    }
+                }
+            }
         }
     }
+
+    if !used_cow_art_index {
+        let rows_map = state.table_rows.read().unwrap();
+        let prefix = format!("{}.", req.service);
+        for (k, v) in rows_map.iter() {
+            if let Some(table_name) = k.strip_prefix(&prefix) {
+                if v.len() > MAX_SCAN_ROWS {
+                    return Err((
+                        StatusCode::BAD_REQUEST,
+                        format!(
+                            "Full table scan on '{table_name}' ({} rows) exceeds MAX_SCAN_ROWS ({MAX_SCAN_ROWS}); add an indexed WHERE predicate",
+                            v.len()
+                        ),
+                    ));
+                }
+                service_tables.insert(table_name.to_string(), v.clone());
+            }
+        }
+    }
+
     let page = execute_live_sql_paged(&query, &service_tables, Some(schema))
         .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
     Ok(Json(json!({
@@ -487,6 +685,37 @@ async fn live_sql_handler(
         "nextOffset": page.next_offset,
         "totalMatched": page.total_matched,
         "indexUsed": page.index_used,
+        "cowArtIndexScan": used_cow_art_index,
+    })))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionActionAuthRequest {
+    session_id_hex: String,
+    service: String,
+    method: String,
+    #[serde(default)]
+    has_financial_flows: bool,
+    now_sec: u64,
+}
+
+async fn session_action_auth_handler(
+    State(state): State<Arc<NodeState>>,
+    Json(req): Json<SessionActionAuthRequest>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let actions_used = state
+        .authorize_action_with_session(
+            &req.session_id_hex,
+            &req.service,
+            &req.method,
+            req.has_financial_flows,
+            req.now_sec,
+        )
+        .map_err(|e| (StatusCode::FORBIDDEN, format!("STEP_UP_REQUIRED: {e}")))?;
+    Ok(Json(json!({
+        "authorized": true,
+        "actionsUsed": actions_used,
     })))
 }
 
@@ -598,6 +827,7 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
         .route("/native/proof/state", get(proof_handler))
         .route("/native/events/diff", get(diff_sse_handler))
         .route("/native/sql", post(live_sql_handler))
+        .route("/native/action/authorize", post(session_action_auth_handler))
         .route("/native/exec", post(exec_wasm_handler))
         .with_state(state)
 }
@@ -762,5 +992,99 @@ mod tests {
 
         let priv_q = parse_live_sql("SELECT id FROM private_keys").unwrap();
         assert!(authorize_live_sql(&schema, &priv_q, "alice").is_err());
+    }
+
+    #[test]
+    fn muanode_enforces_session_key_admission_and_cow_art_secondary_index_scan() {
+        use muabase_core::{
+            register_session_key_grant, ActionAbi, IndexAbi, SessionOriginKind, P256_SPKI_DER_LEN,
+            P256_SPKI_PREFIX,
+        };
+
+        let node = NodeState::new(NodeMode::Dev, "local-1", None).unwrap();
+        let schema = ServiceAbiSchema {
+            version: SERVICE_ABI_VERSION.into(),
+            service: "notes-app".into(),
+            tables: vec![TableAbi {
+                name: "notes".into(),
+                visibility: TableVisibility::Public,
+                primary_key: "id".into(),
+                fields: vec![
+                    FieldAbi { name: "id".into(), ty: ScalarType::U64, optional: false },
+                    FieldAbi { name: "status".into(), ty: ScalarType::String, optional: false },
+                ],
+                indexes: vec![IndexAbi {
+                    name: "idx_status".into(),
+                    fields: vec!["status".into()],
+                    unique: false,
+                }],
+            }],
+            views: vec![],
+            actions: vec![
+                ActionAbi {
+                    name: "saveDraft".into(),
+                    params: vec![],
+                    returns: None,
+                    requires_intent_preview: false,
+                },
+                ActionAbi {
+                    name: "deleteWorkspace".into(),
+                    params: vec![],
+                    returns: None,
+                    requires_intent_preview: true,
+                },
+            ],
+        };
+        node.schemas.write().unwrap().insert("notes-app".into(), schema);
+
+        // Commit indexed rows into CowArt and verify secondary-index prefix scan
+        node.commit_indexed_row("notes-app", "notes", json!({"id": 1, "status": "DRAFT"}))
+            .unwrap();
+        node.commit_indexed_row("notes-app", "notes", json!({"id": 2, "status": "PUBLISHED"}))
+            .unwrap();
+        node.commit_indexed_row("notes-app", "notes", json!({"id": 3, "status": "DRAFT"}))
+            .unwrap();
+        let drafts = node
+            .scan_indexed_rows("notes-app", "notes", "idx_status", "DRAFT")
+            .unwrap();
+        assert_eq!(drafts.len(), 2);
+
+        // Register ephemeral session key and verify admission gate
+        let mut spki = Vec::with_capacity(P256_SPKI_DER_LEN);
+        spki.extend_from_slice(&P256_SPKI_PREFIX);
+        spki.push(0x04);
+        spki.extend_from_slice(&[0x22; 64]);
+        let grant = register_session_key_grant(
+            "alice",
+            [0x55; 32],
+            spki,
+            SessionOriginKind::MagicLinkBridge,
+            vec!["notes-app".into()],
+            vec![],
+            1_000,
+            4_600,
+            5,
+        )
+        .unwrap();
+        let sid = node.register_session_grant(grant).unwrap();
+
+        // Low-stakes action passes
+        assert_eq!(
+            node.authorize_action_with_session(&sid, "notes-app", "saveDraft", false, 2_000)
+                .unwrap(),
+            1
+        );
+        // Action with requires_intent_preview == true is blocked at node boundary
+        assert!(node
+            .authorize_action_with_session(&sid, "notes-app", "deleteWorkspace", false, 2_000)
+            .is_err());
+        // Unknown action defaults to fail-closed (requires_intent_preview == true)
+        assert!(node
+            .authorize_action_with_session(&sid, "notes-app", "unknownAction", false, 2_000)
+            .is_err());
+        // Consequential canonical service is always blocked
+        assert!(node
+            .authorize_action_with_session(&sid, "custody", "withdraw", false, 2_000)
+            .is_err());
     }
 }
