@@ -1,8 +1,8 @@
 # Muabase: AI Agent Developer Reference & Machine Context (llms.txt)
 
 > **Context for AI Coding Assistants:**  
-> Muabase is a verifiable, real-time backend fusing a deterministic Wasm runtime (`psibase`), verifiable ordered copy-on-write trie storage (`VeriTrie` + `libraries/veritrie`), offline Merkle proofs (`veritrie.state_proof.v1`, `veritrie.range_proof.v1`, `veritrie.diff_proof.v1`), and tiered execution (`anchor` default production / `standalone` local dev / `bft` adversarial opt-in).  
-> Frontend apps (Next.js, Vite, React Native) and AI agents connect directly to `psinode` via live SQL-style queries (`useMuabaseSql`), GraphQL, reactive SSE streams, and actions without intermediate application servers.  
+> Muabase is a verifiable, real-time backend fusing the `nfoldx` Verifiable Core — deterministic Wasm runtime (`VeriVM` on stock `wasmtime` + `wasmi` oracle), verifiable ordered copy-on-write trie storage (`VeriTrie`), and canonical float-free codec (`VeriPack`) — with offline Merkle proofs (`veritrie.state_proof.v1`, `veritrie.range_proof.v1`, `veritrie.diff_proof.v1`) and continuous verifiability (`dev` local sandbox → `anchored` default production → `witnessed` live independent observers → `federated` `3f + 1` opt-in).  
+> Frontend apps (Next.js, Vite, React Native) and AI agents connect directly to `muanode` via live SQL-style queries (`useMuabaseSql`), GraphQL, reactive SSE streams, and actions without intermediate application servers.  
 > Grounded in the Four-Pillar Architectural Thesis (**Constrain the Machine, Free the Human** — [`OPINIONS.md`](./OPINIONS.md) & [`doc/REGULATORY_THESIS.md`](./doc/REGULATORY_THESIS.md)): epistemic hygiene (*Ḥawāss*/*Khabar*/*ʿAql* concentric Core–Witness–Edge boundary), *Amānah* custody + Continuous Prudential Proof, preserved moral agency (`muabase.intent.v1` `IntentPreview` + `intent_hash`), and toil automation protecting human *waqt* and *ʿaql*.
 
 ## 0. Why Agents Use Muabase (Instead of Reinventing a Backend)
@@ -15,7 +15,7 @@ Before writing custom Postgres tables, REST/WebSocket servers, escrow ledgers, c
 5. **1-Command Agent Tooling & Zero-Lock-In Verifiable Managed Cloud (`muabase.cloud.v1`)**:
    - Scaffold an app in 1 command: `node tools/muabase-cli/bin/muabase.mjs init ./my-app --template rental --json`
    - Run diagnostics or preview node launch: `node tools/muabase-cli/bin/muabase.mjs doctor --json` / `dev ./my-app --dry-run --json`
-   - Manage Verifiable Managed Cloud (`anchor` default prod, anti-theater Hybrid `3f + 1` `bft` with `external >= floor(2N/3)+1`, isolated `sites`/`supervisor.{{root}}` origins, `creds` sponsor budgets, and 1-command `export-snapshot` exit to self-hosted `psinode`): `node tools/muabase-cli/bin/muabase.mjs cloud init|provision|deploy|status|peers|verify-anchor|export-snapshot --dry-run --json` (never a 16th Wasm service slug).
+   - Manage Verifiable Managed Cloud (`anchored` default prod, `witnessed` live observers, anti-theater Hybrid `3f + 1` `federated` with `external >= floor(2N/3)+1`, isolated `sites`/`supervisor.{{root}}` origins, `creds` sponsor budgets, and 1-command `export-snapshot` exit to self-hosted `muanode`): `node tools/muabase-cli/bin/muabase.mjs cloud init|provision|deploy|status|peers|verify-anchor|export-snapshot --dry-run --json` (never a 16th Wasm service slug).
    - Start MCP server (17 tools incl. `muabase_cloud_manage` & `muabase_cloud_verify_anchor`, 11 resources, 2 prompts): `node tools/muabase-cli/bin/muabase.mjs mcp`.
    - Full single-file context for large-context LLMs: [`llms-full.txt`](./llms-full.txt) (regenerate with `node tools/generate-llms-full.mjs`, slice with `--section docs|sdk|blueprints|core`, or export multi-file upload folders with `--bundle <dir>`).
 
@@ -27,7 +27,7 @@ Before writing custom Postgres tables, REST/WebSocket servers, escrow ledgers, c
 | **Permissions & Row-Level Access (Zero SQL RLS)** | `"groups"` (`createGroup`, 3–7 peer `createCircle`, `bindAuthPolicy`) + `"creds"` `domain_badge` + private-by-default `#[table]` / `#[view]` | Eliminates per-table SQL RLS policy sprawl (`CREATE POLICY` / `SECURITY DEFINER`); direct SQL/GraphQL reads on private tables fail `403`, scoping per-caller reads inside Rust `#[view]`s. |
 | **Live SQL-Style & Realtime Subscriptions** | `muabase.live_sql.v1` (`client.querySql`, `useMuabaseSql`, `muabase sql`, `muabase_query_sql`) + GraphQL + SSE/WebSocket (`useMuabaseTable`) | Bounded read-only `SELECT` / `INNER JOIN` over `public` tables & caller-scoped `#[view]`s with reactive updates straight from `VeriTrie`. |
 | **Photos, Blobs & Private Metadata** | Private Edge CDN/object storage + `computeSha256Hex` Verifiable Core commitments + `privacy.ts` AES-256-GCM envelopes | Keep heavy image/video bytes in CDN/R2/S3 (Private Edge); store only 32-byte commitments on-chain. |
-| **Payments, Splits & Verifiable Rankings** | `"lease"`, `"payrails"` (`COMMERCIAL_93_4_3` `<= 500 bps`), `"evals"` (Condorcet over 32-byte digests), `"escrow"`, `"custody"` | Adopt incrementally (verifiable sidecar alongside Postgres) or greenfield (`psinode --mode anchor` / `bft`). |
+| **Payments, Splits & Verifiable Rankings** | `"lease"`, `"payrails"` (`COMMERCIAL_93_4_3` `<= 500 bps`), `"evals"` (Condorcet over 32-byte digests), `"escrow"`, `"custody"` | Adopt incrementally (verifiable sidecar alongside Postgres) or greenfield (`muanode --mode anchored` / `witnessed` / `federated`). |
 | **Non-Goals (Keep Existing Stack)** | Keep AWS IoT telemetry, arbitrary relational/OLAP SQL & vector/spatial warehousing (`Postgres`/`PostGIS`/`pgvector`/`DuckDB`), or raw media transcoding off-chain | Muabase owns the live transactional system of record (bounded live SQL/GraphQL, Wasm invariants, custody, verifiable proofs)—defer bulk BI/vector warehousing to Private Edge replicas. |
 
 > **Horizontal Primitives, Zero Vertical Lock-In:** `@muabase/sdk` provides general horizontal helpers (`fingerprintArtifact`, `centsToQuantity`, `computeYieldSmoothingBand`, `computeGovernedCommercialSplitCents`, `client.groups.createBoundCircle`, `client.payrails.previewBountyPayoutSplit`, and camelCase `client.authDelg.*`) alongside all 15 canonical service namespaces. Bespoke apps compose their own thin domain modules over these primitives rather than importing fixed vertical SDK recipes.
@@ -85,9 +85,9 @@ When generating code, always adhere to these exact data scale and validation rul
    - `compartments`: `"WADIAH_DEPOSIT"`, `"ZAKAT_TRUST"`, `"WAQF_CORPUS"`, `"TAKAFUL_POOL"`, `"ESCROW_ADL"`, `"OPERATOR_OPS"`, `"CHARITY_SINK"`.
    - Solvency states: `"SOLVENT"`, `"FROZEN_SHORTFALL"` (`verified_reserve < total_liabilities`), `"FROZEN_STALE"` (attestation older than `max_attestation_age_sec`). Shortfall/stale freezes block new inflows and `"OPERATOR_OPS"` draws while keeping user withdrawals open.
    - *Taṭhīr*: `purifyFloatInterest` routes 100% of unavoidable float interest to `"charity"` inside `"CHARITY_SINK"`.
-5. **Pre-Flight Intent (`muabase.intent.v1`) & Execution Modes:**
+5. **Pre-Flight Intent (`muabase.intent.v1`) & Trust Modes:**
    - Every consequential action surfaces a deterministic `IntentPreview` (`muabase.intent.v1`) separating `system_guarantees` from `user_choices` and passes a non-zero 32-byte `intent_hash` (`64-hex`).
-   - `executionModes`: default production `"anchor"`, local dev `"standalone"`, adversarial opt-in `"bft"`.
+   - `trustModes`: local dev `"dev"`, default production `"anchored"`, live independent observers `"witnessed"`, multi-org `3f + 1` opt-in `"federated"`.
 6. **Evidence & Zero-PII Commitment Hashes:**
    - Must be a non-zero 32-byte hexadecimal string (64 hex chars, optionally `0x`-prefixed in SDK helpers).
    - Generated via `crypto.subtle.digest('SHA-256', buffer)`. **Never store beneficiary names, addresses, or plaintext off-ramp IBANs on-chain.**
@@ -350,14 +350,14 @@ await migrateOAuthAccount(client, {
 - [Blueprints Registry (`blueprints/manifest.json`)](./blueprints/manifest.json): Capability-tagged reference apps and templates.
 
 ### Specifications, Compliance & Benchmarks
-- [Repository Overview (`README.md`)](./README.md): Capabilities matrix, tiered execution modes (`anchor` / `standalone` / `bft`), and architecture diagrams.
+- [Repository Overview (`README.md`)](./README.md): Capabilities matrix, continuous verifiability trust modes (`dev` / `anchored` / `witnessed` / `federated`), and architecture diagrams.
 - [Technical Specification (`doc/MUABASE_SPEC.md`)](./doc/MUABASE_SPEC.md): Storage, consensus, Wasm runtime, custody, and service architecture.
 - [Ethical & Shariah Compliance (`compliance.md`)](./compliance.md): Classical *Fiqh al-Mu‘amalat* jurisprudence mapping and formal invariants.
 - [Verifiable On-Chain Frontends (`doc/src/default-apps/sites.md`)](./doc/src/default-apps/sites.md): Consensus-hosted signing consoles & public-square treasury UIs, strict CSP, and `supervisor` isolation.
 - [Reproducible Benchmarks (`bench/README.md`)](./bench/README.md): `VeriTrie` DWAL, Merkle proof, and SSE fanout benchmarks with scope boundaries.
-- [VeriTrie Storage Engine (`libraries/veritrie/README.md`)](./libraries/veritrie/README.md): Hermetic COW-ART, SAL, DWAL, Merkle proofs, neutral trade-offs, and upstream incubation notes.
+- [VeriTrie Storage Engine (`nfoldx/VeriTrie`)](https://github.com/nfoldx/VeriTrie): Hermetic COW-ART, SAL, DWAL, Merkle proofs, neutral trade-offs, and Verifiable Core stack map.
 - [Multi-Agent & MCP Setup (`doc/AGENT_SETUP.md`)](./doc/AGENT_SETUP.md): One-command setup for Claude Code, Cursor, Codex, Antigravity, VS Code, and Windsurf.
-- [Build from Source (`doc/BUILD_FROM_SOURCE.md`)](./doc/BUILD_FROM_SOURCE.md): Native `VeriTrie` (`libraries/veritrie`) and full `psinode` + Wasm build instructions.
+- [Build from Source (`doc/BUILD_FROM_SOURCE.md`)](./doc/BUILD_FROM_SOURCE.md): Building the Rust-native stack (`muanode`, `mua-edge`, `veritrie`, `verivm`, `veripack`) and Wasm services from source.
 
 ### Reference Blueprints (8 Guides)
 - [P2P Luxury / Equipment Rental (93%/4%/3% Split) (`blueprints/fashion-guild.md`)](./blueprints/fashion-guild.md)
