@@ -1,6 +1,6 @@
 {
   "name": "@muabase/sdk",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "Reactive Headless SDK for Muabase & Psibase Wasm-in-Database State Machine",
   "type": "module",
   "main": "dist/index.js",
@@ -97,10 +97,10 @@
     "riskpool"
   ],
   "author": "Muabase Systems & Protocol Engineering",
-  "license": "MIT",
+  "license": "MIT OR Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/tseyt/muabase.git",
+    "url": "git+https://github.com/nfoldx/muabase.git",
     "directory": "sdk/ts"
   },
   "peerDependencies": {

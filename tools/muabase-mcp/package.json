@@ -1,6 +1,6 @@
 {
   "name": "@muabase/mcp",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "Official Model Context Protocol (MCP) server for Muabase — inspect canonical Wasm services, query VeriTrie tables via GraphQL, validate commercial invariants, dispatch actions, and verify Merkle state proofs.",
   "type": "module",
   "bin": {
@@ -25,7 +25,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/tseyt/muabase.git",
+    "url": "git+https://github.com/nfoldx/muabase.git",
     "directory": "tools/muabase-mcp"
   },
   "keywords": [
@@ -38,5 +38,5 @@
     "veritrie",
     "graphql"
   ],
-  "license": "Apache-2.0"
+  "license": "MIT OR Apache-2.0"
 }

@@ -1,6 +1,6 @@
 {
   "name": "@muabase/cli",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "Zero-dependency, JSON-first CLI for humans and AI agents to scaffold, inspect, query, validate, and connect Muabase Wasm-in-Database apps.",
   "type": "module",
   "bin": {
@@ -22,7 +22,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/tseyt/muabase.git",
+    "url": "git+https://github.com/nfoldx/muabase.git",
     "directory": "tools/muabase-cli"
   },
   "keywords": [
@@ -34,5 +34,5 @@
     "wasm",
     "veritrie"
   ],
-  "license": "Apache-2.0"
+  "license": "MIT OR Apache-2.0"
 }
