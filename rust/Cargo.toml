@@ -5,10 +5,8 @@ members = [
     "fracpack",
     "gen-cpp-doc",
     "md2man",
-    "mua-attest",
     "mua-edge",
-    "mua-replica",
-    "mua-watch",
+    "mua-witness",
     "muabase-cli",
     "muabase_core",
     "muabase_test",
@@ -35,10 +33,8 @@ members = [
 ]
 
 default-members = [
-    "mua-attest",
     "mua-edge",
-    "mua-replica",
-    "mua-watch",
+    "mua-witness",
     "muabase-cli",
     "muabase_core",
     "muanode",
@@ -48,10 +44,10 @@ default-members = [
 [workspace.package]
 version = "0.29.0"
 edition = "2021"
-rust-version = "1.64"
+rust-version = "1.75"
 repository = "https://github.com/nfoldx/muabase"
 homepage = "https://github.com/nfoldx/muabase#readme"
-license = "MIT"
+license = "MIT OR Apache-2.0"
 publish = false
 
 [workspace.dependencies]

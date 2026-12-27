@@ -3,9 +3,10 @@ name = "muatest"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 description = "Unified deterministic Wasm test harness replacing psitest + muabase_test, backed by nfoldx/verivm and nfoldx/veritrie"
 
 [dependencies]
-veripack = { path = "../../../veripack/rust/veripack" }
-veritrie = { path = "../../../veritrie" }
-verivm = { path = "../../../verivm" }
+veripack = { version = "0.1.0", path = "../../../VeriPack/rust/veripack" }
+veritrie = { version = "0.1.0", path = "../../../VeriTrie" }
+verivm = { version = "0.1.0", path = "../../../VeriVM", features = ["oracle"] }

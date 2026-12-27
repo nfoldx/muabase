@@ -3,6 +3,7 @@ name = "muabase-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 description = "Unified Muabase CLI: muabase build (folding cargo-psibase), muabase snapshot, and muabase audit"
 
 [[bin]]
@@ -13,4 +14,4 @@ path = "src/main.rs"
 clap = { workspace = true }
 muabase_core = { path = "../muabase_core" }
 serde_json = { workspace = true }
-veritrie = { path = "../../../veritrie" }
+veritrie = { version = "0.1.0", path = "../../../VeriTrie" }

@@ -3,17 +3,18 @@ name = "mua-edge"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 description = "Outer-tier off-chain async edge for Muabase: diff_proof-verified webhooks, cron, transactional email, S3/R2 SigV4 presigning, and isolated OPAQUE realtime presence/broadcast"
 
 [dependencies]
 axum = { version = "0.7", features = ["ws"] }
 futures-util = "0.3"
-mua-replica = { path = "../mua-replica" }
+mua-witness = { path = "../mua-witness" }
 muabase_core = { path = "../muabase_core" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
-veritrie = { path = "../../../veritrie" }
+veritrie = { version = "0.1.0", path = "../../../VeriTrie" }
 
 [dev-dependencies]
 muanode = { path = "../muanode" }

@@ -3,7 +3,12 @@ name = "muanode"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 description = "Rust-native Muabase node powered by nfoldx/veritrie, nfoldx/verivm, and nfoldx/veripack (standalone, anchor, and pluggable BFT)"
+
+[features]
+default = []
+oracle = ["verivm/oracle"]
 
 [dependencies]
 async-stream = "0.3"
@@ -14,5 +19,5 @@ muabase_core = { path = "../muabase_core" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "sync", "time"] }
-veritrie = { path = "../../../veritrie" }
-verivm = { path = "../../../verivm" }
+veritrie = { version = "0.1.0", path = "../../../VeriTrie" }
+verivm = { version = "0.1.0", path = "../../../VeriVM" }

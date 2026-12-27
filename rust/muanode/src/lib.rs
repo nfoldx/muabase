@@ -787,16 +787,26 @@ async fn exec_wasm_handler(
     let pre = Merkleizer::compute_root(&state.root.read().unwrap());
     let tx_root = verivm::sha256_bytes(&wasm);
     let trace = if req.verify_oracle {
-        state.vm.execute_and_verify_oracle(
-            &wasm,
-            &req.entrypoint,
-            req.arg0,
-            req.arg1,
-            req.fuel_limit,
-            pre,
-            tx_root,
-            pre,
-        )
+        #[cfg(feature = "oracle")]
+        {
+            state.vm.execute_and_verify_oracle(
+                &wasm,
+                &req.entrypoint,
+                req.arg0,
+                req.arg1,
+                req.fuel_limit,
+                pre,
+                tx_root,
+                pre,
+            )
+        }
+        #[cfg(not(feature = "oracle"))]
+        {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "verify_oracle requires building muanode with --features oracle".to_string(),
+            ));
+        }
     } else {
         state.vm.execute_i32_pair(
             verivm::BackendKind::Wasmtime,

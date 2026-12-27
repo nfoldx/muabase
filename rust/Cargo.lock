@@ -2885,21 +2885,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "mua-attest"
-version = "0.29.0"
-dependencies = [
- "muabase_core",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "mua-edge"
 version = "0.29.0"
 dependencies = [
  "axum 0.7.9",
  "futures-util",
- "mua-replica",
+ "mua-witness",
  "muabase_core",
  "muanode",
  "serde",
@@ -2910,18 +2901,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "mua-replica"
-version = "0.29.0"
-dependencies = [
- "veritrie",
-]
-
-[[package]]
-name = "mua-watch"
+name = "mua-witness"
 version = "0.29.0"
 dependencies = [
  "ed25519-dalek",
  "muabase_core",
+ "serde",
+ "serde_json",
+ "veritrie",
  "verivm",
 ]
 

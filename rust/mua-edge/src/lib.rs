@@ -30,7 +30,7 @@ use axum::{
     Json, Router,
 };
 use futures_util::{SinkExt, StreamExt};
-use mua_replica::{ReplicaError, ReplicaIngestor};
+use mua_witness::{ReplicaError, ReplicaIngestor};
 use muabase_core::{sha256_bytes, to_hex};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
