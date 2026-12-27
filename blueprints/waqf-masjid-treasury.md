@@ -62,7 +62,7 @@ psibase -a http://127.0.0.1:8080 create school   -k <SCHOOL_PUBKEY_PEM>
 
 ## 3. Step 2 — Create a Rule-Locked Endowment & Activate Immutable Corpus Lock
 
-Use `@muabase/headless-sdk` to render a pre-flight `IntentPreview` (`muabase.intent.v1`) and compute `intentHash` automatically before board sign-off:
+Use `@muabase/sdk` to render a pre-flight `IntentPreview` (`muabase.intent.v1`) and compute `intentHash` automatically before board sign-off:
 
 ```ts
 const preview = client.waqf.previewCreateEndowment({

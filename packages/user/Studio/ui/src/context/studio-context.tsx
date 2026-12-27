@@ -12,11 +12,11 @@ import {
     createMuabaseClient,
     MUABASE_SERVICES,
     MuabaseClient,
-} from "@muabase/headless-sdk";
+} from "@muabase/sdk";
 import type {
     MuabaseTransportMode,
     TerminologyLocale,
-} from "@muabase/headless-sdk/types";
+} from "@muabase/sdk/types";
 
 import {
     INITIAL_TABLE_ROWS,
@@ -389,7 +389,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({
         }> => {
             const t0 = performance.now();
 
-            // Hardcoded commercial invariant validation (delegated to @muabase/headless-sdk guards)
+            // Hardcoded commercial invariant validation (delegated to @muabase/sdk guards)
             const violation = validateStudioActionInvariants(service, action, payload);
             if (violation) {
                 const revertEvent: StudioEventLog = {

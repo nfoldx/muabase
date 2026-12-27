@@ -1,4 +1,4 @@
-import type { TerminologyLocale } from "@muabase/headless-sdk/types";
+import type { TerminologyLocale } from "@muabase/sdk/types";
 import protocolManifest from "../../../../../../spec/protocol-manifest.json";
 
 export interface TerminologyMapping {

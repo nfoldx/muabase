@@ -79,7 +79,7 @@ flowchart LR
 
 ### 4.1 Pre-Flight Intent Preimage (`muabase.intent.v1`)
 
-Shared byte-for-byte between `rust/muabase_core/src/intent.rs`, `@muabase/headless-sdk/intent`, and `tools/lib/invariants.mjs`, clients serialize a 7-line UTF-8 preimage prior to signing `intent_hash = SHA-256(preimage)` (rejecting all-zero digests):
+Shared byte-for-byte between `rust/muabase_core/src/intent.rs`, `@muabase/sdk/intent`, and `tools/lib/invariants.mjs`, clients serialize a 7-line UTF-8 preimage prior to signing `intent_hash = SHA-256(preimage)` (rejecting all-zero digests):
 
 ```text
 muabase.intent.v1
@@ -110,7 +110,7 @@ Tables declared in `#[psibase::service_tables]` default to private (`IS_PUBLIC =
 
 ### 4.4 Live SQL Subscription Grammar & Zero-RLS Gate (`muabase.live_sql.v1`)
 
-Implemented in parallel across `libraries/veritrie/include/veritrie/live_sql.hpp`, `rust/muabase_core/src/sql.rs`, `@muabase/headless-sdk/sql`, and `tools/lib/live-sql.mjs`:
+Implemented in parallel across `libraries/veritrie/include/veritrie/live_sql.hpp`, `rust/muabase_core/src/sql.rs`, `@muabase/sdk/sql`, and `tools/lib/live-sql.mjs`:
 
 - **Bounded Read-Only Grammar:** Supports single-statement `SELECT` queries over explicitly `public` tables (with up to `MAX_LIVE_SQL_JOINS = 2` `INNER JOIN ... ON` clauses) or caller-scoped `#[view]` functions (`FROM viewName(arg1, ...)`), alongside `WHERE` (`=`, `!=`/`<>`, `<`, `<=`, `>`, `>=`, `BETWEEN`, `IN`, `IS NULL`/`IS NOT NULL`, `LIKE`, `AND`/`OR`/`NOT`), `ORDER BY`, `LIMIT`, `OFFSET`, and positional parameter bindings `` `$1` ``..`` `$N` ``.
 - **Safety & Determinism Rejections:** Rejects DML/DDL/DCL/RLS statements (`INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `CREATE`, `TRUNCATE`, `POLICY`, `GRANT`, `REVOKE`), multi-statement semicolons, `LEFT`/`RIGHT`/`FULL`/`CROSS` or unconditioned joins, and floating-point literals (`12.5`, `1e3`) across money and predicate paths.

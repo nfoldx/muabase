@@ -14,7 +14,7 @@ function extractSdkTerminology(sdkI18nSource) {
   const match = sdkI18nSource.match(
     /export const CANONICAL_TERMINOLOGY:\s*readonly TerminologyEntry\[\]\s*=\s*(\[[\s\S]*?\n\]);/,
   );
-  assert.ok(match, 'Could not parse CANONICAL_TERMINOLOGY array in sdk/headless-sdk/src/i18n.ts');
+  assert.ok(match, 'Could not parse CANONICAL_TERMINOLOGY array in sdk/ts/src/i18n.ts');
   return JSON.parse(JSON.stringify(vm.runInNewContext(`(${match[1]})`)));
 }
 
@@ -118,7 +118,7 @@ test('GIVEN docs, blueprints, Studio UI, and tools WHEN scanned for drifted serv
     "claimJu'alahReward",
     'createPod',
     'createTastemakerGuild',
-    '@muabase/headless-sdk/recipes',
+    '@muabase/sdk/recipes',
     'createRentalRecipe',
     'createDiningRecipe',
     'createCoopRecipe',
@@ -199,14 +199,14 @@ test('GIVEN llms.txt, compliance.md, README.md, MUABASE_SPEC.md, AGENTS.md, and 
     assert.ok(muabaseSpec.includes(wireId), `doc/MUABASE_SPEC.md missing normative schema '${wireId}'`);
   }
 
-  // Verify exact field-by-field parity between sdk/headless-sdk/src/i18n.ts and spec/protocol-manifest.json
+  // Verify exact field-by-field parity between sdk/ts/src/i18n.ts and spec/protocol-manifest.json
   const protocolManifest = JSON.parse(readFileSync('spec/protocol-manifest.json', 'utf8'));
-  const sdkI18nEntries = extractSdkTerminology(readFileSync('sdk/headless-sdk/src/i18n.ts', 'utf8'));
+  const sdkI18nEntries = extractSdkTerminology(readFileSync('sdk/ts/src/i18n.ts', 'utf8'));
   assert.equal(CANONICAL_TERMINOLOGY.length, 30);
   assert.deepEqual(
     sdkI18nEntries,
     protocolManifest.terminology,
-    'sdk/headless-sdk/src/i18n.ts CANONICAL_TERMINOLOGY must match spec/protocol-manifest.json 1:1',
+    'sdk/ts/src/i18n.ts CANONICAL_TERMINOLOGY must match spec/protocol-manifest.json 1:1',
   );
 
   const docTargets = ['llms.txt', 'compliance.md', 'README.md'];
@@ -351,12 +351,12 @@ test('GIVEN spec/protocol-manifest.json and blueprints/manifest.json WHEN audite
   assert.equal(manifest.invariants?.circleDefaults?.defaultMinSize, 3);
   assert.equal(manifest.invariants?.circleDefaults?.defaultMaxSize, 7);
 
-  const sdkServicesTs = readFileSync('sdk/headless-sdk/src/services/slugs.ts', 'utf8');
-  assert.ok(!sdkServicesTs.includes('"guilds"'), 'sdk/headless-sdk/src/services/slugs.ts must not contain legacy slug "guilds"');
+  const sdkServicesTs = readFileSync('sdk/ts/src/services/slugs.ts', 'utf8');
+  assert.ok(!sdkServicesTs.includes('"guilds"'), 'sdk/ts/src/services/slugs.ts must not contain legacy slug "guilds"');
   for (const svc of manifest.services) {
     assert.ok(
       sdkServicesTs.includes(`"${svc.slug}"`),
-      `sdk/headless-sdk/src/services/slugs.ts missing canonical slug "${svc.slug}" from spec/protocol-manifest.json`,
+      `sdk/ts/src/services/slugs.ts missing canonical slug "${svc.slug}" from spec/protocol-manifest.json`,
     );
   }
 
@@ -365,7 +365,7 @@ test('GIVEN spec/protocol-manifest.json and blueprints/manifest.json WHEN audite
   const groupsParityFiles = [
     'packages/user/Groups/service/src/lib.rs',
     'rust/psibase/src/services/groups.rs',
-    'sdk/headless-sdk/src/services/groups.ts',
+    'sdk/ts/src/services/groups.ts',
   ];
   for (const filePath of groupsParityFiles) {
     const text = readFileSync(filePath, 'utf8');
@@ -379,7 +379,7 @@ test('GIVEN spec/protocol-manifest.json and blueprints/manifest.json WHEN audite
   const riskpoolParityFiles = [
     'packages/user/RiskPool/service/src/lib.rs',
     'rust/psibase/src/services/riskpool.rs',
-    'sdk/headless-sdk/src/services/riskpool.ts',
+    'sdk/ts/src/services/riskpool.ts',
     'llms.txt',
     '.agents/skills/muabase/SKILL.md',
   ];

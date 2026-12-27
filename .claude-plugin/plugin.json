@@ -13,7 +13,7 @@
     "wasm",
     "mcp",
     "graphql",
-    "headless-sdk"
+    "sdk"
   ],
   "skills": [
     "./.agents/skills/muabase",

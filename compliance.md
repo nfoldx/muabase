@@ -88,7 +88,7 @@ Deterministic Wasm automates mechanical conservation, *shurut* caps, and Merkle 
 
 ## 3. Comprehensive Dual-Locale Terminology Dictionary (30 Canonical Keys)
 
-Muabase isolates presentation terminology in off-chain dictionaries (`@muabase/headless-sdk` and [`spec/protocol-manifest.json`](./spec/protocol-manifest.json)) while keeping all 15 Wasm service slugs neutral and permanent. The table below establishes all **30** canonical keys:
+Muabase isolates presentation terminology in off-chain dictionaries (`@muabase/sdk` and [`spec/protocol-manifest.json`](./spec/protocol-manifest.json)) while keeping all 15 Wasm service slugs neutral and permanent. The table below establishes all **30** canonical keys:
 
 | Canonical Key (`key`) | Institutional Primitive (`"institutional"`) | Jurisprudential Locale (`"muamalat"`) | Transliteration & Linguistic Root | Classical Legal Basis & AAOIFI Standard Citation | Underlying Wasm Service |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -362,10 +362,10 @@ Actions carry legal and moral weight only when grounded in conscious intention (
 
 ## 5. Developer Integration & Dual-Locale SDK Usage
 
-Applications resolve canonical terminology in `"institutional"` or `"muamalat"` mode from `@muabase/headless-sdk` and [`spec/protocol-manifest.json`](./spec/protocol-manifest.json) without extra on-chain RPC calls:
+Applications resolve canonical terminology in `"institutional"` or `"muamalat"` mode from `@muabase/sdk` and [`spec/protocol-manifest.json`](./spec/protocol-manifest.json) without extra on-chain RPC calls:
 
 ```typescript
-import { createMuabaseClient } from "@muabase/headless-sdk";
+import { createMuabaseClient } from "@muabase/sdk";
 import manifest from "./spec/protocol-manifest.json";
 
 const client = createMuabaseClient({

@@ -1,6 +1,6 @@
 # Reference App: Zero-Middleware P2P Rental Marketplace
 
-> **Zero-Middleware Architecture.** You do not need Postgres, Redis, Express workers, or a custom Stripe Connect reconciliation backend to build a peer-to-peer rental marketplace (designer apparel, camera gear, robotics, or vehicles). Your React UI connects directly to a local or hosted Muabase node using `@muabase/headless-sdk`, where payouts, damage coverage, and late-fee routing are verified deterministically in Wasm.
+> **Zero-Middleware Architecture.** You do not need Postgres, Redis, Express workers, or a custom Stripe Connect reconciliation backend to build a peer-to-peer rental marketplace (designer apparel, camera gear, robotics, or vehicles). Your React UI connects directly to a local or hosted Muabase node using `@muabase/sdk`, where payouts, damage coverage, and late-fee routing are verified deterministically in Wasm.
 
 ---
 
@@ -23,7 +23,7 @@ sequenceDiagram
     autonumber
     actor Lender as Lender (Asset Owner)
     actor Borrower as Borrower (Renter)
-    participant Client as Frontend (@muabase/headless-sdk + IntentPreview)
+    participant Client as Frontend (@muabase/sdk + IntentPreview)
     participant Psibase as Wasm DB (tokens + lease + claims + riskpool)
     participant Stripe as Stripe Connect / Payrails
 
@@ -72,7 +72,7 @@ npx @muabase/cli branch pr-rental-1 ./.muabase/data --out ./.muabase/branches/pr
 Or install the Headless SDK directly into an existing React or TypeScript app:
 
 ```bash
-npm install @muabase/headless-sdk
+npm install @muabase/sdk
 ```
 
 ```ts
@@ -82,7 +82,7 @@ import {
   computeGovernedCommercialSplitCents,
   createMuabaseClient,
   fingerprintArtifact,
-} from '@muabase/headless-sdk';
+} from '@muabase/sdk';
 
 export const client = createMuabaseClient({
   endpoint: process.env.NEXT_PUBLIC_PSIBASE_RPC_URL || 'http://localhost:8080',
@@ -182,8 +182,8 @@ import {
   createEphemeralSessionKey,
   deriveSessionOriginCommitment,
   migrateOAuthAccount,
-} from '@muabase/headless-sdk/auth';
-import { uploadVerifiedBlob } from '@muabase/headless-sdk/storage';
+} from '@muabase/sdk/auth';
+import { uploadVerifiedBlob } from '@muabase/sdk/storage';
 import { client } from './lib/rental';
 
 // Low-stakes saved listings & drafts use a scoped ephemeral session key (zero popup fatigue),
@@ -320,7 +320,7 @@ const lease = await checkoutLease({
 Point React directly at the `lease` service GraphQL endpoint using `useMuabaseTable`:
 
 ```ts
-import { useMuabaseTable, type MuabaseClient } from '@muabase/headless-sdk';
+import { useMuabaseTable, type MuabaseClient } from '@muabase/sdk';
 
 export function LessorDashboard({ client }: { client: MuabaseClient }) {
   const { data: leases, loading } = useMuabaseTable({
@@ -349,7 +349,7 @@ export function LessorDashboard({ client }: { client: MuabaseClient }) {
 If equipment comes back spotless, closing the lease takes one verified handoff hash. If something is damaged or late and the borrower disputes the quote, 3 neutral badged peers adjudicate actual repair cost before funds move — and late penalties go straight to `"charity"`:
 
 ```ts
-import { centsToQuantity } from '@muabase/headless-sdk';
+import { centsToQuantity } from '@muabase/sdk';
 import { client, fingerprintArtifact } from './lib/rental';
 
 // Happy path: clean return verified with post-condition photo hash
@@ -387,7 +387,7 @@ await client.lease.processLateReturn({
 Your frontend can switch cleanly between **Institutional / Marketplace** terminology and **Fiqh al-Mu‘amalat** terminology without altering any smart contract calls, database columns, or service slugs:
 
 ```ts
-import { translateTerm } from '@muabase/headless-sdk';
+import { translateTerm } from '@muabase/sdk';
 
 const mode = userPrefersMuamalat ? 'muamalat' : 'institutional';
 const leaseLabel = translateTerm('lease', mode);       // 'Fixed Lease / P2P Rental' vs 'Ijarah al-A‘yan wa al-Manafi‘'

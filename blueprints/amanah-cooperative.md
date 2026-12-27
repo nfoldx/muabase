@@ -163,7 +163,7 @@ psibase -a http://127.0.0.1:8080 push amanah-compartments.json -s <AMIN_KEY_PEM>
 
 Cooperative depositors and guardians can onboard using `migrateOAuthAccount` (promoting Google or Apple logins into device WebAuthn passkeys while storing emails off-chain). Before committing a custody policy or deposit, the client SDK builds a deterministic `IntentPreview` (`muabase.intent.v1`) separating *What the System Guarantees* (zero commingling, user exit protection, zero protocol fee extraction) from *What You Are Choosing* (custodian `"amin"`, guardian circle `1`, 7-day timelock, estate directive commitment), producing a non-zero 32-byte `intent_hash`.
 
-With `@muabase/headless-sdk`, create the 3-member guardian Circle (using `lifecycle: 'standing'` for persistent Shura panels, which maps to wire code `2`, or `'milestone'` matching wire `"lifecycle": 0` in `amanah-shura.json` below), bind it, preview, and lock `SHURA_CO_CUSTODY`:
+With `@muabase/sdk`, create the 3-member guardian Circle (using `lifecycle: 'standing'` for persistent Shura panels, which maps to wire code `2`, or `'milestone'` matching wire `"lifecycle": 0` in `amanah-shura.json` below), bind it, preview, and lock `SHURA_CO_CUSTODY`:
 
 ```ts
 const guardianCircleId = await client.groups.createCircle({

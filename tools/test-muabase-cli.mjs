@@ -163,7 +163,7 @@ test("GIVEN Muabase CLI and MCP scaffolders WHEN generating all 10 templates THE
     "leaseTable",
     "rankingRoundTable",
     "revenueRecordTable",
-    "@muabase/headless-sdk/recipes",
+    "@muabase/sdk/recipes",
     "createRentalRecipe",
     "createDiningRecipe",
     "createCoopRecipe",

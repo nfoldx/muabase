@@ -9,7 +9,7 @@ import {
 } from "../../../vite.shared";
 
 const appDirectory = path.resolve(__dirname);
-const headlessSdkSrc = path.resolve(appDirectory, "../../../../sdk/headless-sdk/src");
+const headlessSdkSrc = path.resolve(appDirectory, "../../../../sdk/ts/src");
 verifyViteCache(appDirectory);
 
 export default defineConfig((config) => ({
@@ -23,7 +23,7 @@ export default defineConfig((config) => ({
             appDirectory,
             additionalAliases: [
                 {
-                    find: "@muabase/headless-sdk",
+                    find: "@muabase/sdk",
                     replacement: headlessSdkSrc,
                 },
             ],

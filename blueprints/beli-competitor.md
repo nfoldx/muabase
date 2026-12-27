@@ -1,6 +1,6 @@
 # Quickstart: Build a Verifiable Dining & Curation App on Muabase
 
-This quickstart shows how to build a social dining and pairwise restaurant ranking app (a Beli-style competitor) on **Muabase** using `@muabase/headless-sdk`—with **zero custom backend servers, zero SQL security policies, and zero payment-escrow plumbing**.
+This quickstart shows how to build a social dining and pairwise restaurant ranking app (a Beli-style competitor) on **Muabase** using `@muabase/sdk`—with **zero custom backend servers, zero SQL security policies, and zero payment-escrow plumbing**.
 
 Why builders choose Muabase for a social dining app instead of stitching together Supabase, Postgres, and Stripe webhooks:
 
@@ -16,7 +16,7 @@ Why builders choose Muabase for a social dining app instead of stitching togethe
 
 ```mermaid
 flowchart LR
-    App["Web & Mobile App (@muabase/headless-sdk)"] -->|"1. Google / Apple / Supabase Sign-In -> Passkey"| Auth["Passkeys & Badges (auth-delg + creds)"]
+    App["Web & Mobile App (@muabase/sdk)"] -->|"1. Google / Apple / Supabase Sign-In -> Passkey"| Auth["Passkeys & Badges (auth-delg + creds)"]
     App -->|"2. Fast Photo & Avatar Delivery"| CDN["Your CDN / Object Storage (S3, R2, Supabase Storage)"]
     CDN -->|"3. Content Fingerprints"| Muabase
     App -->|"4. Direct GraphQL, Live SSE & Signed Actions"| Muabase
@@ -49,7 +49,7 @@ Create a ready-to-run TypeScript project in one command (Node.js 20+), or instal
 node tools/muabase-cli/bin/muabase.mjs init ./my-dining-app --template dining
 
 # Option B: Add to an existing app
-npm install @muabase/headless-sdk
+npm install @muabase/sdk
 ```
 
 Verify your setup and preview the local development node (`--dry-run` works immediately without installing Docker or compiling native binaries):
@@ -67,7 +67,7 @@ node tools/muabase-cli/bin/muabase.mjs branch pr-dining-1 ./.muabase/data --out 
 
 ## 2. Configure Your Client & Thin App Helpers
 
-Initialize `@muabase/headless-sdk` once and keep any dining-specific presets right inside your own app module—no Express API layer, ORM, or vendor recipes required:
+Initialize `@muabase/sdk` once and keep any dining-specific presets right inside your own app module—no Express API layer, ORM, or vendor recipes required:
 
 ```typescript
 // lib/dining.ts
@@ -76,7 +76,7 @@ import {
   computeGovernedCommercialSplitCents,
   createMuabaseClient,
   fingerprintArtifact,
-} from '@muabase/headless-sdk';
+} from '@muabase/sdk';
 
 export const client = createMuabaseClient({
   endpoint: process.env.NEXT_PUBLIC_PSIBASE_RPC_URL || 'http://localhost:8080',
@@ -176,7 +176,7 @@ Users shouldn't have to learn crypto wallets or reset passwords to join your din
 
 ```typescript
 // actions/onboardUser.ts
-import { OIDC_ISSUERS, migrateOAuthAccount } from '@muabase/headless-sdk/auth';
+import { OIDC_ISSUERS, migrateOAuthAccount } from '@muabase/sdk/auth';
 import { client } from '@/lib/dining';
 
 export async function signInWithOAuthAndPasskey(params: {
@@ -217,7 +217,7 @@ Casual bookmarks, draft reviews, and personal dining lists should never trigger 
 import {
   createEphemeralSessionKey,
   deriveSessionOriginCommitment,
-} from '@muabase/headless-sdk/auth';
+} from '@muabase/sdk/auth';
 
 export async function startDiningSession(email: string) {
   const originCommitment = await deriveSessionOriginCommitment({
@@ -265,7 +265,7 @@ Keep restaurant names, geolocation, menus, and high-res dish photos in your fast
 
 ```typescript
 // actions/rankRestaurants.ts
-import { uploadVerifiedBlob } from '@muabase/headless-sdk/storage';
+import { uploadVerifiedBlob } from '@muabase/sdk/storage';
 import { client, fingerprintArtifact } from '@/lib/dining';
 
 export async function uploadVenuePhoto(presignedPutUrl: string, photoBytes: Uint8Array) {
@@ -377,7 +377,7 @@ Subscribe directly to live updates over Server-Sent Events (SSE) with zero custo
 'use client';
 
 import React from 'react';
-import { useMuabaseTable } from '@muabase/headless-sdk';
+import { useMuabaseTable } from '@muabase/sdk';
 import { client } from '@/lib/dining';
 
 export function LiveRankingsFeed() {
@@ -509,7 +509,7 @@ Most booking apps pocket cancellation penalties as pure margin. Muabase enforces
 
 ```typescript
 // actions/cancelBooking.ts
-import { centsToQuantity } from '@muabase/headless-sdk';
+import { centsToQuantity } from '@muabase/sdk';
 import { client } from '@/lib/dining';
 
 export async function cancelReservation(params: {

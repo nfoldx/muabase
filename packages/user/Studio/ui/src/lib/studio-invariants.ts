@@ -8,7 +8,7 @@ import {
     assertWitnessQuorum,
     assertZakatTamlikSplitInvariant,
     MUABASE_SERVICES,
-} from "@muabase/headless-sdk";
+} from "@muabase/sdk";
 
 export interface StudioInvariantViolation {
     summary: string;
@@ -16,7 +16,7 @@ export interface StudioInvariantViolation {
 }
 
 /**
- * Validates Studio action payloads against canonical @muabase/headless-sdk guards
+ * Validates Studio action payloads against canonical @muabase/sdk guards
  * before live or sandbox dispatch.
  */
 export function validateStudioActionInvariants(

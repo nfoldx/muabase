@@ -25,11 +25,11 @@ test-rust:
     cargo test --manifest-path packages/user/Cargo.toml --lib -p claims -p custody -p escrow -p evaluations -p groups -p lease -p netting -p payrails -p riskpool -p tokens -p token-swap -p waqf -p yields
     cargo test --manifest-path packages/system/Cargo.toml --lib -p credentials -p staged-tx
 
-# Install devDependencies if missing, typecheck, and test @muabase/headless-sdk
+# Install devDependencies if missing, typecheck, and test @muabase/sdk
 test-sdk:
-    @if [ ! -x sdk/headless-sdk/node_modules/.bin/tsc ]; then npm --prefix sdk/headless-sdk install --no-audit --no-fund; fi
-    npm --prefix sdk/headless-sdk run typecheck
-    npm --prefix sdk/headless-sdk test
+    @if [ ! -x sdk/ts/node_modules/.bin/tsc ]; then npm --prefix sdk/ts install --no-audit --no-fund; fi
+    npm --prefix sdk/ts run typecheck
+    npm --prefix sdk/ts test
 
 # Build standalone C++20 VeriTrie library, BDD suites, proof tool, and benchmarks
 build-db:
@@ -50,14 +50,14 @@ bench-db: build-db
     ./build-native/veritrie_bench --fast --json
     ./build-native/realtime_fanout_bench --fast --json
 
-# Stage and verify isolated npm tarballs for @muabase/headless-sdk, @muabase/mcp, and @muabase/cli
+# Stage and verify isolated npm tarballs for @muabase/sdk, @muabase/mcp, and @muabase/cli
 pack-npm:
-    @if [ ! -x sdk/headless-sdk/node_modules/.bin/tsc ]; then npm --prefix sdk/headless-sdk install --no-audit --no-fund; fi
+    @if [ ! -x sdk/ts/node_modules/.bin/tsc ]; then npm --prefix sdk/ts install --no-audit --no-fund; fi
     node --test tools/test-npm-pack.mjs
 
 # Dry-run npm publish for all three @muabase packages
 publish-npm-dry-run: pack-npm
-    for pkg in sdk/headless-sdk tools/muabase-mcp tools/muabase-cli; do \
+    for pkg in sdk/ts tools/muabase-mcp tools/muabase-cli; do \
       (cd "${pkg}" && npm run build && npm publish --access public --dry-run); \
     done
 

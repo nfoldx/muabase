@@ -97,7 +97,7 @@ test("GIVEN tools/generate-llms-full.mjs CLI WHEN invoked with --check, --list-s
   );
   assert.ok(docsSlice.includes("### FILE: `doc/MUABASE_SPEC.md`"));
   assert.ok(docsSlice.includes("### FILE: `doc/REGULATORY_THESIS.md`"));
-  assert.ok(!docsSlice.includes("### FILE: `sdk/headless-sdk/src/client.ts`"));
+  assert.ok(!docsSlice.includes("### FILE: `sdk/ts/src/client.ts`"));
   assert.ok(!docsSlice.includes("### FILE: `rust/muabase_core/src/lib.rs`"));
 
   const tmpDir = mkdtempSync(join(tmpdir(), "muabase-llm-bundle-"));

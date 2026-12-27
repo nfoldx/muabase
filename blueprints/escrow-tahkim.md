@@ -98,10 +98,10 @@ psibase -a http://127.0.0.1:8080 push register-template.json -s <PRODUCER_KEY_PE
 
 Counterparties and *Tahkim* arbitrators can onboard cleanly from existing OAuth logins via `migrateOAuthAccount` (keeping keys scoped to `escrow`, `custody`, and `staged-tx`).
 
-Before submitting `create-and-fund.json` below, generate `terms_commitment_hash` and `intent_hash` automatically with `@muabase/headless-sdk`: seal the confidential B2B statement of work off-chain via `sealSelectiveDisclosureEnvelope` (`sdk/headless-sdk/src/privacy.ts`) for `buyer`, `builder`, and `arb1`/`arb2`/`arb3`, review the pre-flight `IntentPreview` (`muabase.intent.v1`), and dispatch `createContract`:
+Before submitting `create-and-fund.json` below, generate `terms_commitment_hash` and `intent_hash` automatically with `@muabase/sdk`: seal the confidential B2B statement of work off-chain via `sealSelectiveDisclosureEnvelope` (`sdk/ts/src/privacy.ts`) for `buyer`, `builder`, and `arb1`/`arb2`/`arb3`, review the pre-flight `IntentPreview` (`muabase.intent.v1`), and dispatch `createContract`:
 
 ```ts
-import { sealSelectiveDisclosureEnvelope } from '@muabase/headless-sdk';
+import { sealSelectiveDisclosureEnvelope } from '@muabase/sdk';
 
 const envelope = await sealSelectiveDisclosureEnvelope(
   JSON.stringify({ deliverable: 'Solar Microgrid Phase 1', specVersion: '1.0' }),

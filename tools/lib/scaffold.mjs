@@ -18,7 +18,7 @@ export const SCAFFOLD_TEMPLATES = _baseTemplates;
 
 const WORKFLOW_SNIPPETS = {
   rental: `  // 1. Register tangible RWA asset pool (>= 5100 bps floor, badge-gated)
-  //    Upload pre-condition rental photos via uploadVerifiedBlob (@muabase/headless-sdk/storage)
+  //    Upload pre-condition rental photos via uploadVerifiedBlob (@muabase/sdk/storage)
   await client.tokens.configureAssetPool({
     tokenId: 1042,
     legalWrapperHash: "0x" + "a".repeat(64),
@@ -533,7 +533,7 @@ export function generateScaffoldFiles({
   ].filter((name) => workflowSnippet.includes(`${name}(`));
   const sdkImportLine =
     sdkHelpers.length > 0
-      ? `import { ${sdkHelpers.join(", ")} } from "@muabase/headless-sdk";\n`
+      ? `import { ${sdkHelpers.join(", ")} } from "@muabase/sdk";\n`
       : "";
   const authHelpers = [
     "deriveSessionOriginCommitment",
@@ -541,7 +541,7 @@ export function generateScaffoldFiles({
   ].filter((name) => workflowSnippet.includes(`${name}(`));
   const authImportLine =
     authHelpers.length > 0
-      ? `import { ${authHelpers.join(", ")} } from "@muabase/headless-sdk/auth";\n`
+      ? `import { ${authHelpers.join(", ")} } from "@muabase/sdk/auth";\n`
       : "";
   const storageHelpers = [
     "uploadVerifiedBlob",
@@ -550,7 +550,7 @@ export function generateScaffoldFiles({
   ].filter((name) => workflowSnippet.includes(`${name}(`));
   const storageImportLine =
     storageHelpers.length > 0
-      ? `import { ${storageHelpers.join(", ")} } from "@muabase/headless-sdk/storage";\n`
+      ? `import { ${storageHelpers.join(", ")} } from "@muabase/sdk/storage";\n`
       : "";
   const mcpEntry = buildMcpEntry({ endpoint, transport, account, locale, mcpBinPath });
   const hasPublicSquareUi = Array.isArray(tpl.features) && tpl.features.includes("sites-public-square-ui");
@@ -571,7 +571,7 @@ export function generateScaffoldFiles({
         : {}),
     },
     dependencies: {
-      "@muabase/headless-sdk": "^1.0.0",
+      "@muabase/sdk": "^1.0.0",
       ...(hasPublicSquareUi ? { react: "^19.1.0", "react-dom": "^19.1.0" } : {}),
     },
     ...(hasPublicSquareUi
@@ -698,7 +698,7 @@ This app runs directly on **Muabase** (VeriTrie Wasm-in-Database on \`psibase\`)
   - 64-hex-char SHA-256 digests with zero beneficiary PII on-chain.
 `,
 
-    "src/client.ts": `import { createMuabaseClient } from "@muabase/headless-sdk";
+    "src/client.ts": `import { createMuabaseClient } from "@muabase/sdk";
 
 export const muabase = createMuabaseClient({
   endpoint: process.env.NEXT_PUBLIC_MUABASE_RPC_URL || "${endpoint}",

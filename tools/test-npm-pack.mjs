@@ -169,10 +169,10 @@ test("GIVEN @muabase/mcp packed via npm pack WHEN extracted outside the repo THE
   }
 });
 
-test("GIVEN @muabase/headless-sdk built and packed via npm pack WHEN imported outside the repo THEN core ESM exports work cleanly", async (t) => {
-  const sdkDir = resolve("sdk/headless-sdk");
+test("GIVEN @muabase/sdk built and packed via npm pack WHEN imported outside the repo THEN core ESM exports work cleanly", async (t) => {
+  const sdkDir = resolve("sdk/ts");
   if (!existsSync(join(sdkDir, "node_modules", ".bin", "tsc"))) {
-    t.skip("sdk/headless-sdk devDependencies not installed in this environment");
+    t.skip("sdk/ts devDependencies not installed in this environment");
     return;
   }
 

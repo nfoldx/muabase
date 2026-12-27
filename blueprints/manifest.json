@@ -149,7 +149,7 @@
       "features": [],
       "quickstartPath": null,
       "hasActionJson": false,
-      "description": "Clean TypeScript starter wired directly to psinode, @muabase/headless-sdk, .mcp.json, and AGENTS.md."
+      "description": "Clean TypeScript starter wired directly to psinode, @muabase/sdk, .mcp.json, and AGENTS.md."
     }
   ]
 }

@@ -4,7 +4,7 @@
 **Canonical Wasm Services:** `creds`, `staged-tx`, `netting`, `payrails`, `producers`  
 **Regulatory & Fiqh Alignment:** `compliance.md` Invariant 9 (*Tamlik* 100%, Zero-PII *Satr*, Dual-Witness *Bayyinah*, Verified *Qabd*), `doc/REGULATORY_THESIS.md` (Software-as-Free-Speech + Continuous Prudential Proof across `SELF_CUSTODY`, `SHURA_CO_CUSTODY`, and `WADIAH_TRUST`), and OFAC GL 6 Personal Remittance.
 
-> **Prefer a 30-Second TypeScript Starter?** Generate a ready-to-run corridor project (with `@muabase/headless-sdk`, `IntentPreview`, and invariant tests pre-wired):
+> **Prefer a 30-Second TypeScript Starter?** Generate a ready-to-run corridor project (with `@muabase/sdk`, `IntentPreview`, and invariant tests pre-wired):
 > ```bash
 > npx @muabase/cli init my-corridor --template humanitarian
 > ```
@@ -13,7 +13,7 @@
 
 ## 1. Architecture & Data Flow
 
-Plaintext beneficiary PII **never** enters `psinode`. The donor or field coordinator seals PII off-chain inside a selective-disclosure envelope (`sdk/headless-sdk/src/privacy.ts` or `rust/muabase_core`), commits only the 32-byte salted SHA-256 hash on-chain, gathers `>= 2` accredited verifier signatures plus an independent *Qabd* receipt (`confirmQabdReceipt`), surfaces an explicit `IntentPreview` (`muabase.intent.v1`) bound via `intent_hash`, executes a zero-fee `ZAKAT_TAMLIK_100` settlement split, and exports an offline-verifiable `veritrie.state_proof.v1` inclusion proof + `compliance.md` evidence pack.
+Plaintext beneficiary PII **never** enters `psinode`. The donor or field coordinator seals PII off-chain inside a selective-disclosure envelope (`sdk/ts/src/privacy.ts` or `rust/muabase_core`), commits only the 32-byte salted SHA-256 hash on-chain, gathers `>= 2` accredited verifier signatures plus an independent *Qabd* receipt (`confirmQabdReceipt`), surfaces an explicit `IntentPreview` (`muabase.intent.v1`) bound via `intent_hash`, executes a zero-fee `ZAKAT_TAMLIK_100` settlement split, and exports an offline-verifiable `veritrie.state_proof.v1` inclusion proof + `compliance.md` evidence pack.
 
 ```mermaid
 sequenceDiagram
@@ -121,14 +121,14 @@ psibase -a http://127.0.0.1:8080 push corridor-setup.json -s <PRODUCER_KEY_PEM> 
 
 ## 4. Step 3 — Protect Beneficiary PII via Selective Disclosure
 
-Seal beneficiary PII off-chain with `@muabase/headless-sdk` (`sdk/headless-sdk/src/privacy.ts`). Only `envelope.commitmentHex` (a 32-byte salted SHA-256 digest) is written on-chain; auditors or field partners with a `ViewKeyGrant` open the encrypted envelope locally:
+Seal beneficiary PII off-chain with `@muabase/sdk` (`sdk/ts/src/privacy.ts`). Only `envelope.commitmentHex` (a 32-byte salted SHA-256 digest) is written on-chain; auditors or field partners with a `ViewKeyGrant` open the encrypted envelope locally:
 
 ```ts
 import {
   sealSelectiveDisclosureEnvelope,
   openSelectiveDisclosureEnvelope,
   assertValidSha256Commitment,
-} from "@muabase/headless-sdk";
+} from "@muabase/sdk";
 
 const auditorViewSecret = crypto.getRandomValues(new Uint8Array(32));
 const beneficiaryPii = JSON.stringify({
@@ -149,16 +149,16 @@ const commitmentHash = assertValidSha256Commitment(envelope.commitmentHex);
 // 3. Selective disclosure: only holders of an authorized view key can open & verify preimage
 const disclosed = await openSelectiveDisclosureEnvelope(envelope, "auditor-1", auditorViewSecret);
 
-// 4. Optional: persist the encrypted KYC envelope off-chain to S3/R2 via @muabase/headless-sdk/storage
+// 4. Optional: persist the encrypted KYC envelope off-chain to S3/R2 via @muabase/sdk/storage
 //    using uploadEncryptedBlob (object store sees ciphertext only; on-chain gets only commitmentHex),
 //    anchor production checkpoints to transparency_log, and emit zero-PII EmailDispatchEnvelope receipts via mua-edge.
 ```
 
-> **TypeScript SDK Equivalent (`@muabase/headless-sdk`) & Field-Worker Onboarding:**  
+> **TypeScript SDK Equivalent (`@muabase/sdk`) & Field-Worker Onboarding:**  
 > Donors and field workers can onboard via OAuth-to-Passkey (`migrateOAuthAccount`) with sponsored gasless transactions (`client.creds.enableGaslessActions`), propose the attestation via `staged-tx`, build the `IntentPreview`, and dispatch `ZAKAT_TAMLIK_100` directly through `payrails`:
 >
 > ```ts
-> import { createMuabaseClient } from '@muabase/headless-sdk';
+> import { createMuabaseClient } from '@muabase/sdk';
 >
 > const client = createMuabaseClient({ endpoint: 'http://localhost:8080', account: 'donor-ali' });
 >
@@ -386,5 +386,5 @@ cp corridor-proof.json corridor-anchor.json evidence-pack/
 
 ## 9. Planned / RFC
 
-- **Passkey Onboarding & Native `verify-sig` Consolidation:** `@muabase/headless-sdk/auth` (`migrateOAuthAccount`) already registers hardware NIST P-256 WebAuthn passkeys into `auth-delg::registerPasskey` (backed by `rust/muabase_core` SPKI parsing and `PasskeyAuth.hpp`). Full native FIDO2 `authenticatorData || SHA256(clientDataJSON)` verification inside every standalone `verify-sig` system path continues to be consolidated across releases.
+- **Passkey Onboarding & Native `verify-sig` Consolidation:** `@muabase/sdk/auth` (`migrateOAuthAccount`) already registers hardware NIST P-256 WebAuthn passkeys into `auth-delg::registerPasskey` (backed by `rust/muabase_core` SPKI parsing and `PasskeyAuth.hpp`). Full native FIDO2 `authenticatorData || SHA256(clientDataJSON)` verification inside every standalone `verify-sig` system path continues to be consolidated across releases.
 - **Native Server-Side SSE Streaming:** `psinode` serves GraphQL over HTTP and WebSockets via `wsauth`; `useMuabaseTable` prefers live push and falls back cleanly to polling when an external SSE gateway is not deployed.

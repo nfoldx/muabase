@@ -6,7 +6,7 @@ on:
       - "v*"
   pull_request:
     paths:
-      - "sdk/headless-sdk/**"
+      - "sdk/ts/**"
       - "tools/**"
       - "llms.txt"
       - ".agents/skills/**"
@@ -35,20 +35,20 @@ jobs:
           node-version: "22"
           registry-url: "https://registry.npmjs.org"
 
-      - name: Install & test @muabase/headless-sdk
-        working-directory: sdk/headless-sdk
+      - name: Install & test @muabase/sdk
+        working-directory: sdk/ts
         run: |
           npm install --no-audit --no-fund
           npm run typecheck
           npm test
 
-      - name: Verify isolated npm tarballs (@muabase/cli, @muabase/mcp, @muabase/headless-sdk)
+      - name: Verify isolated npm tarballs (@muabase/cli, @muabase/mcp, @muabase/sdk)
         run: node --test tools/test-npm-pack.mjs
 
       - name: Dry-run npm publish
         if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.dry_run)
         run: |
-          for pkg in sdk/headless-sdk tools/muabase-mcp tools/muabase-cli; do
+          for pkg in sdk/ts tools/muabase-mcp tools/muabase-cli; do
             echo "=== Dry-run publish: ${pkg} ==="
             (cd "${pkg}" && npm run build && npm publish --access public --dry-run)
           done
@@ -62,7 +62,7 @@ jobs:
             echo "NPM_TOKEN secret is not set" >&2
             exit 1
           fi
-          for pkg in sdk/headless-sdk tools/muabase-mcp tools/muabase-cli; do
+          for pkg in sdk/ts tools/muabase-mcp tools/muabase-cli; do
             echo "=== Publishing: ${pkg} ==="
             (cd "${pkg}" && npm run build && npm publish --access public --provenance)
           done

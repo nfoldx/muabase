@@ -25,7 +25,7 @@ Muabase takes a third path grounded in **Hanafi-Maturidi epistemology** (*Ḥaw�
 ### Pillar I — Epistemic Hygiene (*Ḥawāss*, *Khabar*, *ʿAql*) & The Concentric Core–Witness–Edge Boundary
 
 Sound institutional and personal judgment rests on three calibrated channels of knowledge:
-- **Unmanipulated Perception (*Ḥawāss*):** Frontends and signing consoles (`sites` + `@muabase/headless-sdk`) must surface truthful, legible state—never dark patterns, hidden fee sliders, or synthetic engagement feeds.
+- **Unmanipulated Perception (*Ḥawāss*):** Frontends and signing consoles (`sites` + `@muabase/sdk`) must surface truthful, legible state—never dark patterns, hidden fee sliders, or synthetic engagement feeds.
 - **Accredited, Recallable Testimony (*Khabar*):** Real-world facts outside deterministic arithmetic (physical condition, beneficiary eligibility, CPA reserve audits, Shariah contract review) enter the system through Circle-governed `domain_badge` credentials (`creds`), dual-witness *Bayyinah* (`staged-tx`), and evidence-gated binary recall (`groups`).
 - **Deterministic Mathematical Verification (*ʿAql*):** Consensus Wasm enforces arithmetic conservation, custody segregation, integer splits, and `veritrie.state_proof.v1` proofs so neither operators nor AI agents can quietly mutate financial invariants.
 
@@ -35,7 +35,7 @@ Muabase draws a strict **concentric Core–Witness–Edge boundary** so consensu
 |---|---|---|---|
 | **Verifiable Core** *(Deterministic State Invariants)* | On-chain Wasm + `VeriTrie` (`muabase_core`) | Mathematical custody & solvency rules, exact integer splits (`u128`/`u64`), 32-byte `intent_hash` & commitment receipts, badge/quorum checks | `custody`, `payrails`, `lease`, `tokens`, `waqf`, `escrow`, `staged-tx` |
 | **Witness Layer** *(Accredited Human Testimony & Shura)* | Circle-governed consensus receipts | Domain competence badges (`humanitarian-verifier`, `cpa-auditor`, `shariah-reviewer`, `rwa-appraiser`, `amanah-custodian`), 2-of-3 *Tahkim* rulings, binary recall | `creds`, `groups`, `claims`, `evals` (artifact digests only) |
-| **Private Edge** *(Private & Off-Chain Compute)* | Client devices, selective-disclosure envelopes, off-chain workers | Plaintext KYC/PII, physical appraisals, brokerage PDFs, WebRTC media calls, high-throughput scoring/BI | `sdk/headless-sdk/src/privacy.ts` (`AES-256-GCM`), off-chain Postgres/DuckDB BI |
+| **Private Edge** *(Private & Off-Chain Compute)* | Client devices, selective-disclosure envelopes, off-chain workers | Plaintext KYC/PII, physical appraisals, brokerage PDFs, WebRTC media calls, high-throughput scoring/BI | `sdk/ts/src/privacy.ts` (`AES-256-GCM`), off-chain Postgres/DuckDB BI |
 
 ```mermaid
 flowchart LR

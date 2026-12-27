@@ -20,7 +20,7 @@ import {
     SheetHeader,
     SheetTitle,
 } from "@shared/shadcn/ui/sheet";
-import type { TerminologyLocale } from "@muabase/headless-sdk/types";
+import type { TerminologyLocale } from "@muabase/sdk/types";
 
 import type {
     IntentCustodyMode,

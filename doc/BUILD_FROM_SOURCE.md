@@ -24,7 +24,7 @@ ctest --test-dir build-native --output-on-failure
   - Clang 16+, CMake 3.22+, Ninja (or Make 4.3+), Boost, ICU, OpenSSL, binaryen, and `WASI_SDK_PREFIX` (wasi-sdk 29)
   - Rust 1.98.0 with `wasm32-wasip1` and `wasm32-unknown-unknown` targets
   - Node.js 24+, Yarn 4+
-  - *(Note: `@muabase/headless-sdk` lives in `sdk/headless-sdk` in this workspace.)*
+  - *(Note: `@muabase/sdk` lives in `sdk/ts` in this workspace.)*
 
 ### Compilation
 ```sh

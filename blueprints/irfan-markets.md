@@ -1,6 +1,6 @@
 # Reference App: Principal-Protected Forecasting & Research Bounties
 
-> **Zero-Middleware Architecture.** Prediction markets usually force participants into zero-sum gambling against a counterparty or lose regulator trust over custody risk. With `@muabase/headless-sdk`, you can launch positive-sum forecasting and R&D calibration pools where **100% of participant principal remains protected in segregated `custody`**, continuous `u128` yield streams fund merit-based research bounties, `evals` aggregates conviction over immutable **artifact hashes only** (never scoring humans), and independent **badged witnesses** resolve outcomes cleanly.
+> **Zero-Middleware Architecture.** Prediction markets usually force participants into zero-sum gambling against a counterparty or lose regulator trust over custody risk. With `@muabase/sdk`, you can launch positive-sum forecasting and R&D calibration pools where **100% of participant principal remains protected in segregated `custody`**, continuous `u128` yield streams fund merit-based research bounties, `evals` aggregates conviction over immutable **artifact hashes only** (never scoring humans), and independent **badged witnesses** resolve outcomes cleanly.
 
 ---
 
@@ -31,7 +31,7 @@ npx @muabase/cli dev
 Or install the Headless SDK directly into your frontend:
 
 ```bash
-npm install @muabase/headless-sdk
+npm install @muabase/sdk
 ```
 
 ```ts
@@ -41,7 +41,7 @@ import {
   createMuabaseClient,
   fingerprintArtifact,
   type MuabaseClient,
-} from '@muabase/headless-sdk';
+} from '@muabase/sdk';
 
 export const client = createMuabaseClient({
   endpoint: process.env.NEXT_PUBLIC_PSIBASE_RPC_URL || 'http://localhost:8080',
@@ -175,7 +175,7 @@ export const forecast = createForecastingRecipe(client, {
 Verify researchers through Google or GitHub OAuth, mint an off-chain identity commitment paired with a **WebAuthn passkey** (`auth-delg`) and `"forecaster"` badge (`creds`), and sponsor ballot submissions so analysts never hold gas tokens:
 
 ```ts
-import { OIDC_ISSUERS, migrateOAuthAccount } from '@muabase/headless-sdk/auth';
+import { OIDC_ISSUERS, migrateOAuthAccount } from '@muabase/sdk/auth';
 import { client } from './lib/forecasting';
 
 await migrateOAuthAccount(client, {
@@ -262,7 +262,7 @@ const position = await forecast.lockPrincipalPosition({
 Analysts submit pairwise preference ballots tied to their research memo SHA-256 digest (`recordConvictionVote`), compute deterministic Condorcet winners (`finalizeMarketRanking`), and subscribe your React UI to `evals`:
 
 ```ts
-import { computeSha256Hex, useMuabaseTable, type MuabaseClient } from '@muabase/headless-sdk';
+import { computeSha256Hex, useMuabaseTable, type MuabaseClient } from '@muabase/sdk';
 import { forecast } from './lib/forecasting';
 
 await forecast.recordConvictionVote({

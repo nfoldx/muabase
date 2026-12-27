@@ -328,7 +328,7 @@ export const TOOLS = [
   {
     name: "muabase_scaffold_app",
     description:
-      "Generate a complete, zero-middleware Muabase project (muabase.json, .mcp.json, AGENTS.md, typed @muabase/headless-sdk client, vertical workflow, and invariant test) in one call instead of reinventing backend infrastructure.",
+      "Generate a complete, zero-middleware Muabase project (muabase.json, .mcp.json, AGENTS.md, typed @muabase/sdk client, vertical workflow, and invariant test) in one call instead of reinventing backend infrastructure.",
     inputSchema: {
       type: "object",
       properties: {
@@ -474,7 +474,7 @@ export const PROMPTS = [
   {
     name: "build-muabase-app",
     description:
-      "Guided workflow for building a zero-middleware frontend or Wasm integration on Muabase using canonical slugs, @muabase/headless-sdk, IntentPreview, and hardcoded commercial invariants.",
+      "Guided workflow for building a zero-middleware frontend or Wasm integration on Muabase using canonical slugs, @muabase/sdk, IntentPreview, and hardcoded commercial invariants.",
     arguments: [
       {
         name: "vertical",

@@ -27,7 +27,7 @@ export const SdkGeneratorPage: React.FC = () => {
     > = {
         rental: {
             title: `P2P Rental & Governed 93%/4%/3% Split (${term("lease")})`,
-            code: `import { createMuabaseClient, previewIntent } from "@muabase/headless-sdk";
+            code: `import { createMuabaseClient, previewIntent } from "@muabase/sdk";
 
 // Connect directly to psinode VeriTrie Wasm DB (Zero Backend Middleware)
 export const client = createMuabaseClient({
@@ -107,7 +107,7 @@ await client.payrails.generateSplitIntent({
         },
         dining: {
             title: `Verified Dining Receipt & Condorcet Tournament (${term("evidence_gate")} + ${term("evals")})`,
-            code: `import { createMuabaseClient } from "@muabase/headless-sdk";
+            code: `import { createMuabaseClient } from "@muabase/sdk";
 
 export const client = createMuabaseClient({
   endpoint: "${endpoint}",
@@ -134,7 +134,7 @@ await client.evals.recordPairwiseVote({
         },
         coop: {
             title: `Real Estate & Solar Co-Op Yield Stream & Netting (${term("principal_lock")})`,
-            code: `import { createMuabaseClient } from "@muabase/headless-sdk";
+            code: `import { createMuabaseClient } from "@muabase/sdk";
 
 export const client = createMuabaseClient({
   endpoint: "${endpoint}",
@@ -160,7 +160,7 @@ await client.netting.executeBilateralNetting({
         },
         humanitarian: {
             title: `Zero-Fee Zakat Tamlik 100% Corridor (${term("zakat_tamlik")} + ${term("asnaf_gate")})`,
-            code: `import { createMuabaseClient } from "@muabase/headless-sdk";
+            code: `import { createMuabaseClient } from "@muabase/sdk";
 
 export const client = createMuabaseClient({
   endpoint: "${endpoint}",
@@ -215,7 +215,7 @@ await client.payrails.createZakatRemittanceSplit({
         reactive: {
             title: "SpacetimeDB-Style Reactive Table Hook (useMuabaseTable)",
             code: `import React from "react";
-import { createMuabaseClient, useMuabaseTable } from "@muabase/headless-sdk";
+import { createMuabaseClient, useMuabaseTable } from "@muabase/sdk";
 
 const client = createMuabaseClient({
   endpoint: "${endpoint}",
@@ -261,7 +261,7 @@ export function LiveLeasesFeed() {
                     <p className="text-muted-foreground text-xs">
                         Generate zero-middleware{" "}
                         <code className="text-foreground">
-                            @muabase/headless-sdk
+                            @muabase/sdk
                         </code>{" "}
                         TypeScript snippets and inspect all {CANONICAL_TERMINOLOGY.length}{" "}
                         canonical dual-locale terminology mappings.
@@ -354,7 +354,7 @@ export function LiveLeasesFeed() {
                             <CardTitle className="flex items-center gap-2 text-base">
                                 <Layers className="h-4 w-4 text-amber-400" />
                                 Dual-Locale Terminology Dictionary (
-                                <code>@muabase/headless-sdk/i18n</code>)
+                                <code>@muabase/sdk/i18n</code>)
                             </CardTitle>
                             <CardDescription className="text-xs">
                                 Institutional and Muamalat terms are

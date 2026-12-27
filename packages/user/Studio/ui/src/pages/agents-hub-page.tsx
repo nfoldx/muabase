@@ -15,7 +15,7 @@ import {
 
 import {
     assertZakatTamlikSplitInvariant,
-} from "@muabase/headless-sdk";
+} from "@muabase/sdk";
 import { Badge } from "@shared/shadcn/ui/badge";
 import { Button } from "@shared/shadcn/ui/button";
 import {
@@ -543,7 +543,7 @@ export const AgentsHubPage: React.FC = () => {
                             version: "muabase.live_sql.v1",
                             service: String(args.service || "custody"),
                             sql: String(args.sql || ""),
-                            note: "Live SQL queries evaluate public tables or #[view] outputs with zero SQL RLS via @muabase/mcp muabase_query_sql or @muabase/headless-sdk client.querySql().",
+                            note: "Live SQL queries evaluate public tables or #[view] outputs with zero SQL RLS via @muabase/mcp muabase_query_sql or @muabase/sdk client.querySql().",
                         },
                         null,
                         2,

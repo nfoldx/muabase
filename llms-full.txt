@@ -40,40 +40,40 @@
   - `blueprints/waqf-masjid-treasury.md` — Programmable Waqf & Public Square Treasury OS (`waqf`)
   - `blueprints/escrow-tahkim.md` — Commercial Milestone Escrow + 2-of-3 Tahkim Arbitration (`escrow`)
   - `blueprints/amanah-cooperative.md` — Amanah Full-Reserve Custody & Shura Co-Custody Cooperative (`amanah`)
-- **Part 6: `@muabase/headless-sdk` Public API & Service Clients** (33 files, `--section sdk`)
-  - `sdk/headless-sdk/src/auth.ts`
-  - `sdk/headless-sdk/src/client.ts`
-  - `sdk/headless-sdk/src/core.ts`
-  - `sdk/headless-sdk/src/guards.ts`
-  - `sdk/headless-sdk/src/i18n.ts`
-  - `sdk/headless-sdk/src/index.ts`
-  - `sdk/headless-sdk/src/intent.ts`
-  - `sdk/headless-sdk/src/merkle.ts`
-  - `sdk/headless-sdk/src/privacy.ts`
-  - `sdk/headless-sdk/src/sql.ts`
-  - `sdk/headless-sdk/src/storage.ts`
-  - `sdk/headless-sdk/src/stream.ts`
-  - `sdk/headless-sdk/src/transport.ts`
-  - `sdk/headless-sdk/src/types.ts`
-  - `sdk/headless-sdk/src/services/auth-delg.ts`
-  - `sdk/headless-sdk/src/services/claims.ts`
-  - `sdk/headless-sdk/src/services/creds.ts`
-  - `sdk/headless-sdk/src/services/custody.ts`
-  - `sdk/headless-sdk/src/services/escrow.ts`
-  - `sdk/headless-sdk/src/services/evals.ts`
-  - `sdk/headless-sdk/src/services/groups.ts`
-  - `sdk/headless-sdk/src/services/index.ts`
-  - `sdk/headless-sdk/src/services/lease.ts`
-  - `sdk/headless-sdk/src/services/netting.ts`
-  - `sdk/headless-sdk/src/services/payrails.ts`
-  - `sdk/headless-sdk/src/services/riskpool.ts`
-  - `sdk/headless-sdk/src/services/slugs.ts`
-  - `sdk/headless-sdk/src/services/staged-tx.ts`
-  - `sdk/headless-sdk/src/services/tokens.ts`
-  - `sdk/headless-sdk/src/services/waqf.ts`
-  - `sdk/headless-sdk/src/services/yields.ts`
-  - `sdk/headless-sdk/src/react/useMuabaseSql.ts`
-  - `sdk/headless-sdk/src/react/useMuabaseTable.ts`
+- **Part 6: `@muabase/sdk` Public API & Service Clients** (33 files, `--section sdk`)
+  - `sdk/ts/src/auth.ts`
+  - `sdk/ts/src/client.ts`
+  - `sdk/ts/src/core.ts`
+  - `sdk/ts/src/guards.ts`
+  - `sdk/ts/src/i18n.ts`
+  - `sdk/ts/src/index.ts`
+  - `sdk/ts/src/intent.ts`
+  - `sdk/ts/src/merkle.ts`
+  - `sdk/ts/src/privacy.ts`
+  - `sdk/ts/src/sql.ts`
+  - `sdk/ts/src/storage.ts`
+  - `sdk/ts/src/stream.ts`
+  - `sdk/ts/src/transport.ts`
+  - `sdk/ts/src/types.ts`
+  - `sdk/ts/src/services/auth-delg.ts`
+  - `sdk/ts/src/services/claims.ts`
+  - `sdk/ts/src/services/creds.ts`
+  - `sdk/ts/src/services/custody.ts`
+  - `sdk/ts/src/services/escrow.ts`
+  - `sdk/ts/src/services/evals.ts`
+  - `sdk/ts/src/services/groups.ts`
+  - `sdk/ts/src/services/index.ts`
+  - `sdk/ts/src/services/lease.ts`
+  - `sdk/ts/src/services/netting.ts`
+  - `sdk/ts/src/services/payrails.ts`
+  - `sdk/ts/src/services/riskpool.ts`
+  - `sdk/ts/src/services/slugs.ts`
+  - `sdk/ts/src/services/staged-tx.ts`
+  - `sdk/ts/src/services/tokens.ts`
+  - `sdk/ts/src/services/waqf.ts`
+  - `sdk/ts/src/services/yields.ts`
+  - `sdk/ts/src/react/useMuabaseSql.ts`
+  - `sdk/ts/src/react/useMuabaseTable.ts`
 - **Part 7: Core Engine Interfaces (`veritrie` C++20 Headers & `muabase_core` Rust)** (28 files, `--section core`)
   - `../veritrie/include/veritrie/chunked_merkle.hpp`
   - `../veritrie/include/veritrie/cow_art.hpp`
@@ -111,7 +111,7 @@
 | Storage & Merkle Engine (Rust) | `nfoldx/veritrie` | DWAL, `CowArt`, `PinnedStatePool`, `live_sql` (`muabase.live_sql.v1`), `veritrie.state_proof.v1` SHA-256 proofs, `--mode dev|anchored|witnessed|federated` |
 | Core Rust Invariants | `rust/muabase_core/` | Shared validation, attestation, triage, Schulze Condorcet, privacy commitments, `#[view]` & zero-RLS live SQL gates, WebAuthn P-256 |
 | In-Process Test Harness | `rust/muabase_test/` | Atomic rollback `TestContext`, private table & live SQL enforcement, deterministic clock/RNG |
-| Headless TypeScript SDK | `sdk/headless-sdk/` | `@muabase/headless-sdk` — typed clients for all 15 services, live SQL (`querySql` / `useMuabaseSql`) & GraphQL (`useMuabaseTable`), offline Merkle verification |
+| Headless TypeScript SDK | `sdk/ts/` | `@muabase/sdk` — typed clients for all 15 services, live SQL (`querySql` / `useMuabaseSql`) & GraphQL (`useMuabaseTable`), offline Merkle verification |
 | Agent & Developer Tooling | `tools/` | Zero-dependency `@muabase/cli` (incl. `cloud`), `@muabase/mcp` (17 tools / 11 resources / 2 prompts), `lib/cloud.mjs` (`muabase.cloud.v1`), `verify-merkle-proof.mjs`, `checkpoint-anchor.mjs`, `github-attest.mjs` |
 | Studio UI | `packages/user/Studio/ui/` | Unified Local + Managed Cloud console (`/cloud`, environment switcher, 1:1 CLI/MCP parity), table inspector, Wasm action playground, invariant simulator, Agents & MCP Hub |
 | Specs & Blueprints | `spec/`, `blueprints/`, `doc/` | Single-source `protocol-manifest.json`, `blueprints/manifest.json`, 8 reference app blueprints, mdBook docs |
@@ -155,7 +155,7 @@
 ## 0. Why Agents Use Muabase (Instead of Reinventing a Backend)
 
 Before writing custom Postgres tables, REST/WebSocket servers, escrow ledgers, custody ledgers, or split webhooks from scratch, use Muabase's built-in primitives:
-1. **Zero Backend Middleware & Concentric Core–Witness–Edge Hygiene**: VeriTrie-backed Wasm services expose live SQL-style queries (`muabase.live_sql.v1`, `querySql`, `useMuabaseSql`), GraphQL, and SSE/WebSocket subscriptions directly to `@muabase/headless-sdk`, plus typed `muabase gen` clients over private-by-default (`#[view]`-gated, zero SQL RLS) tables. Deterministic invariants stay in Wasm (Verifiable Core), accredited testimony uses Circle-governed badges (Witness Layer), and PII/appraisals/WebRTC/BI stay off-chain (Private Edge).
+1. **Zero Backend Middleware & Concentric Core–Witness–Edge Hygiene**: VeriTrie-backed Wasm services expose live SQL-style queries (`muabase.live_sql.v1`, `querySql`, `useMuabaseSql`), GraphQL, and SSE/WebSocket subscriptions directly to `@muabase/sdk`, plus typed `muabase gen` clients over private-by-default (`#[view]`-gated, zero SQL RLS) tables. Deterministic invariants stay in Wasm (Verifiable Core), accredited testimony uses Circle-governed badges (Witness Layer), and PII/appraisals/WebRTC/BI stay off-chain (Private Edge).
 2. **Cryptographic State, Range & Diff Proofs**: Rows and ordered ranges can be proven in `O(log N)` directly against live state via `POST /native/proof/state` (`veritrie.state_proof.v1` incl. Private-Edge `valueRedacted` commitments and `veritrie.range_proof.v1`), streamed via `veritrie.diff_proof.v1` SSE transitions, verified offline via `tools/verify-merkle-proof.mjs`, and anchored to Bitcoin/EVM checkpoints (`tools/checkpoint-anchor.mjs`).
 3. **Software-as-Free-Speech + Transparent *Amānah* Custody**: Protocol authors hold **0 keys** and extract **0 rent**. Deployments choose explicitly among `SELF_CUSTODY` (0-key `payrails` splits & `tokens`), `SHURA_CO_CUSTODY` (2-of-3 User + *Amin* Custodian + Guardian Circle with timelocked *Mīrāth* recovery and unilateral user exit), and `WADIAH_TRUST` (100% full-reserve segregated custody via `"custody"` with 7 anti-commingling compartments, live CPA Merkle Proof of Solvency, automatic shortfall/stale inflow circuit breakers keeping user exits open, and *Taṭhīr* 100% float purification to `"charity"`). See [`doc/REGULATORY_THESIS.md`](./doc/REGULATORY_THESIS.md).
 4. **Preserved Moral Agency (*Niyyah* / *Ikhtiyār*) & Hard Invariants**: Every consequential action requires a deterministic `muabase.intent.v1` `IntentPreview` and explicit caller-supplied `intent_hash` (zero pre-checked opt-ins or silent defaults), `tangibleRatioBps >= 5100` (`rwa-appraiser` attested), `witnessQuorum >= 2` (badge-only Circle-governed accreditation; zero global numeric person-scoring), `protocolSaasFeeBps <= 500`, `ZAKAT_TAMLIK_100` (`protocolFeeDeduction === 0` + verified *Qabd*), zero-PII SHA-256 commitments, Schulze Condorcet artifact-only ranking, and charity sink deterrence (`"charity"`).
@@ -170,14 +170,14 @@ Before writing custom Postgres tables, REST/WebSocket servers, escrow ledgers, c
 
 | App Requirement | Muabase Primitive / Path | Scope & Non-Goals |
 | :--- | :--- | :--- |
-| **OAuth / Social Sign-In (Google, Apple, Supabase Auth)** | `@muabase/headless-sdk/auth` (`migrateOAuthAccount` / `buildOAuthToPasskeyMigrationPlan`) + `"auth-delg"` (`registerPasskey`) + `"creds"` (`enableGaslessActions`) | Verifies OIDC JWTs via WebCrypto (`RS256`/`ES256`), hashes `sub` off-PII, and registers synced P-256 passkeys with gasless sponsorship. |
+| **OAuth / Social Sign-In (Google, Apple, Supabase Auth)** | `@muabase/sdk/auth` (`migrateOAuthAccount` / `buildOAuthToPasskeyMigrationPlan`) + `"auth-delg"` (`registerPasskey`) + `"creds"` (`enableGaslessActions`) | Verifies OIDC JWTs via WebCrypto (`RS256`/`ES256`), hashes `sub` off-PII, and registers synced P-256 passkeys with gasless sponsorship. |
 | **Permissions & Row-Level Access (Zero SQL RLS)** | `"groups"` (`createGroup`, 3–7 peer `createCircle`, `bindAuthPolicy`) + `"creds"` `domain_badge` + private-by-default `#[table]` / `#[view]` | Eliminates per-table SQL RLS policy sprawl (`CREATE POLICY` / `SECURITY DEFINER`); direct SQL/GraphQL reads on private tables fail `403`, scoping per-caller reads inside Rust `#[view]`s. |
 | **Live SQL-Style & Realtime Subscriptions** | `muabase.live_sql.v1` (`client.querySql`, `useMuabaseSql`, `muabase sql`, `muabase_query_sql`) + GraphQL + SSE/WebSocket (`useMuabaseTable`) | Bounded read-only `SELECT` / `INNER JOIN` over `public` tables & caller-scoped `#[view]`s with reactive updates straight from `VeriTrie`. |
 | **Photos, Blobs & Private Metadata** | Private Edge CDN/object storage + `computeSha256Hex` Verifiable Core commitments + `privacy.ts` AES-256-GCM envelopes | Keep heavy image/video bytes in CDN/R2/S3 (Private Edge); store only 32-byte commitments on-chain. |
 | **Payments, Splits & Verifiable Rankings** | `"lease"`, `"payrails"` (`COMMERCIAL_93_4_3` `<= 500 bps`), `"evals"` (Condorcet over 32-byte digests), `"escrow"`, `"custody"` | Adopt incrementally (verifiable sidecar alongside Postgres) or greenfield (`psinode --mode anchor` / `bft`). |
 | **Non-Goals (Keep Existing Stack)** | Keep AWS IoT telemetry, arbitrary relational/OLAP SQL & vector/spatial warehousing (`Postgres`/`PostGIS`/`pgvector`/`DuckDB`), or raw media transcoding off-chain | Muabase owns the live transactional system of record (bounded live SQL/GraphQL, Wasm invariants, custody, verifiable proofs)—defer bulk BI/vector warehousing to Private Edge replicas. |
 
-> **Horizontal Primitives, Zero Vertical Lock-In:** `@muabase/headless-sdk` provides general horizontal helpers (`fingerprintArtifact`, `centsToQuantity`, `computeYieldSmoothingBand`, `computeGovernedCommercialSplitCents`, `client.groups.createBoundCircle`, `client.payrails.previewBountyPayoutSplit`, and camelCase `client.authDelg.*`) alongside all 15 canonical service namespaces. Bespoke apps compose their own thin domain modules over these primitives rather than importing fixed vertical SDK recipes.
+> **Horizontal Primitives, Zero Vertical Lock-In:** `@muabase/sdk` provides general horizontal helpers (`fingerprintArtifact`, `centsToQuantity`, `computeYieldSmoothingBand`, `computeGovernedCommercialSplitCents`, `client.groups.createBoundCircle`, `client.payrails.previewBountyPayoutSplit`, and camelCase `client.authDelg.*`) alongside all 15 canonical service namespaces. Bespoke apps compose their own thin domain modules over these primitives rather than importing fixed vertical SDK recipes.
 
 ---
 
@@ -247,7 +247,7 @@ When generating code, always adhere to these exact data scale and validation rul
 
 ## 3. Dual-Locale Terminology Disambiguation (30 Canonical Keys)
 
-**Crucial for AI Agents:** Institutional terms and Muamalat terms are **off-chain presentation labels** resolved in `@muabase/headless-sdk` and `spec/protocol-manifest.json`. They are **NOT** the names of Wasm services or API endpoints!
+**Crucial for AI Agents:** Institutional terms and Muamalat terms are **off-chain presentation labels** resolved in `@muabase/sdk` and `spec/protocol-manifest.json`. They are **NOT** the names of Wasm services or API endpoints!
 
 - ❌ **Incorrect:** `client.transact("ijarah", "rentItem", ...)` or `client.transact("zakat_vault", "sendZakat", ...)`
 - ✅ **Correct:** `client.lease.createLease(...)` or `client.payrails.createZakatRemittanceSplit(...)`
@@ -289,10 +289,10 @@ When generating code, always adhere to these exact data scale and validation rul
 
 ## 4. Standard Headless SDK & Service Patterns
 
-Always initialize `@muabase/headless-sdk` without backend middleware:
+Always initialize `@muabase/sdk` without backend middleware:
 
 ```typescript
-import { createMuabaseClient, useMuabaseTable } from '@muabase/headless-sdk';
+import { createMuabaseClient, useMuabaseTable } from '@muabase/sdk';
 
 export const client = createMuabaseClient({
   endpoint: process.env.NEXT_PUBLIC_PSIBASE_RPC_URL || 'http://localhost:8080',
@@ -464,10 +464,10 @@ Generate a `tsc --strict` TypeScript client with branded integer units (`Cents`,
 node tools/muabase-cli/bin/muabase.mjs gen ./service.abi.json --out ./src/generated --json
 ```
 
-### Pattern 8: Zero-PII OAuth / Supabase Auth -> Passkey Migration (`@muabase/headless-sdk/auth` + `"auth-delg"` + `"creds"`)
+### Pattern 8: Zero-PII OAuth / Supabase Auth -> Passkey Migration (`@muabase/sdk/auth` + `"auth-delg"` + `"creds"`)
 Reference Guide: `blueprints/beli-competitor.md`
 ```typescript
-import { migrateOAuthAccount } from "@muabase/headless-sdk/auth";
+import { migrateOAuthAccount } from "@muabase/sdk/auth";
 
 // One-call OIDC verification + auth-delg::registerPasskey + creds::issueDomainBadge
 // (Use buildOAuthToPasskeyMigrationPlan for manual pre-dispatch inspection)
@@ -565,7 +565,7 @@ node tools/generate-llms-full.mjs --bundle /tmp/muabase-llm-bundle
 
 ## Naming, Tooling & Engineering Craft
 
-- **One immutable protocol vocabulary; isolate presentation in client locale.** Keep the 15 canonical Wasm service slugs terse, English, and permanent across SDKs, docs, and tests (`tokens`, `lease`, `staged-tx`, `evals`, `claims`, `riskpool`, `payrails`, `netting`, `yields`, `auth-delg`, `creds`, `waqf`, `escrow`, `custody`, `groups`; `packages/user/Branding` remains solely an upstream host-name utility for `Homepage`/`Supervisor`/`Sites`). Reserve `"institutional"` vs. `"muamalat"` strictly for the off-chain presentation locale in `@muabase/headless-sdk` and `spec/protocol-manifest.json`—never split crates, SDK modules, or reference apps into persona silos ("institutional" vs. "non-institutional"); organize by architectural layer and capability tags instead.
+- **One immutable protocol vocabulary; isolate presentation in client locale.** Keep the 15 canonical Wasm service slugs terse, English, and permanent across SDKs, docs, and tests (`tokens`, `lease`, `staged-tx`, `evals`, `claims`, `riskpool`, `payrails`, `netting`, `yields`, `auth-delg`, `creds`, `waqf`, `escrow`, `custody`, `groups`; `packages/user/Branding` remains solely an upstream host-name utility for `Homepage`/`Supervisor`/`Sites`). Reserve `"institutional"` vs. `"muamalat"` strictly for the off-chain presentation locale in `@muabase/sdk` and `spec/protocol-manifest.json`—never split crates, SDK modules, or reference apps into persona silos ("institutional" vs. "non-institutional"); organize by architectural layer and capability tags instead.
 - **Pair probabilistic AI agents with deterministic, methodology-grounded validation.** Agent-facing interfaces—CLI commands, MCP tools, structured `--json` outputs, offline invariant validation, and `--dry-run` preflight checks—deserve the same rigor as human UIs. Because AI agents are probabilistic, they pair naturally with Muabase's deterministic verification boundary: rigorous *Fiqh al-Mu‘amalat* evidentiary and commercial methodologies enforce hard guarantees that neither prompts nor UIs can bypass.
 - **Zero runtime dependencies in core developer and agent tooling.** Core CLIs, MCP servers, and offline proof verifiers should run directly on standard Node.js without third-party dependency trees that rot, break offline workflows, or expand supply-chain risk.
 - **Fast deterministic verification and automated drift guards over manual checklists.** Prefer in-process rollback test harnesses (`muabase_test`), offline cryptographic proof checks, and automated tests that fail whenever docs, quickstarts, schemas, or slugs drift out of sync.
@@ -1511,7 +1511,7 @@ Extend an existing test, doc, or diagram when one covers the area; add a new one
       "features": [],
       "quickstartPath": null,
       "hasActionJson": false,
-      "description": "Clean TypeScript starter wired directly to psinode, @muabase/headless-sdk, .mcp.json, and AGENTS.md."
+      "description": "Clean TypeScript starter wired directly to psinode, @muabase/sdk, .mcp.json, and AGENTS.md."
     }
   ]
 }
@@ -1606,7 +1606,7 @@ flowchart LR
 
 ### 4.1 Pre-Flight Intent Preimage (`muabase.intent.v1`)
 
-Shared byte-for-byte between `rust/muabase_core/src/intent.rs`, `@muabase/headless-sdk/intent`, and `tools/lib/invariants.mjs`, clients serialize a 7-line UTF-8 preimage prior to signing `intent_hash = SHA-256(preimage)` (rejecting all-zero digests):
+Shared byte-for-byte between `rust/muabase_core/src/intent.rs`, `@muabase/sdk/intent`, and `tools/lib/invariants.mjs`, clients serialize a 7-line UTF-8 preimage prior to signing `intent_hash = SHA-256(preimage)` (rejecting all-zero digests):
 
 ```text
 muabase.intent.v1
@@ -1637,7 +1637,7 @@ Tables declared in `#[psibase::service_tables]` default to private (`IS_PUBLIC =
 
 ### 4.4 Live SQL Subscription Grammar & Zero-RLS Gate (`muabase.live_sql.v1`)
 
-Implemented in parallel across `libraries/veritrie/include/veritrie/live_sql.hpp`, `rust/muabase_core/src/sql.rs`, `@muabase/headless-sdk/sql`, and `tools/lib/live-sql.mjs`:
+Implemented in parallel across `libraries/veritrie/include/veritrie/live_sql.hpp`, `rust/muabase_core/src/sql.rs`, `@muabase/sdk/sql`, and `tools/lib/live-sql.mjs`:
 
 - **Bounded Read-Only Grammar:** Supports single-statement `SELECT` queries over explicitly `public` tables (with up to `MAX_LIVE_SQL_JOINS = 2` `INNER JOIN ... ON` clauses) or caller-scoped `#[view]` functions (`FROM viewName(arg1, ...)`), alongside `WHERE` (`=`, `!=`/`<>`, `<`, `<=`, `>`, `>=`, `BETWEEN`, `IN`, `IS NULL`/`IS NOT NULL`, `LIKE`, `AND`/`OR`/`NOT`), `ORDER BY`, `LIMIT`, `OFFSET`, and positional parameter bindings `` `$1` ``..`` `$N` ``.
 - **Safety & Determinism Rejections:** Rejects DML/DDL/DCL/RLS statements (`INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `CREATE`, `TRUNCATE`, `POLICY`, `GRANT`, `REVOKE`), multi-statement semicolons, `LEFT`/`RIGHT`/`FULL`/`CROSS` or unconditioned joins, and floating-point literals (`12.5`, `1e3`) across money and predicate paths.
@@ -1824,7 +1824,7 @@ Deterministic Wasm automates mechanical conservation, *shurut* caps, and Merkle 
 
 ## 3. Comprehensive Dual-Locale Terminology Dictionary (30 Canonical Keys)
 
-Muabase isolates presentation terminology in off-chain dictionaries (`@muabase/headless-sdk` and [`spec/protocol-manifest.json`](./spec/protocol-manifest.json)) while keeping all 15 Wasm service slugs neutral and permanent. The table below establishes all **30** canonical keys:
+Muabase isolates presentation terminology in off-chain dictionaries (`@muabase/sdk` and [`spec/protocol-manifest.json`](./spec/protocol-manifest.json)) while keeping all 15 Wasm service slugs neutral and permanent. The table below establishes all **30** canonical keys:
 
 | Canonical Key (`key`) | Institutional Primitive (`"institutional"`) | Jurisprudential Locale (`"muamalat"`) | Transliteration & Linguistic Root | Classical Legal Basis & AAOIFI Standard Citation | Underlying Wasm Service |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -2098,10 +2098,10 @@ Actions carry legal and moral weight only when grounded in conscious intention (
 
 ## 5. Developer Integration & Dual-Locale SDK Usage
 
-Applications resolve canonical terminology in `"institutional"` or `"muamalat"` mode from `@muabase/headless-sdk` and [`spec/protocol-manifest.json`](./spec/protocol-manifest.json) without extra on-chain RPC calls:
+Applications resolve canonical terminology in `"institutional"` or `"muamalat"` mode from `@muabase/sdk` and [`spec/protocol-manifest.json`](./spec/protocol-manifest.json) without extra on-chain RPC calls:
 
 ```typescript
-import { createMuabaseClient } from "@muabase/headless-sdk";
+import { createMuabaseClient } from "@muabase/sdk";
 import manifest from "./spec/protocol-manifest.json";
 
 const client = createMuabaseClient({
@@ -2196,7 +2196,7 @@ Muabase takes a third path grounded in **Hanafi-Maturidi epistemology** (*Ḥaw�
 ### Pillar I — Epistemic Hygiene (*Ḥawāss*, *Khabar*, *ʿAql*) & The Concentric Core–Witness–Edge Boundary
 
 Sound institutional and personal judgment rests on three calibrated channels of knowledge:
-- **Unmanipulated Perception (*Ḥawāss*):** Frontends and signing consoles (`sites` + `@muabase/headless-sdk`) must surface truthful, legible state—never dark patterns, hidden fee sliders, or synthetic engagement feeds.
+- **Unmanipulated Perception (*Ḥawāss*):** Frontends and signing consoles (`sites` + `@muabase/sdk`) must surface truthful, legible state—never dark patterns, hidden fee sliders, or synthetic engagement feeds.
 - **Accredited, Recallable Testimony (*Khabar*):** Real-world facts outside deterministic arithmetic (physical condition, beneficiary eligibility, CPA reserve audits, Shariah contract review) enter the system through Circle-governed `domain_badge` credentials (`creds`), dual-witness *Bayyinah* (`staged-tx`), and evidence-gated binary recall (`groups`).
 - **Deterministic Mathematical Verification (*ʿAql*):** Consensus Wasm enforces arithmetic conservation, custody segregation, integer splits, and `veritrie.state_proof.v1` proofs so neither operators nor AI agents can quietly mutate financial invariants.
 
@@ -2206,7 +2206,7 @@ Muabase draws a strict **concentric Core–Witness–Edge boundary** so consensu
 |---|---|---|---|
 | **Verifiable Core** *(Deterministic State Invariants)* | On-chain Wasm + `VeriTrie` (`muabase_core`) | Mathematical custody & solvency rules, exact integer splits (`u128`/`u64`), 32-byte `intent_hash` & commitment receipts, badge/quorum checks | `custody`, `payrails`, `lease`, `tokens`, `waqf`, `escrow`, `staged-tx` |
 | **Witness Layer** *(Accredited Human Testimony & Shura)* | Circle-governed consensus receipts | Domain competence badges (`humanitarian-verifier`, `cpa-auditor`, `shariah-reviewer`, `rwa-appraiser`, `amanah-custodian`), 2-of-3 *Tahkim* rulings, binary recall | `creds`, `groups`, `claims`, `evals` (artifact digests only) |
-| **Private Edge** *(Private & Off-Chain Compute)* | Client devices, selective-disclosure envelopes, off-chain workers | Plaintext KYC/PII, physical appraisals, brokerage PDFs, WebRTC media calls, high-throughput scoring/BI | `sdk/headless-sdk/src/privacy.ts` (`AES-256-GCM`), off-chain Postgres/DuckDB BI |
+| **Private Edge** *(Private & Off-Chain Compute)* | Client devices, selective-disclosure envelopes, off-chain workers | Plaintext KYC/PII, physical appraisals, brokerage PDFs, WebRTC media calls, high-throughput scoring/BI | `sdk/ts/src/privacy.ts` (`AES-256-GCM`), off-chain Postgres/DuckDB BI |
 
 ```mermaid
 flowchart LR
@@ -2811,7 +2811,7 @@ ctest --test-dir build-native --output-on-failure
   - Clang 16+, CMake 3.22+, Ninja (or Make 4.3+), Boost, ICU, OpenSSL, binaryen, and `WASI_SDK_PREFIX` (wasi-sdk 29)
   - Rust 1.98.0 with `wasm32-wasip1` and `wasm32-unknown-unknown` targets
   - Node.js 24+, Yarn 4+
-  - *(Note: `@muabase/headless-sdk` lives in `sdk/headless-sdk` in this workspace.)*
+  - *(Note: `@muabase/sdk` lives in `sdk/ts` in this workspace.)*
 
 ### Compilation
 ```sh
@@ -2901,7 +2901,7 @@ cargo test --manifest-path packages/system/Cargo.toml --lib \
   -p credentials -p staged-tx
 
 # 3. Headless TypeScript SDK typecheck & tests
-cd sdk/headless-sdk && npm run typecheck && npm test
+cd sdk/ts && npm run typecheck && npm test
 ```
 
 ### Testing Services In-Process (`muabase_test`)
@@ -2953,7 +2953,7 @@ For full C++/Wasm builds, see [`doc/BUILD_FROM_SOURCE.md`](doc/BUILD_FROM_SOURCE
 
 ## Reporting a Vulnerability
 
-Muabase implements deterministic financial, escrow, arbitration, and storage primitives (`veritrie`, `muabase_core`, Wasm system/user services, and `@muabase/headless-sdk`). Please **do not** report security vulnerabilities through public GitHub issues or pull requests.
+Muabase implements deterministic financial, escrow, arbitration, and storage primitives (`veritrie`, `muabase_core`, Wasm system/user services, and `@muabase/sdk`). Please **do not** report security vulnerabilities through public GitHub issues or pull requests.
 
 Instead, report vulnerabilities privately via **GitHub Security Advisories** ("Report a vulnerability" under the repository's **Security** tab).
 
@@ -2981,7 +2981,7 @@ Instead, report vulnerabilities privately via **GitHub Security Advisories** ("R
 
 ---
 name: muabase
-description: Build, query, and audit zero-middleware applications on Muabase (VeriTrie Wasm-in-Database OS on psibase). Use whenever writing @muabase/headless-sdk code, running live SQL-style queries (muabase.live_sql.v1 / useMuabaseSql) or GraphQL over VeriTrie tables, dispatching Wasm service actions, validating commercial/custody/intent invariants (93/4/3 governed splits, >= 5100 bps tangible floor, dual-witness SHA-256 gates, full-reserve custody solvency, muabase.intent.v1 previews), or translating between institutional and Fiqh al-Mu'amalat locales.
+description: Build, query, and audit zero-middleware applications on Muabase (VeriTrie Wasm-in-Database OS on psibase). Use whenever writing @muabase/sdk code, running live SQL-style queries (muabase.live_sql.v1 / useMuabaseSql) or GraphQL over VeriTrie tables, dispatching Wasm service actions, validating commercial/custody/intent invariants (93/4/3 governed splits, >= 5100 bps tangible floor, dual-witness SHA-256 gates, full-reserve custody solvency, muabase.intent.v1 previews), or translating between institutional and Fiqh al-Mu'amalat locales.
 ---
 
 # Muabase Core Agent Skill
@@ -3055,9 +3055,9 @@ When building any app, SDK helper, or UI on Muabase:
 - **(a) Wasm Invariant Boundary:** Push commercial, custodial, and privacy invariants into deterministic Wasm transitions within the concentric Core–Witness–Edge boundary (never UI-only policy).
 - **(b) `IntentPreview` & `intent_hash`:** Surface a deterministic pre-flight `IntentPreview` (`muabase.intent.v1`, separating *What the System Guarantees* from *What You Are Choosing*, exact integer flows, `custody_mode`, and `reversibility`) and pass an explicit caller-supplied `intent_hash` (`64-hex`) before every consequential signature.
 - **(c) Zero Dark Patterns or Human Ranking:** Never rank humans, never inject engagement feeds, pre-checked opt-ins (e.g., force explicit acceptance flags in `proposeExplicit` / `proposeDisbursement`), or silent financial defaults.
-- **(d) Automate Toil to Protect *Waqt* & *ʿAql*:** Let deterministic Wasm and `@muabase/headless-sdk` absorb mechanical accounting, Merkle proof sealing, *Taṭhīr* purification, and selective-disclosure cryptography so the user's time (*waqt*) and intellect (*ʿaql*) stay free for worship, stewardship, and real work.
+- **(d) Automate Toil to Protect *Waqt* & *ʿAql*:** Let deterministic Wasm and `@muabase/sdk` absorb mechanical accounting, Merkle proof sealing, *Taṭhīr* purification, and selective-disclosure cryptography so the user's time (*waqt*) and intellect (*ʿaql*) stay free for worship, stewardship, and real work.
 
-## 5. Standard `@muabase/headless-sdk` Pattern
+## 5. Standard `@muabase/sdk` Pattern
 
 Compose thin app-owned domain modules directly over the 15 canonical namespaces and general horizontal helpers (`fingerprintArtifact`, `centsToQuantity`, `computeYieldSmoothingBand`, `computeGovernedCommercialSplitCents`, `client.groups.createBoundCircle`, `client.payrails.previewBountyPayoutSplit`, and camelCase `client.authDelg.*`):
 
@@ -3068,7 +3068,7 @@ import {
   fingerprintArtifact,
   useMuabaseSql,
   useMuabaseTable,
-} from "@muabase/headless-sdk";
+} from "@muabase/sdk";
 
 export const client = createMuabaseClient({
   endpoint: process.env.NEXT_PUBLIC_PSIBASE_RPC_URL || "http://localhost:8080",
@@ -3085,7 +3085,7 @@ const digest = await fingerprintArtifact({ kind: "listing", slug: "cam-01" });
 const units = centsToQuantity(12_500); // { value: 1250000 }
 ```
 
-### Zero-PII OAuth / Supabase Auth Migration (`@muabase/headless-sdk/auth`)
+### Zero-PII OAuth / Supabase Auth Migration (`@muabase/sdk/auth`)
 Verify Google, Apple, or Supabase OIDC JWTs, bind a browser passkey in `"auth-delg"`, issue a recallable `"creds"` `domain_badge`, and seal PII off-chain via `migrateOAuthAccount` (or `buildOAuthToPasskeyMigrationPlan`). See `llms.txt` or `README.md` for the full snippet.
 
 For full reference, read `llms.txt` in the repository root.
@@ -3176,7 +3176,7 @@ See [`doc/AGENT_SETUP.md`](../../doc/AGENT_SETUP.md) for 1-command setup across 
 
 # Reference App: Zero-Middleware P2P Rental Marketplace
 
-> **Zero-Middleware Architecture.** You do not need Postgres, Redis, Express workers, or a custom Stripe Connect reconciliation backend to build a peer-to-peer rental marketplace (designer apparel, camera gear, robotics, or vehicles). Your React UI connects directly to a local or hosted Muabase node using `@muabase/headless-sdk`, where payouts, damage coverage, and late-fee routing are verified deterministically in Wasm.
+> **Zero-Middleware Architecture.** You do not need Postgres, Redis, Express workers, or a custom Stripe Connect reconciliation backend to build a peer-to-peer rental marketplace (designer apparel, camera gear, robotics, or vehicles). Your React UI connects directly to a local or hosted Muabase node using `@muabase/sdk`, where payouts, damage coverage, and late-fee routing are verified deterministically in Wasm.
 
 ---
 
@@ -3199,7 +3199,7 @@ sequenceDiagram
     autonumber
     actor Lender as Lender (Asset Owner)
     actor Borrower as Borrower (Renter)
-    participant Client as Frontend (@muabase/headless-sdk + IntentPreview)
+    participant Client as Frontend (@muabase/sdk + IntentPreview)
     participant Psibase as Wasm DB (tokens + lease + claims + riskpool)
     participant Stripe as Stripe Connect / Payrails
 
@@ -3248,7 +3248,7 @@ npx @muabase/cli branch pr-rental-1 ./.muabase/data --out ./.muabase/branches/pr
 Or install the Headless SDK directly into an existing React or TypeScript app:
 
 ```bash
-npm install @muabase/headless-sdk
+npm install @muabase/sdk
 ```
 
 ```ts
@@ -3258,7 +3258,7 @@ import {
   computeGovernedCommercialSplitCents,
   createMuabaseClient,
   fingerprintArtifact,
-} from '@muabase/headless-sdk';
+} from '@muabase/sdk';
 
 export const client = createMuabaseClient({
   endpoint: process.env.NEXT_PUBLIC_PSIBASE_RPC_URL || 'http://localhost:8080',
@@ -3358,8 +3358,8 @@ import {
   createEphemeralSessionKey,
   deriveSessionOriginCommitment,
   migrateOAuthAccount,
-} from '@muabase/headless-sdk/auth';
-import { uploadVerifiedBlob } from '@muabase/headless-sdk/storage';
+} from '@muabase/sdk/auth';
+import { uploadVerifiedBlob } from '@muabase/sdk/storage';
 import { client } from './lib/rental';
 
 // Low-stakes saved listings & drafts use a scoped ephemeral session key (zero popup fatigue),
@@ -3496,7 +3496,7 @@ const lease = await checkoutLease({
 Point React directly at the `lease` service GraphQL endpoint using `useMuabaseTable`:
 
 ```ts
-import { useMuabaseTable, type MuabaseClient } from '@muabase/headless-sdk';
+import { useMuabaseTable, type MuabaseClient } from '@muabase/sdk';
 
 export function LessorDashboard({ client }: { client: MuabaseClient }) {
   const { data: leases, loading } = useMuabaseTable({
@@ -3525,7 +3525,7 @@ export function LessorDashboard({ client }: { client: MuabaseClient }) {
 If equipment comes back spotless, closing the lease takes one verified handoff hash. If something is damaged or late and the borrower disputes the quote, 3 neutral badged peers adjudicate actual repair cost before funds move — and late penalties go straight to `"charity"`:
 
 ```ts
-import { centsToQuantity } from '@muabase/headless-sdk';
+import { centsToQuantity } from '@muabase/sdk';
 import { client, fingerprintArtifact } from './lib/rental';
 
 // Happy path: clean return verified with post-condition photo hash
@@ -3563,7 +3563,7 @@ await client.lease.processLateReturn({
 Your frontend can switch cleanly between **Institutional / Marketplace** terminology and **Fiqh al-Mu‘amalat** terminology without altering any smart contract calls, database columns, or service slugs:
 
 ```ts
-import { translateTerm } from '@muabase/headless-sdk';
+import { translateTerm } from '@muabase/sdk';
 
 const mode = userPrefersMuamalat ? 'muamalat' : 'institutional';
 const leaseLabel = translateTerm('lease', mode);       // 'Fixed Lease / P2P Rental' vs 'Ijarah al-A‘yan wa al-Manafi‘'
@@ -3584,7 +3584,7 @@ const poolLabel = translateTerm('risk_pool', mode);    // 'Mutual Risk Pool' vs 
 
 # Quickstart: Build a Verifiable Dining & Curation App on Muabase
 
-This quickstart shows how to build a social dining and pairwise restaurant ranking app (a Beli-style competitor) on **Muabase** using `@muabase/headless-sdk`—with **zero custom backend servers, zero SQL security policies, and zero payment-escrow plumbing**.
+This quickstart shows how to build a social dining and pairwise restaurant ranking app (a Beli-style competitor) on **Muabase** using `@muabase/sdk`—with **zero custom backend servers, zero SQL security policies, and zero payment-escrow plumbing**.
 
 Why builders choose Muabase for a social dining app instead of stitching together Supabase, Postgres, and Stripe webhooks:
 
@@ -3600,7 +3600,7 @@ Why builders choose Muabase for a social dining app instead of stitching togethe
 
 ```mermaid
 flowchart LR
-    App["Web & Mobile App (@muabase/headless-sdk)"] -->|"1. Google / Apple / Supabase Sign-In -> Passkey"| Auth["Passkeys & Badges (auth-delg + creds)"]
+    App["Web & Mobile App (@muabase/sdk)"] -->|"1. Google / Apple / Supabase Sign-In -> Passkey"| Auth["Passkeys & Badges (auth-delg + creds)"]
     App -->|"2. Fast Photo & Avatar Delivery"| CDN["Your CDN / Object Storage (S3, R2, Supabase Storage)"]
     CDN -->|"3. Content Fingerprints"| Muabase
     App -->|"4. Direct GraphQL, Live SSE & Signed Actions"| Muabase
@@ -3633,7 +3633,7 @@ Create a ready-to-run TypeScript project in one command (Node.js 20+), or instal
 node tools/muabase-cli/bin/muabase.mjs init ./my-dining-app --template dining
 
 # Option B: Add to an existing app
-npm install @muabase/headless-sdk
+npm install @muabase/sdk
 ```
 
 Verify your setup and preview the local development node (`--dry-run` works immediately without installing Docker or compiling native binaries):
@@ -3651,7 +3651,7 @@ node tools/muabase-cli/bin/muabase.mjs branch pr-dining-1 ./.muabase/data --out 
 
 ## 2. Configure Your Client & Thin App Helpers
 
-Initialize `@muabase/headless-sdk` once and keep any dining-specific presets right inside your own app module—no Express API layer, ORM, or vendor recipes required:
+Initialize `@muabase/sdk` once and keep any dining-specific presets right inside your own app module—no Express API layer, ORM, or vendor recipes required:
 
 ```typescript
 // lib/dining.ts
@@ -3660,7 +3660,7 @@ import {
   computeGovernedCommercialSplitCents,
   createMuabaseClient,
   fingerprintArtifact,
-} from '@muabase/headless-sdk';
+} from '@muabase/sdk';
 
 export const client = createMuabaseClient({
   endpoint: process.env.NEXT_PUBLIC_PSIBASE_RPC_URL || 'http://localhost:8080',
@@ -3760,7 +3760,7 @@ Users shouldn't have to learn crypto wallets or reset passwords to join your din
 
 ```typescript
 // actions/onboardUser.ts
-import { OIDC_ISSUERS, migrateOAuthAccount } from '@muabase/headless-sdk/auth';
+import { OIDC_ISSUERS, migrateOAuthAccount } from '@muabase/sdk/auth';
 import { client } from '@/lib/dining';
 
 export async function signInWithOAuthAndPasskey(params: {
@@ -3801,7 +3801,7 @@ Casual bookmarks, draft reviews, and personal dining lists should never trigger 
 import {
   createEphemeralSessionKey,
   deriveSessionOriginCommitment,
-} from '@muabase/headless-sdk/auth';
+} from '@muabase/sdk/auth';
 
 export async function startDiningSession(email: string) {
   const originCommitment = await deriveSessionOriginCommitment({
@@ -3849,7 +3849,7 @@ Keep restaurant names, geolocation, menus, and high-res dish photos in your fast
 
 ```typescript
 // actions/rankRestaurants.ts
-import { uploadVerifiedBlob } from '@muabase/headless-sdk/storage';
+import { uploadVerifiedBlob } from '@muabase/sdk/storage';
 import { client, fingerprintArtifact } from '@/lib/dining';
 
 export async function uploadVenuePhoto(presignedPutUrl: string, photoBytes: Uint8Array) {
@@ -3961,7 +3961,7 @@ Subscribe directly to live updates over Server-Sent Events (SSE) with zero custo
 'use client';
 
 import React from 'react';
-import { useMuabaseTable } from '@muabase/headless-sdk';
+import { useMuabaseTable } from '@muabase/sdk';
 import { client } from '@/lib/dining';
 
 export function LiveRankingsFeed() {
@@ -4093,7 +4093,7 @@ Most booking apps pocket cancellation penalties as pure margin. Muabase enforces
 
 ```typescript
 // actions/cancelBooking.ts
-import { centsToQuantity } from '@muabase/headless-sdk';
+import { centsToQuantity } from '@muabase/sdk';
 import { client } from '@/lib/dining';
 
 export async function cancelReservation(params: {
@@ -4160,7 +4160,7 @@ export function LocaleToggle() {
 
 # Reference App: Real-Asset Cooperative & Zero-Fee Invoice Netting
 
-> **Zero-Middleware Architecture.** You do not need fund-accounting cron jobs, bespoke SQL escrow ledgers, or 2.9% B2B payment processors to run a fractional real-estate or community solar cooperative. `@muabase/headless-sdk` connects your app directly to Muabase's deterministic Wasm state machine with segregated custody, locked member principal, `u128` fixed-point yield streams, 24-hour Right of First Refusal (ROFR), and zero-fee supplier invoice netting.
+> **Zero-Middleware Architecture.** You do not need fund-accounting cron jobs, bespoke SQL escrow ledgers, or 2.9% B2B payment processors to run a fractional real-estate or community solar cooperative. `@muabase/sdk` connects your app directly to Muabase's deterministic Wasm state machine with segregated custody, locked member principal, `u128` fixed-point yield streams, 24-hour Right of First Refusal (ROFR), and zero-fee supplier invoice netting.
 
 ---
 
@@ -4190,10 +4190,10 @@ cd my-coop
 npx @muabase/cli dev
 ```
 
-Or install `@muabase/headless-sdk` in your web app:
+Or install `@muabase/sdk` in your web app:
 
 ```bash
-npm install @muabase/headless-sdk
+npm install @muabase/sdk
 ```
 
 ```ts
@@ -4202,7 +4202,7 @@ import {
   centsToQuantity,
   computeYieldSmoothingBand,
   createMuabaseClient,
-} from '@muabase/headless-sdk';
+} from '@muabase/sdk';
 
 export const client = createMuabaseClient({
   endpoint: process.env.NEXT_PUBLIC_PSIBASE_RPC_URL || 'http://localhost:8080',
@@ -4243,7 +4243,7 @@ export async function executeStabilizedDistribution(params: {
 Cooperative investors and property managers can sign in with Google or Apple, upgrade transparently to a device **WebAuthn passkey** without storing emails on-chain, and approve deposits or yield claims with **zero gas friction**:
 
 ```ts
-import { OIDC_ISSUERS, migrateOAuthAccount } from '@muabase/headless-sdk/auth';
+import { OIDC_ISSUERS, migrateOAuthAccount } from '@muabase/sdk/auth';
 import { client } from './lib/coop';
 
 await migrateOAuthAccount(client, {
@@ -4282,7 +4282,7 @@ await client.creds.enableGaslessActions({
 First, attest physical property or solar equipment backing (`>= 5100` bps) and lock the pool account's principal policy in `auth-delg` before accepting member capital:
 
 ```ts
-import { fingerprintArtifact } from '@muabase/headless-sdk';
+import { fingerprintArtifact } from '@muabase/sdk';
 import { client } from './lib/coop';
 
 const legalWrapperHash = await fingerprintArtifact('Sharikah Co-Op Operating Charter #201');
@@ -4387,7 +4387,7 @@ await client.yields.claim({ nftId: streamNftId });
 ### Step C — Live Member Stream Dashboard (`useMuabaseTable`)
 
 ```ts
-import { useMuabaseTable, type MuabaseClient } from '@muabase/headless-sdk';
+import { useMuabaseTable, type MuabaseClient } from '@muabase/sdk';
 
 export function MemberYieldStreams({ client }: { client: MuabaseClient }) {
   const { data: streams, loading } = useMuabaseTable({
@@ -4418,7 +4418,7 @@ export function MemberYieldStreams({ client }: { client: MuabaseClient }) {
 When your solar installer owes the co-op maintenance fees while the co-op owes hardware invoices, register both commercial invoices and cancel the overlapping balance without moving cash or paying wire fees:
 
 ```ts
-import { centsToQuantity, fingerprintArtifact } from '@muabase/headless-sdk';
+import { centsToQuantity, fingerprintArtifact } from '@muabase/sdk';
 import { client } from './lib/coop';
 
 const inv1 = await client.netting.registerInvoice({
@@ -4462,7 +4462,7 @@ Present the exact same verified co-op state under institutional fund labels or F
 
 # Reference App: Principal-Protected Forecasting & Research Bounties
 
-> **Zero-Middleware Architecture.** Prediction markets usually force participants into zero-sum gambling against a counterparty or lose regulator trust over custody risk. With `@muabase/headless-sdk`, you can launch positive-sum forecasting and R&D calibration pools where **100% of participant principal remains protected in segregated `custody`**, continuous `u128` yield streams fund merit-based research bounties, `evals` aggregates conviction over immutable **artifact hashes only** (never scoring humans), and independent **badged witnesses** resolve outcomes cleanly.
+> **Zero-Middleware Architecture.** Prediction markets usually force participants into zero-sum gambling against a counterparty or lose regulator trust over custody risk. With `@muabase/sdk`, you can launch positive-sum forecasting and R&D calibration pools where **100% of participant principal remains protected in segregated `custody`**, continuous `u128` yield streams fund merit-based research bounties, `evals` aggregates conviction over immutable **artifact hashes only** (never scoring humans), and independent **badged witnesses** resolve outcomes cleanly.
 
 ---
 
@@ -4493,7 +4493,7 @@ npx @muabase/cli dev
 Or install the Headless SDK directly into your frontend:
 
 ```bash
-npm install @muabase/headless-sdk
+npm install @muabase/sdk
 ```
 
 ```ts
@@ -4503,7 +4503,7 @@ import {
   createMuabaseClient,
   fingerprintArtifact,
   type MuabaseClient,
-} from '@muabase/headless-sdk';
+} from '@muabase/sdk';
 
 export const client = createMuabaseClient({
   endpoint: process.env.NEXT_PUBLIC_PSIBASE_RPC_URL || 'http://localhost:8080',
@@ -4637,7 +4637,7 @@ export const forecast = createForecastingRecipe(client, {
 Verify researchers through Google or GitHub OAuth, mint an off-chain identity commitment paired with a **WebAuthn passkey** (`auth-delg`) and `"forecaster"` badge (`creds`), and sponsor ballot submissions so analysts never hold gas tokens:
 
 ```ts
-import { OIDC_ISSUERS, migrateOAuthAccount } from '@muabase/headless-sdk/auth';
+import { OIDC_ISSUERS, migrateOAuthAccount } from '@muabase/sdk/auth';
 import { client } from './lib/forecasting';
 
 await migrateOAuthAccount(client, {
@@ -4724,7 +4724,7 @@ const position = await forecast.lockPrincipalPosition({
 Analysts submit pairwise preference ballots tied to their research memo SHA-256 digest (`recordConvictionVote`), compute deterministic Condorcet winners (`finalizeMarketRanking`), and subscribe your React UI to `evals`:
 
 ```ts
-import { computeSha256Hex, useMuabaseTable, type MuabaseClient } from '@muabase/headless-sdk';
+import { computeSha256Hex, useMuabaseTable, type MuabaseClient } from '@muabase/sdk';
 import { forecast } from './lib/forecasting';
 
 await forecast.recordConvictionVote({
@@ -4827,7 +4827,7 @@ Toggle smoothly between **Institutional Calibration** and **Fiqh al-Mu‘amalat*
 **Canonical Wasm Services:** `creds`, `staged-tx`, `netting`, `payrails`, `producers`  
 **Regulatory & Fiqh Alignment:** `compliance.md` Invariant 9 (*Tamlik* 100%, Zero-PII *Satr*, Dual-Witness *Bayyinah*, Verified *Qabd*), `doc/REGULATORY_THESIS.md` (Software-as-Free-Speech + Continuous Prudential Proof across `SELF_CUSTODY`, `SHURA_CO_CUSTODY`, and `WADIAH_TRUST`), and OFAC GL 6 Personal Remittance.
 
-> **Prefer a 30-Second TypeScript Starter?** Generate a ready-to-run corridor project (with `@muabase/headless-sdk`, `IntentPreview`, and invariant tests pre-wired):
+> **Prefer a 30-Second TypeScript Starter?** Generate a ready-to-run corridor project (with `@muabase/sdk`, `IntentPreview`, and invariant tests pre-wired):
 > ```bash
 > npx @muabase/cli init my-corridor --template humanitarian
 > ```
@@ -4836,7 +4836,7 @@ Toggle smoothly between **Institutional Calibration** and **Fiqh al-Mu‘amalat*
 
 ## 1. Architecture & Data Flow
 
-Plaintext beneficiary PII **never** enters `psinode`. The donor or field coordinator seals PII off-chain inside a selective-disclosure envelope (`sdk/headless-sdk/src/privacy.ts` or `rust/muabase_core`), commits only the 32-byte salted SHA-256 hash on-chain, gathers `>= 2` accredited verifier signatures plus an independent *Qabd* receipt (`confirmQabdReceipt`), surfaces an explicit `IntentPreview` (`muabase.intent.v1`) bound via `intent_hash`, executes a zero-fee `ZAKAT_TAMLIK_100` settlement split, and exports an offline-verifiable `veritrie.state_proof.v1` inclusion proof + `compliance.md` evidence pack.
+Plaintext beneficiary PII **never** enters `psinode`. The donor or field coordinator seals PII off-chain inside a selective-disclosure envelope (`sdk/ts/src/privacy.ts` or `rust/muabase_core`), commits only the 32-byte salted SHA-256 hash on-chain, gathers `>= 2` accredited verifier signatures plus an independent *Qabd* receipt (`confirmQabdReceipt`), surfaces an explicit `IntentPreview` (`muabase.intent.v1`) bound via `intent_hash`, executes a zero-fee `ZAKAT_TAMLIK_100` settlement split, and exports an offline-verifiable `veritrie.state_proof.v1` inclusion proof + `compliance.md` evidence pack.
 
 ```mermaid
 sequenceDiagram
@@ -4944,14 +4944,14 @@ psibase -a http://127.0.0.1:8080 push corridor-setup.json -s <PRODUCER_KEY_PEM> 
 
 ## 4. Step 3 — Protect Beneficiary PII via Selective Disclosure
 
-Seal beneficiary PII off-chain with `@muabase/headless-sdk` (`sdk/headless-sdk/src/privacy.ts`). Only `envelope.commitmentHex` (a 32-byte salted SHA-256 digest) is written on-chain; auditors or field partners with a `ViewKeyGrant` open the encrypted envelope locally:
+Seal beneficiary PII off-chain with `@muabase/sdk` (`sdk/ts/src/privacy.ts`). Only `envelope.commitmentHex` (a 32-byte salted SHA-256 digest) is written on-chain; auditors or field partners with a `ViewKeyGrant` open the encrypted envelope locally:
 
 ```ts
 import {
   sealSelectiveDisclosureEnvelope,
   openSelectiveDisclosureEnvelope,
   assertValidSha256Commitment,
-} from "@muabase/headless-sdk";
+} from "@muabase/sdk";
 
 const auditorViewSecret = crypto.getRandomValues(new Uint8Array(32));
 const beneficiaryPii = JSON.stringify({
@@ -4972,16 +4972,16 @@ const commitmentHash = assertValidSha256Commitment(envelope.commitmentHex);
 // 3. Selective disclosure: only holders of an authorized view key can open & verify preimage
 const disclosed = await openSelectiveDisclosureEnvelope(envelope, "auditor-1", auditorViewSecret);
 
-// 4. Optional: persist the encrypted KYC envelope off-chain to S3/R2 via @muabase/headless-sdk/storage
+// 4. Optional: persist the encrypted KYC envelope off-chain to S3/R2 via @muabase/sdk/storage
 //    using uploadEncryptedBlob (object store sees ciphertext only; on-chain gets only commitmentHex),
 //    anchor production checkpoints to transparency_log, and emit zero-PII EmailDispatchEnvelope receipts via mua-edge.
 ```
 
-> **TypeScript SDK Equivalent (`@muabase/headless-sdk`) & Field-Worker Onboarding:**  
+> **TypeScript SDK Equivalent (`@muabase/sdk`) & Field-Worker Onboarding:**  
 > Donors and field workers can onboard via OAuth-to-Passkey (`migrateOAuthAccount`) with sponsored gasless transactions (`client.creds.enableGaslessActions`), propose the attestation via `staged-tx`, build the `IntentPreview`, and dispatch `ZAKAT_TAMLIK_100` directly through `payrails`:
 >
 > ```ts
-> import { createMuabaseClient } from '@muabase/headless-sdk';
+> import { createMuabaseClient } from '@muabase/sdk';
 >
 > const client = createMuabaseClient({ endpoint: 'http://localhost:8080', account: 'donor-ali' });
 >
@@ -5209,7 +5209,7 @@ cp corridor-proof.json corridor-anchor.json evidence-pack/
 
 ## 9. Planned / RFC
 
-- **Passkey Onboarding & Native `verify-sig` Consolidation:** `@muabase/headless-sdk/auth` (`migrateOAuthAccount`) already registers hardware NIST P-256 WebAuthn passkeys into `auth-delg::registerPasskey` (backed by `rust/muabase_core` SPKI parsing and `PasskeyAuth.hpp`). Full native FIDO2 `authenticatorData || SHA256(clientDataJSON)` verification inside every standalone `verify-sig` system path continues to be consolidated across releases.
+- **Passkey Onboarding & Native `verify-sig` Consolidation:** `@muabase/sdk/auth` (`migrateOAuthAccount`) already registers hardware NIST P-256 WebAuthn passkeys into `auth-delg::registerPasskey` (backed by `rust/muabase_core` SPKI parsing and `PasskeyAuth.hpp`). Full native FIDO2 `authenticatorData || SHA256(clientDataJSON)` verification inside every standalone `verify-sig` system path continues to be consolidated across releases.
 - **Native Server-Side SSE Streaming:** `psinode` serves GraphQL over HTTP and WebSockets via `wsauth`; `useMuabaseTable` prefers live push and falls back cleanly to polling when an external SSE gateway is not deployed.
 
 ---
@@ -5281,7 +5281,7 @@ psibase -a http://127.0.0.1:8080 create school   -k <SCHOOL_PUBKEY_PEM>
 
 ## 3. Step 2 — Create a Rule-Locked Endowment & Activate Immutable Corpus Lock
 
-Use `@muabase/headless-sdk` to render a pre-flight `IntentPreview` (`muabase.intent.v1`) and compute `intentHash` automatically before board sign-off:
+Use `@muabase/sdk` to render a pre-flight `IntentPreview` (`muabase.intent.v1`) and compute `intentHash` automatically before board sign-off:
 
 ```ts
 const preview = client.waqf.previewCreateEndowment({
@@ -5651,10 +5651,10 @@ psibase -a http://127.0.0.1:8080 push register-template.json -s <PRODUCER_KEY_PE
 
 Counterparties and *Tahkim* arbitrators can onboard cleanly from existing OAuth logins via `migrateOAuthAccount` (keeping keys scoped to `escrow`, `custody`, and `staged-tx`).
 
-Before submitting `create-and-fund.json` below, generate `terms_commitment_hash` and `intent_hash` automatically with `@muabase/headless-sdk`: seal the confidential B2B statement of work off-chain via `sealSelectiveDisclosureEnvelope` (`sdk/headless-sdk/src/privacy.ts`) for `buyer`, `builder`, and `arb1`/`arb2`/`arb3`, review the pre-flight `IntentPreview` (`muabase.intent.v1`), and dispatch `createContract`:
+Before submitting `create-and-fund.json` below, generate `terms_commitment_hash` and `intent_hash` automatically with `@muabase/sdk`: seal the confidential B2B statement of work off-chain via `sealSelectiveDisclosureEnvelope` (`sdk/ts/src/privacy.ts`) for `buyer`, `builder`, and `arb1`/`arb2`/`arb3`, review the pre-flight `IntentPreview` (`muabase.intent.v1`), and dispatch `createContract`:
 
 ```ts
-import { sealSelectiveDisclosureEnvelope } from '@muabase/headless-sdk';
+import { sealSelectiveDisclosureEnvelope } from '@muabase/sdk';
 
 const envelope = await sealSelectiveDisclosureEnvelope(
   JSON.stringify({ deliverable: 'Solar Microgrid Phase 1', specVersion: '1.0' }),
@@ -6001,7 +6001,7 @@ psibase -a http://127.0.0.1:8080 push amanah-compartments.json -s <AMIN_KEY_PEM>
 
 Cooperative depositors and guardians can onboard using `migrateOAuthAccount` (promoting Google or Apple logins into device WebAuthn passkeys while storing emails off-chain). Before committing a custody policy or deposit, the client SDK builds a deterministic `IntentPreview` (`muabase.intent.v1`) separating *What the System Guarantees* (zero commingling, user exit protection, zero protocol fee extraction) from *What You Are Choosing* (custodian `"amin"`, guardian circle `1`, 7-day timelock, estate directive commitment), producing a non-zero 32-byte `intent_hash`.
 
-With `@muabase/headless-sdk`, create the 3-member guardian Circle (using `lifecycle: 'standing'` for persistent Shura panels, which maps to wire code `2`, or `'milestone'` matching wire `"lifecycle": 0` in `amanah-shura.json` below), bind it, preview, and lock `SHURA_CO_CUSTODY`:
+With `@muabase/sdk`, create the 3-member guardian Circle (using `lifecycle: 'standing'` for persistent Shura panels, which maps to wire code `2`, or `'milestone'` matching wire `"lifecycle": 0` in `amanah-shura.json` below), bind it, preview, and lock `SHURA_CO_CUSTODY`:
 
 ```ts
 const guardianCircleId = await client.groups.createCircle({
@@ -6234,11 +6234,11 @@ cargo check --manifest-path packages/user/Cargo.toml -p custody --target wasm32-
 - **`Timelock has not elapsed`:** `executeRecovery` enforces `now >= created_at + timelock_sec` so depositors and guardians always have a transparent objection window.
 
 ================================================================================
-## Part 6: `@muabase/headless-sdk` Public API & Service Clients
+## Part 6: `@muabase/sdk` Public API & Service Clients
 ================================================================================
 ---
 
-### FILE: `sdk/headless-sdk/src/auth.ts`
+### FILE: `sdk/ts/src/auth.ts`
 
 ```typescript
 import {
@@ -7267,7 +7267,7 @@ export async function createEphemeralSessionKey(params: {
 
 ---
 
-### FILE: `sdk/headless-sdk/src/client.ts`
+### FILE: `sdk/ts/src/client.ts`
 
 ```typescript
 import type {
@@ -7876,7 +7876,7 @@ export function createMuabaseClient(config: MuabaseConfig): MuabaseClient {
 
 ---
 
-### FILE: `sdk/headless-sdk/src/core.ts`
+### FILE: `sdk/ts/src/core.ts`
 
 ```typescript
 export * from "./types.js";
@@ -7895,7 +7895,7 @@ export * from "./storage.js";
 
 ---
 
-### FILE: `sdk/headless-sdk/src/guards.ts`
+### FILE: `sdk/ts/src/guards.ts`
 
 ```typescript
 import type {
@@ -8364,7 +8364,7 @@ export function computeYieldSmoothingBand(params: YieldSmoothingBandInput): Yiel
 
 ---
 
-### FILE: `sdk/headless-sdk/src/i18n.ts`
+### FILE: `sdk/ts/src/i18n.ts`
 
 ```typescript
 /**
@@ -8719,7 +8719,7 @@ export function translateTerm(
 
 ---
 
-### FILE: `sdk/headless-sdk/src/index.ts`
+### FILE: `sdk/ts/src/index.ts`
 
 ```typescript
 export * from "./core.js";
@@ -8728,7 +8728,7 @@ export * from "./react/useMuabaseTable.js";
 
 ---
 
-### FILE: `sdk/headless-sdk/src/intent.ts`
+### FILE: `sdk/ts/src/intent.ts`
 
 ```typescript
 /**
@@ -9175,7 +9175,7 @@ export function verifyIntentAck(expectedHash: string, providedHash: string): voi
 
 ---
 
-### FILE: `sdk/headless-sdk/src/merkle.ts`
+### FILE: `sdk/ts/src/merkle.ts`
 
 ```typescript
 /**
@@ -9570,7 +9570,7 @@ export async function verifySingleEntryReceiptProof(
 
 ---
 
-### FILE: `sdk/headless-sdk/src/privacy.ts`
+### FILE: `sdk/ts/src/privacy.ts`
 
 ```typescript
 /**
@@ -9810,7 +9810,7 @@ export async function fingerprintArtifact(
 
 ---
 
-### FILE: `sdk/headless-sdk/src/sql.ts`
+### FILE: `sdk/ts/src/sql.ts`
 
 ```typescript
 import type { MuabaseStreamOptions } from "./stream.js";
@@ -11842,7 +11842,7 @@ export class LiveSqlSubscriptionCache<T = Record<string, any>> {
 
 ---
 
-### FILE: `sdk/headless-sdk/src/storage.ts`
+### FILE: `sdk/ts/src/storage.ts`
 
 ```typescript
 import { assertValidSha256Commitment } from "./guards.js";
@@ -11987,7 +11987,7 @@ export async function fetchVerifiedBlob(params: {
 
 ---
 
-### FILE: `sdk/headless-sdk/src/stream.ts`
+### FILE: `sdk/ts/src/stream.ts`
 
 ```typescript
 export type MuabaseStreamTransport = "auto" | "sse" | "ws" | "poll";
@@ -12452,7 +12452,7 @@ export function createEphemeralChannel(
 
 ---
 
-### FILE: `sdk/headless-sdk/src/transport.ts`
+### FILE: `sdk/ts/src/transport.ts`
 
 ```typescript
 import type {
@@ -12554,7 +12554,7 @@ export function resolveServiceViewUrl(
 
 ---
 
-### FILE: `sdk/headless-sdk/src/types.ts`
+### FILE: `sdk/ts/src/types.ts`
 
 ```typescript
 import type { TerminologyLocale } from "./i18n.js";
@@ -13263,7 +13263,7 @@ export interface VoteDelegateInput {
 
 ---
 
-### FILE: `sdk/headless-sdk/src/services/auth-delg.ts`
+### FILE: `sdk/ts/src/services/auth-delg.ts`
 
 ```typescript
 import type { CustodyMode, IntentPreview } from "../types.js";
@@ -13555,7 +13555,7 @@ export function createAuthDelgNamespace(rpc: MuabaseRpcTransport) {
 
 ---
 
-### FILE: `sdk/headless-sdk/src/services/claims.ts`
+### FILE: `sdk/ts/src/services/claims.ts`
 
 ```typescript
 import type {
@@ -13624,7 +13624,7 @@ export function createClaimsNamespace(rpc: MuabaseRpcTransport) {
 
 ---
 
-### FILE: `sdk/headless-sdk/src/services/creds.ts`
+### FILE: `sdk/ts/src/services/creds.ts`
 
 ```typescript
 import type { MuabaseRpcTransport } from "../transport.js";
@@ -13833,7 +13833,7 @@ export function createCredsNamespace(rpc: MuabaseRpcTransport) {
 
 ---
 
-### FILE: `sdk/headless-sdk/src/services/custody.ts`
+### FILE: `sdk/ts/src/services/custody.ts`
 
 ```typescript
 import type {
@@ -14519,7 +14519,7 @@ export function createCustodyNamespace(rpc: MuabaseRpcTransport) {
 
 ---
 
-### FILE: `sdk/headless-sdk/src/services/escrow.ts`
+### FILE: `sdk/ts/src/services/escrow.ts`
 
 ```typescript
 import type {
@@ -14789,7 +14789,7 @@ export function createEscrowNamespace(rpc: MuabaseRpcTransport) {
 
 ---
 
-### FILE: `sdk/headless-sdk/src/services/evals.ts`
+### FILE: `sdk/ts/src/services/evals.ts`
 
 ```typescript
 import type {
@@ -14899,7 +14899,7 @@ export function createEvalsNamespace(rpc: MuabaseRpcTransport) {
 
 ---
 
-### FILE: `sdk/headless-sdk/src/services/groups.ts`
+### FILE: `sdk/ts/src/services/groups.ts`
 
 ```typescript
 import type { MuabaseRpcTransport } from "../transport.js";
@@ -15350,7 +15350,7 @@ export function createGroupsNamespace(rpc: MuabaseRpcTransport) {
 
 ---
 
-### FILE: `sdk/headless-sdk/src/services/index.ts`
+### FILE: `sdk/ts/src/services/index.ts`
 
 ```typescript
 export { MUABASE_SERVICES, type MuabaseServiceSlug } from "./slugs.js";
@@ -15382,7 +15382,7 @@ export { createGroupsNamespace } from "./groups.js";
 
 ---
 
-### FILE: `sdk/headless-sdk/src/services/lease.ts`
+### FILE: `sdk/ts/src/services/lease.ts`
 
 ```typescript
 import type { CustodyMode, IntentFlowLine, IntentPreview } from "../types.js";
@@ -15742,7 +15742,7 @@ export function createLeaseNamespace(rpc: MuabaseRpcTransport) {
 
 ---
 
-### FILE: `sdk/headless-sdk/src/services/netting.ts`
+### FILE: `sdk/ts/src/services/netting.ts`
 
 ```typescript
 import type {
@@ -15951,7 +15951,7 @@ export function createNettingNamespace(rpc: MuabaseRpcTransport) {
 
 ---
 
-### FILE: `sdk/headless-sdk/src/services/payrails.ts`
+### FILE: `sdk/ts/src/services/payrails.ts`
 
 ```typescript
 import type {
@@ -16376,7 +16376,7 @@ export function createPayrailsNamespace(rpc: MuabaseRpcTransport) {
 
 ---
 
-### FILE: `sdk/headless-sdk/src/services/riskpool.ts`
+### FILE: `sdk/ts/src/services/riskpool.ts`
 
 ```typescript
 import type { MuabaseRpcTransport } from "../transport.js";
@@ -16497,7 +16497,7 @@ export function createRiskPoolNamespace(rpc: MuabaseRpcTransport) {
 
 ---
 
-### FILE: `sdk/headless-sdk/src/services/slugs.ts`
+### FILE: `sdk/ts/src/services/slugs.ts`
 
 ```typescript
 /**
@@ -16532,7 +16532,7 @@ export type MuabaseServiceSlug = (typeof MUABASE_SERVICES)[keyof typeof MUABASE_
 
 ---
 
-### FILE: `sdk/headless-sdk/src/services/staged-tx.ts`
+### FILE: `sdk/ts/src/services/staged-tx.ts`
 
 ```typescript
 import type {
@@ -16918,7 +16918,7 @@ export function createStagedTxNamespace(rpc: MuabaseRpcTransport) {
 
 ---
 
-### FILE: `sdk/headless-sdk/src/services/tokens.ts`
+### FILE: `sdk/ts/src/services/tokens.ts`
 
 ```typescript
 import type { AssetPoolConfig } from "../types.js";
@@ -17014,7 +17014,7 @@ export function createTokensNamespace(rpc: MuabaseRpcTransport) {
 
 ---
 
-### FILE: `sdk/headless-sdk/src/services/waqf.ts`
+### FILE: `sdk/ts/src/services/waqf.ts`
 
 ```typescript
 import type {
@@ -17332,7 +17332,7 @@ export function createWaqfNamespace(rpc: MuabaseRpcTransport) {
 
 ---
 
-### FILE: `sdk/headless-sdk/src/services/yields.ts`
+### FILE: `sdk/ts/src/services/yields.ts`
 
 ```typescript
 import type { YieldStreamRecord } from "../types.js";
@@ -17444,7 +17444,7 @@ export function createYieldsNamespace(rpc: MuabaseRpcTransport) {
 
 ---
 
-### FILE: `sdk/headless-sdk/src/react/useMuabaseSql.ts`
+### FILE: `sdk/ts/src/react/useMuabaseSql.ts`
 
 ```typescript
 import { useState, useEffect, useRef, useCallback } from "react";
@@ -17735,7 +17735,7 @@ export function useMuabaseSql<T = Record<string, any>>({
 
 ---
 
-### FILE: `sdk/headless-sdk/src/react/useMuabaseTable.ts`
+### FILE: `sdk/ts/src/react/useMuabaseTable.ts`
 
 ```typescript
 import { useState, useEffect, useRef, useCallback } from "react";

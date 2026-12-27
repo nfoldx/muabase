@@ -3,7 +3,7 @@
  *
  * Emits BOTH:
  * 1. Typed React 19 + TypeScript source (`src/App.tsx`, `src/views/*.tsx`, `vite.config.ts`)
- *    wired directly to `@muabase/headless-sdk` and `useMuabaseTable`.
+ *    wired directly to `@muabase/sdk` and `useMuabaseTable`.
  * 2. Zero-dependency, strict-CSP (`script-src 'self'`, no external CDNs) static assets
  *    (`public/*`, `sites-deploy.json`, `scripts/preview.mjs`) ready for immediate `sites`
  *    deployment or `--mode dev` preview without `npm install`.
@@ -652,9 +652,9 @@ wireEvents();
 hydrateLiveState();
 `;
 
-  // Typed React 19 + TypeScript source wired directly to @muabase/headless-sdk & useMuabaseTable
+  // Typed React 19 + TypeScript source wired directly to @muabase/sdk & useMuabaseTable
   const reactAppTsx = `import React, { useState } from "react";
-import { useMuabaseTable, buildSingleEntryReceiptProof, verifySingleEntryReceiptProof } from "@muabase/headless-sdk";
+import { useMuabaseTable, buildSingleEntryReceiptProof, verifySingleEntryReceiptProof } from "@muabase/sdk";
 import { muabase } from "./client.ts";
 
 type ViewTab = "endow" | "bounties" | "ledger";

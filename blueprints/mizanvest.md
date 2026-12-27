@@ -1,6 +1,6 @@
 # Reference App: Real-Asset Cooperative & Zero-Fee Invoice Netting
 
-> **Zero-Middleware Architecture.** You do not need fund-accounting cron jobs, bespoke SQL escrow ledgers, or 2.9% B2B payment processors to run a fractional real-estate or community solar cooperative. `@muabase/headless-sdk` connects your app directly to Muabase's deterministic Wasm state machine with segregated custody, locked member principal, `u128` fixed-point yield streams, 24-hour Right of First Refusal (ROFR), and zero-fee supplier invoice netting.
+> **Zero-Middleware Architecture.** You do not need fund-accounting cron jobs, bespoke SQL escrow ledgers, or 2.9% B2B payment processors to run a fractional real-estate or community solar cooperative. `@muabase/sdk` connects your app directly to Muabase's deterministic Wasm state machine with segregated custody, locked member principal, `u128` fixed-point yield streams, 24-hour Right of First Refusal (ROFR), and zero-fee supplier invoice netting.
 
 ---
 
@@ -30,10 +30,10 @@ cd my-coop
 npx @muabase/cli dev
 ```
 
-Or install `@muabase/headless-sdk` in your web app:
+Or install `@muabase/sdk` in your web app:
 
 ```bash
-npm install @muabase/headless-sdk
+npm install @muabase/sdk
 ```
 
 ```ts
@@ -42,7 +42,7 @@ import {
   centsToQuantity,
   computeYieldSmoothingBand,
   createMuabaseClient,
-} from '@muabase/headless-sdk';
+} from '@muabase/sdk';
 
 export const client = createMuabaseClient({
   endpoint: process.env.NEXT_PUBLIC_PSIBASE_RPC_URL || 'http://localhost:8080',
@@ -83,7 +83,7 @@ export async function executeStabilizedDistribution(params: {
 Cooperative investors and property managers can sign in with Google or Apple, upgrade transparently to a device **WebAuthn passkey** without storing emails on-chain, and approve deposits or yield claims with **zero gas friction**:
 
 ```ts
-import { OIDC_ISSUERS, migrateOAuthAccount } from '@muabase/headless-sdk/auth';
+import { OIDC_ISSUERS, migrateOAuthAccount } from '@muabase/sdk/auth';
 import { client } from './lib/coop';
 
 await migrateOAuthAccount(client, {
@@ -122,7 +122,7 @@ await client.creds.enableGaslessActions({
 First, attest physical property or solar equipment backing (`>= 5100` bps) and lock the pool account's principal policy in `auth-delg` before accepting member capital:
 
 ```ts
-import { fingerprintArtifact } from '@muabase/headless-sdk';
+import { fingerprintArtifact } from '@muabase/sdk';
 import { client } from './lib/coop';
 
 const legalWrapperHash = await fingerprintArtifact('Sharikah Co-Op Operating Charter #201');
@@ -227,7 +227,7 @@ await client.yields.claim({ nftId: streamNftId });
 ### Step C — Live Member Stream Dashboard (`useMuabaseTable`)
 
 ```ts
-import { useMuabaseTable, type MuabaseClient } from '@muabase/headless-sdk';
+import { useMuabaseTable, type MuabaseClient } from '@muabase/sdk';
 
 export function MemberYieldStreams({ client }: { client: MuabaseClient }) {
   const { data: streams, loading } = useMuabaseTable({
@@ -258,7 +258,7 @@ export function MemberYieldStreams({ client }: { client: MuabaseClient }) {
 When your solar installer owes the co-op maintenance fees while the co-op owes hardware invoices, register both commercial invoices and cancel the overlapping balance without moving cash or paying wire fees:
 
 ```ts
-import { centsToQuantity, fingerprintArtifact } from '@muabase/headless-sdk';
+import { centsToQuantity, fingerprintArtifact } from '@muabase/sdk';
 import { client } from './lib/coop';
 
 const inv1 = await client.netting.registerInvoice({

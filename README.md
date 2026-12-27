@@ -18,21 +18,23 @@
 
 ## Overview
 
-**Muabase** fuses a deterministic WebAssembly runtime (`psibase`), verifiable persistent trie storage (`VeriTrie` / `libraries/veritrie`), offline SHA-256 Merkle proofs (`veritrie.state_proof.v1`), and tiered consensus into a single node binary. Frontends connect directly to `psinode` via live SQL-style queries (`useMuabaseSql`), GraphQL, Server-Sent Events (`useMuabaseTable`), and signed actions—**zero plumbing**, with no intermediate app server, ORM, cache, chain indexer, or per-table SQL RLS policy sprawl.
+**Muabase** fuses a deterministic WebAssembly runtime (`VeriVM` on stock `wasmtime` + `wasmi` fraud-proof oracle), verifiable persistent trie storage (`VeriTrie` COW-ART + DWAL + `ExitCritical` pool), canonical float-free serialization (`VeriPack`), offline SHA-256 Merkle proofs (`veritrie.state_proof.v1` / `diff_proof.v1`), and tiered consensus into a single Rust-native node binary (`muanode`) paired with an optional outer-tier async edge (`mua-edge`). Frontends connect directly to `muanode` via live SQL-style queries (`useMuabaseSql`), GraphQL, Server-Sent Events (`useMuabaseTable`), and signed actions—**zero plumbing**, with no intermediate app server, ORM, cache, chain indexer, or per-table SQL RLS policy sprawl.
 
 ```mermaid
 flowchart LR
-    Clients["Web &amp; Mobile Apps\n(@muabase/headless-sdk · IntentPreview · Live SQL · GraphQL · SSE)"] --> Node
+    Clients["Web &amp; Mobile Apps\n(@muabase/headless-sdk · IntentPreview · Live SQL · GraphQL · SSE · WS)"] --> Node
+    Clients <-->|"OPAQUE Presence &amp; Presigned R2/S3"| Edge["mua-edge (Outer Async Edge)\nWebhooks · Cron · Zero-PII Email · R2 SigV4 · OPAQUE WS"]
 
-    subgraph Node ["Single psinode Binary (Zero Plumbing)"]
-        Wasm["15 Deterministic Wasm Services\n(Private-by-Default #[view] Gates + custody)"]
-        Storage["VeriTrie / libraries/veritrie\n(COW-ART Trie + DWAL + Offline Merkle Proofs)"]
+    subgraph Node ["Single muanode Binary (Verifiable Core)"]
+        Wasm["15 Deterministic Wasm Services on VeriVM\n(Private-by-Default #[view] Gates + custody)"]
+        Storage["VeriTrie (nfoldx/veritrie)\n(COW-ART Trie + DWAL + Offline Merkle Proofs)"]
         Sites["Consensus-Anchored Signing &amp; Treasury UIs\n(Verifiable Frontends · Isolated Key Origins)"]
         Trust["Progressive Trust\ndev &rarr; anchored (prod default) &rarr; witnessed &rarr; federated (3f+1)"]
         Wasm <--> Storage
     end
 
-    Node --> Rails["External Settlement &amp; Anchors\n(Stripe Connect · EVM Safe · Taproot · Solana Squads · L1 Checkpoints)"]
+    Node -->|"veritrie.diff_proof.v1 SSE"| Edge
+    Node --> Rails["External Settlement &amp; Anchors\n(Stripe Connect · EVM Safe · Taproot · Solana Squads · transparency_log / L1)"]
 ```
 
 ### Why Muabase
@@ -58,12 +60,12 @@ Credible neutrality means separating **where alternatives lead today** (includin
 
 | Stack | Where That Stack Leads Today (or Fits by Design) | Why Switch to Muabase (Today &amp; Trajectory) |
 | :--- | :--- | :--- |
-| **Supabase / Firebase** | **Today:** Global multi-region managed edge hosting and turnkey hosted Postgres/Auth ecosystems.<br/>**By design:** Unconstrained client-direct CRUD (`INSERT`/`UPDATE` + per-table SQL RLS) for single-operator apps that do not need counterparty verifiability. | Muabase delivers **Supabase-grade backend ergonomics without blind BaaS trust, vendor lock-in, or per-table SQL RLS sprawl**: 1-call **Google/Apple/Supabase-to-passkey onboarding** + **scoped ephemeral session keys** (prompt-free low-stakes writes with mandatory WebAuthn + `IntentPreview` step-up on consequential/financial actions), gasless sponsor budgets (`creds`), live SQL (`SELECT`, `INNER`/`LEFT JOIN`, exact-integer `COUNT`/`SUM`/`MIN`/`MAX` + `GROUP BY`, `TableAbi` secondary-index scans) &amp; GraphQL over **private-by-default tables with Rust `#[view]` gates**, off-chain **`mua-edge`** (`diff_proof`-verified webhooks, cron, transactional email, S3/R2 SigV4 presigning, and isolated `OPAQUE` Realtime Presence &amp; Broadcast), verifiable S3/R2 blob helpers (`@muabase/headless-sdk/storage`), `schema-diff` / DWAL preview `branch` DX, and **Verifiable Managed Cloud (`muabase.cloud.v1`)** (zero-crypto `transparency_log` default anchoring, self-hosted `--anchor-target none`, isolated `sites`/`supervisor.{{root}}` origins, and **1-command `VeriTrie` cryptographic exit**). |
+| **Supabase / Firebase** | **Today:** Global multi-region managed edge hosting and turnkey hosted Postgres/Auth ecosystems.<br/>**By design:** Unconstrained client-direct CRUD (`INSERT`/`UPDATE` + per-table SQL RLS) for single-operator apps that do not need counterparty verifiability. | Muabase delivers **Supabase-grade backend ergonomics without blind BaaS trust, vendor lock-in, or per-table SQL RLS sprawl**: 1-call **Google/Apple/Supabase-to-passkey onboarding** + **scoped ephemeral session keys** (prompt-free low-stakes writes with mandatory WebAuthn + `IntentPreview` step-up on consequential/financial actions), gasless sponsor budgets (`creds`), live SQL (`SELECT`, `INNER`/`LEFT JOIN`, exact-integer `COUNT`/`SUM`/`MIN`/`MAX` + `GROUP BY`, `TableAbi` secondary-index scans) &amp; GraphQL over **private-by-default tables with Rust `#[view]` gates**, off-chain **`mua-edge`** (`diff_proof`-verified webhooks with async retries &amp; dead-letter queue, cron, transactional email, S3/R2 SigV4 presigning, and native bidirectional WebSocket `OPAQUE` Realtime Presence &amp; Broadcast), verifiable S3/R2 blob helpers (`@muabase/headless-sdk/storage`), `schema-diff` / DWAL preview `branch` DX, turnkey Docker/Compose packaging, and **Verifiable Managed Cloud (`muabase.cloud.v1`)** (zero-crypto `transparency_log` default anchoring, self-hosted `--anchor-target none`, isolated `sites`/`supervisor.{{root}}` origins, and **1-command `VeriTrie` cryptographic exit**). |
 | **SpacetimeDB** | **Today:** Low-latency managed cloud hosting and game-engine SDKs (Unity/Unreal/C#).<br/>**By design:** Maximum unverified single-server mutable tick rates (e.g., MMO physics or ephemeral spatial loops) without disk-sync or Merkle hashing overhead. | Muabase shares the **zero-middleware Wasm-in-database model and live SQL-style reactive subscriptions** (`SELECT`, bounded `INNER`/`LEFT JOIN`, exact-integer `COUNT`/`SUM`/`GROUP BY` over `public` tables &amp; `#[view]`s, zero RLS), and adds what mutable game backends omit by design: **offline-verifiable Merkle receipts** (`29.84 µs` p50 prove / `56.48 µs` p50 verify), consensus-anchored signing UIs that close the mutable-CDN hole, exact-integer financial/custody invariants, and progressive trust (`anchored` &rarr; `witnessed` &rarr; anti-theater Hybrid `3f + 1` `federated`) with portable snapshot exit. |
 | **Ethereum / EVM L2s · Solana** | **By design:** Permissionless composability across thousands of public DeFi contracts, global AMM liquidity pools, and token-incentivized decentralized validator networks. | By conviction, Muabase **refuses volatile gas tokens and speculative tokenomics**—giving applications **consensus truth and cryptographic proofs with Web2 UX**: passkey sign-in + ephemeral session keys, sub-millisecond reads, built-in live SQL-style, GraphQL &amp; SSE queries (no external indexers/subgraphs), consensus-anchored signing UIs, and single-binary or Managed Cloud day-2 ops. When global liquidity or fiat payouts are needed, `payrails` settles directly to **Stripe Connect**, EVM Safe, Solana Squads, or Bitcoin Taproot. |
 | **PostgreSQL / DuckDB** | **Today:** Arbitrary relational SQL (CTEs, window functions, `AVG`/float analytics, multi-table query planners) and >100 GB disk-paged OLTP.<br/>**By design:** Multi-TB Private Edge OLAP/BI warehousing, specialized extensions (`PostGIS`, `pgvector`), and high-volume IoT telemetry. | Muabase ships **bounded live transactional SQL &amp; reactive subscriptions** (`muabase.live_sql.v1`: `SELECT`, `<= 2` `INNER`/`LEFT JOIN`s, exact-integer `COUNT`/`SUM`/`MIN`/`MAX` + `GROUP BY`, `CowArt` secondary-index prefix scans, caller-scoped `#[view]`s, zero floats) with cold-segment spill (`segments.cold`)—while deliberately routing writes through deterministic Wasm invariants instead of raw SQL DML, and pairing cleanly with Private Edge Postgres/DuckDB replicas (`mua-replica`) for heavy BI warehousing. |
 
-> **Zero lock-in across local, Managed Cloud, and self-hosted deployments:** Run locally on Node.js 20+ or `psinode --mode standalone` ([doc/BUILD_FROM_SOURCE.md](doc/BUILD_FROM_SOURCE.md)), automate day-2 ops (wildcard `sites` TLS, isolated `supervisor.{{root}}` WebAuthn origins, `veritrie.state_proof.v1` L1/L2 anchoring, `segments.cold` backups, and `creds` sponsor budgets) via **Verifiable Managed Cloud (`muabase.cloud.v1`)**, or export a verified `muabase.exit_snapshot.v1` bundle in 1 command to restore onto self-hosted `psinode`. Teams can build greenfield with zero middleware or adopt Muabase **incrementally alongside an existing Supabase/Postgres app** for verifiable rankings, creator/club payouts, escrow, endowments, or full-reserve custody.
+> **Zero lock-in across local, Managed Cloud, and self-hosted deployments:** Run locally on Node.js 20+ or `muanode` + `mua-edge` (`--mode dev`, or `docker compose -f docker-compose.muabase.yml up`), automate day-2 ops (wildcard `sites` TLS, isolated `supervisor.{{root}}` WebAuthn origins, `veritrie.state_proof.v1` `transparency_log`/L1/L2 anchoring, `segments.cold` backups, and `creds` sponsor budgets) via **Verifiable Managed Cloud (`muabase.cloud.v1`, runnable locally with `muabase cloud serve`)**, or export a verified `muabase.exit_snapshot.v1` bundle in 1 command to restore onto self-hosted `muanode`. Teams can build greenfield with zero middleware or adopt Muabase **incrementally alongside an existing Supabase/Postgres app** for verifiable rankings, creator/club payouts, escrow, endowments, or full-reserve custody.
 
 ---
 
@@ -92,22 +94,23 @@ See [bench/README.md](bench/README.md) for reproducible in-process `VeriTrie` th
 All scaffolding, invariant checks, split math, evidence hashing, typed client generation, Managed Cloud preflight/exit tooling, and MCP tools run immediately with **Node.js 20+** and zero external runtime dependencies:
 
 ```bash
-# 1. Scaffold a zero-middleware app (rental, dining, coop, forecasting, humanitarian, waqf, escrow, amanah, blank)
-node tools/muabase-cli/bin/muabase.mjs init ./my-app --template rental
+# 1. Scaffold a zero-middleware app (saas-starter, rental, dining, coop, forecasting, humanitarian, waqf, escrow, amanah, blank)
+node tools/muabase-cli/bin/muabase.mjs init ./my-app --template saas-starter
 
 # 2. Verify environment, canonical catalog, MCP server handshake, and node connectivity
 node tools/muabase-cli/bin/muabase.mjs doctor --json
 
-# 3. Preview local node + Studio + file-watcher plan (--dry-run works without a local psinode binary)
-node tools/muabase-cli/bin/muabase.mjs dev ./my-app --mode dev --port 8080 --dry-run
+# 3. Boot or preview local Rust-native muanode + mua-edge + Studio + file watcher (auto-falls back to Docker Compose)
+node tools/muabase-cli/bin/muabase.mjs dev ./my-app --mode dev --port 8080 --edge-port 8085 --dry-run
 
-# 4. Initialize, preflight Managed Cloud (anchored/managed or witnessed|federated/hybrid), and verify 1-command exit snapshot
+# 4. Run a local muabase.cloud.v1 control plane, provision, and verify 1-command exit snapshot
+node tools/muabase-cli/bin/muabase.mjs cloud serve --host 127.0.0.1 --port 8787 --dry-run
 node tools/muabase-cli/bin/muabase.mjs cloud init ./my-app --mode anchored --hosting managed --custody-mode SHURA_CO_CUSTODY
 node tools/muabase-cli/bin/muabase.mjs cloud provision --config ./my-app/muabase.cloud.json --dry-run --json
 node tools/muabase-cli/bin/muabase.mjs cloud export-snapshot --config ./my-app/muabase.cloud.json --out ./exit.json --dry-run --json
 ```
 
-> **Native runtime note:** Offline CLI, MCP, codegen, and proof-verification workflows require only Node.js 20+. Booting a live `psinode` locally uses a compiled `psinode` binary (via `--binary` or `PATH`; see [doc/BUILD_FROM_SOURCE.md](doc/BUILD_FROM_SOURCE.md)). Tagged releases in [`.github/workflows/release-psinode.yml`](.github/workflows/release-psinode.yml) and [`Dockerfile.psinode`](Dockerfile.psinode) currently package the standalone `VeriTrie` proof and benchmark tools.
+> **Native runtime &amp; container packaging:** Offline CLI, MCP, codegen, and proof-verification workflows require only Node.js 20+. Booting the live Rust-native stack locally uses compiled `muanode` and `mua-edge` binaries (`cargo build --release --manifest-path rust/Cargo.toml --bin muanode --bin mua-edge --bin muabase`) or falls back cleanly to [`docker-compose.muabase.yml`](docker-compose.muabase.yml) built from [`Dockerfile.muabase`](Dockerfile.muabase) and released via [`.github/workflows/release-psinode.yml`](.github/workflows/release-psinode.yml).
 
 Connect a TypeScript/React frontend using `@muabase/headless-sdk` (workspace: `sdk/headless-sdk`):
 
@@ -211,8 +214,8 @@ Build any bespoke domain app by composing thin app-owned helpers directly over M
 | App Capability | General Muabase Primitives & Horizontal SDK Helpers | Core Wasm Services |
 | :--- | :--- | :--- |
 | **OAuth -> Passkeys, Session Keys & Gasless UX** | `migrateOAuthAccount`, `createEphemeralSessionKey` (low-stakes writes with mandatory WebAuthn + `IntentPreview` step-up), `registerPasskey`, `enableGaslessActions` | `auth-delg`, `creds` |
-| **Off-Chain Webhooks, Cron, Email & S3/R2 Blobs** | `mua-edge` (`diff_proof`-verified webhooks with persistent JSONL delivery log, cron, zero-PII email envelopes, SigV4 presigner), `uploadVerifiedBlob`, `uploadEncryptedBlob`, `fetchVerifiedBlob` | `mua-edge`, SDK `storage` |
-| **Durable Diff Streams & Ephemeral Presence** | Streaming `/native/events/diff` (`veritrie.diff_proof.v1` + `Last-Event-ID` replay) alongside isolated `OPAQUE` `createEphemeralChannel` presence & broadcast | `muanode`, `mua-edge`, SDK `stream` |
+| **Off-Chain Webhooks, Cron, Email & S3/R2 Blobs** | `mua-edge` (`diff_proof`-verified webhooks with persistent JSONL delivery log, async retry + dead-letter queue, cron, zero-PII email workers, SigV4 presigner), `uploadVerifiedBlob`, `uploadEncryptedBlob`, `fetchVerifiedBlob` | `mua-edge`, SDK `storage` |
+| **Durable Diff Streams & Ephemeral Presence** | Streaming `/native/events/diff` (`veritrie.diff_proof.v1` + `Last-Event-ID` replay) alongside native bidirectional WebSocket `OPAQUE` `/edge/realtime/ws` rooms (`createEphemeralChannel` with presence eviction & bounded reconnect) | `muanode`, `mua-edge`, SDK `stream` |
 | **Collaborative Permissions & Quorums** | Standing Groups, bounded `3–7` peer Circles (`createBoundCircle`), `auth-dyn` bindings, binary recall, private `#[table]` / `#[view]` gates | `groups`, `creds` |
 | **Tamper-Evident Pairwise Rankings** | Deterministic SHA-256 object/bytes hashing (`fingerprintArtifact`), pairwise Condorcet tournaments, off-chain tally anchoring (never ranks humans) | `evals` |
 | **Splits, Escrow & Non-Custodial Payouts** | Exact cent splits (`computeGovernedCommercialSplitCents`, `centsToQuantity`), pre-flight `IntentPreview`, `<= 500` bps cap, *Tahkim* milestones | `lease`, `payrails`, `escrow` |
@@ -255,8 +258,8 @@ node tools/muabase-cli/bin/muabase.mjs mcp
 ```
 
 - **MCP & Skills:** [`tools/muabase-mcp/bin/muabase-mcp.mjs`](tools/muabase-mcp/bin/muabase-mcp.mjs), [`.mcp.json`](.mcp.json), [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json), [`.agents/skills/`](.agents/skills/muabase/SKILL.md), and [`doc/AGENT_SETUP.md`](doc/AGENT_SETUP.md).
-- **Agent-First Cloud CLI (`@muabase/cli` + `@muabase/mcp`):** `muabase cloud <init|provision|deploy|status|peers|verify-anchor|export-snapshot>` and MCP `muabase_cloud_manage` / `muabase_cloud_verify_anchor` support `--json`, `--dry-run`, `muabase.intent.v1` previews, Hybrid `3f + 1` peer checks, and 1-command snapshot exit.
-- **Muabase Studio (`packages/user/Studio/ui`):** Unified Local + Managed Cloud console with an environment switcher (`Local psinode` | `Managed Cloud (anchor)` | `Hybrid BFT` | `Sandbox`), `Cmd+K` palette, VeriTrie table explorer (`/tables`), Actions & GraphQL playground (`/actions`), invariant simulators (`/invariants`), Headless SDK generator (`/sdk`), Managed Cloud console (`/cloud`) with 1:1 `@muabase/cli`/`@muabase/mcp` parity on every panel, and Agents & MCP Hub (`/agents`).
+- **Agent-First Cloud CLI (`@muabase/cli` + `@muabase/mcp`):** `muabase cloud <init|provision|deploy|status|peers|verify-anchor|export-snapshot|serve>` and MCP `muabase_cloud_manage` / `muabase_cloud_verify_anchor` support `--json`, `--dry-run`, `muabase.intent.v1` previews, Hybrid `3f + 1` peer checks, and 1-command snapshot exit.
+- **Muabase Studio (`packages/user/Studio/ui`):** Unified Local + Managed Cloud console with an environment switcher (`Local muanode` | `Managed Cloud (anchor)` | `Hybrid BFT` | `Sandbox`), `Cmd+K` palette, VeriTrie table explorer (`/tables`), Actions & GraphQL playground (`/actions`), invariant simulators (`/invariants`), Headless SDK generator (`/sdk`), Managed Cloud console (`/cloud`) with 1:1 `@muabase/cli`/`@muabase/mcp` parity on every panel, and Agents & MCP Hub (`/agents`).
 
 ---
 
@@ -264,26 +267,27 @@ node tools/muabase-cli/bin/muabase.mjs mcp
 
 ```text
 ├── spec/protocol-manifest.json   # Single source of truth for 15 services, 30 locale keys & invariants
-├── blueprints/                   # Capability-tagged manifest.json + 8 reference app guides
-├── libraries/
-│   └── veritrie/                 # Hermetic C++20 COW-ART, DWAL, Merkleizer & realtime fanout bus
+├── blueprints/                   # Capability-tagged manifest.json (incl. saas-starter) + 8 reference app guides
 ├── packages/
-│   ├── system/                   # Core services (StagedTx, AuthDelegate, Credentials, Producers, Sites...)
+│   ├── system/                   # Core system service packages (StagedTx, AuthDelegate, Credentials, Producers, Sites...)
 │   └── user/                     # Protocol services (Tokens, Lease, RiskPool, Claims, Evaluations, Netting,
 │                                 # Yields, Payrails, Waqf, Escrow, Custody, Groups, Studio/ui)
 ├── rust/
 │   ├── muabase_core/             # Shared ledger, custody, intent previews, live SQL, ABI diff, WebAuthn/session keys & privacy
-│   ├── muanode/                  # Rust-native node (VeriTrie COW-ART + VeriVM + live SQL + streaming diff SSE + session gate)
-│   ├── mua-edge/                 # Outer-tier async edge (diff_proof webhooks, cron, email, S3/R2 SigV4 presign, OPAQUE presence)
+│   ├── muanode/                  # Rust-native node (nfoldx/veritrie COW-ART + nfoldx/verivm + live SQL + streaming diff SSE + session gate)
+│   ├── mua-edge/                 # Outer-tier async edge (diff_proof webhooks + retry/DLQ, cron, email, S3/R2 SigV4 presign, OPAQUE WS)
 │   ├── mua-watch/ · mua-attest/ · mua-replica/ # Falsifiable, attested, and auditable outer trust tiers
 │   ├── muabase-cli/ · muatest/   # Rust CLI (build/snapshot/audit/schema-diff/branch) & deterministic Wasm test runner
-│   ├── muabase_test/             # In-process rollback & #[view] test harness (no node boot needed)
-│   └── psibase/                  # Rust Wasm service runtime & bindings
-├── sdk/headless-sdk/             # Reactive TypeScript SDK (@muabase/headless-sdk)
-├── tools/                        # Zero-dep CLI (@muabase/cli), MCP server (@muabase/mcp), proof/anchor CLIs & tests
+│   └── muabase_test/             # In-process rollback & #[view] test harness (no node boot needed)
+├── sdk/headless-sdk/             # Reactive TypeScript SDK (@muabase/headless-sdk: core, auth, storage, stream, sql, merkle)
+├── tools/                        # Zero-dep CLI (@muabase/cli), runnable muabase.cloud.v1 server, MCP server (@muabase/mcp) & tests
+├── Dockerfile.muabase            # Multi-stage Rust-native image (muanode + mua-edge + muabase CLI)
+├── docker-compose.muabase.yml    # Turnkey local muanode + mua-edge Compose fallback
 ├── bench/                        # Reproducible storage, SSE fanout & Merkle proof benchmarks
 └── doc/                          # Specifications, Regulatory Thesis, mdBook source, agent setup & source build guides
 ```
+
+> **Verifiable Core sibling crates:** `nfoldx/veritrie` (COW-ART + DWAL + Merkle proofs), `nfoldx/verivm` (stock `wasmtime` + `wasmi` oracle), and `nfoldx/veripack` (canonical float-free codec) live as hermetic sibling repositories alongside `muabase/`.
 
 ## Documentation
 
@@ -293,9 +297,8 @@ node tools/muabase-cli/bin/muabase.mjs mcp
 | [doc/REGULATORY_THESIS.md](doc/REGULATORY_THESIS.md) | Software-as-Free-Speech, toil automation & Continuous Prudential Proof vs. paper licensing |
 | [doc/MUABASE_SPEC.md](doc/MUABASE_SPEC.md) | Normative protocol architecture, execution modes, formulas & custody/intent specs |
 | [compliance.md](compliance.md) | *Fiqh al-Mu‘amalat* jurisprudence, AAOIFI citations & ethical verification checklist |
-| [libraries/veritrie/README.md](libraries/veritrie/README.md) | Hermetic `VeriTrie` storage engine architecture, neutral trade-offs & upstream incubation guidance |
 | [bench/README.md](bench/README.md) | Reproducible `VeriTrie` vs. SQLite WAL benchmarks, SSE fanout & scope boundaries |
-| [doc/BUILD_FROM_SOURCE.md](doc/BUILD_FROM_SOURCE.md) | Native `VeriTrie` (`libraries/veritrie`) build and full `psinode` + Wasm compilation (Linux, Nix, macOS) |
+| [doc/BUILD_FROM_SOURCE.md](doc/BUILD_FROM_SOURCE.md) | Building the Rust-native stack (`muanode`, `mua-edge`, `veritrie`, `verivm`, `veripack`) and Wasm services from source |
 | [doc/AGENT_SETUP.md](doc/AGENT_SETUP.md) | Multi-agent MCP + Skills installer and tool reference |
 | [AGENTS.md](AGENTS.md) · [llms.txt](llms.txt) | Contributor/agent hard rules & machine context |
 | [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) | Local verification checks (`node --test tools/test-*.mjs`), coding conventions & vulnerability reporting |

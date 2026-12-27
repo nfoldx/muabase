@@ -1,6 +1,6 @@
 ---
 name: muabase
-description: Build, query, and audit zero-middleware applications on Muabase (VeriTrie Wasm-in-Database OS on psibase). Use whenever writing @muabase/headless-sdk code, running live SQL-style queries (muabase.live_sql.v1 / useMuabaseSql) or GraphQL over VeriTrie tables, dispatching Wasm service actions, validating commercial/custody/intent invariants (93/4/3 governed splits, >= 5100 bps tangible floor, dual-witness SHA-256 gates, full-reserve custody solvency, muabase.intent.v1 previews), or translating between institutional and Fiqh al-Mu'amalat locales.
+description: Build, query, and audit zero-middleware applications on Muabase (VeriTrie Wasm-in-Database OS on psibase). Use whenever writing @muabase/sdk code, running live SQL-style queries (muabase.live_sql.v1 / useMuabaseSql) or GraphQL over VeriTrie tables, dispatching Wasm service actions, validating commercial/custody/intent invariants (93/4/3 governed splits, >= 5100 bps tangible floor, dual-witness SHA-256 gates, full-reserve custody solvency, muabase.intent.v1 previews), or translating between institutional and Fiqh al-Mu'amalat locales.
 ---
 
 # Muabase Core Agent Skill
@@ -74,9 +74,9 @@ When building any app, SDK helper, or UI on Muabase:
 - **(a) Wasm Invariant Boundary:** Push commercial, custodial, and privacy invariants into deterministic Wasm transitions within the concentric Core–Witness–Edge boundary (never UI-only policy).
 - **(b) `IntentPreview` & `intent_hash`:** Surface a deterministic pre-flight `IntentPreview` (`muabase.intent.v1`, separating *What the System Guarantees* from *What You Are Choosing*, exact integer flows, `custody_mode`, and `reversibility`) and pass an explicit caller-supplied `intent_hash` (`64-hex`) before every consequential signature.
 - **(c) Zero Dark Patterns or Human Ranking:** Never rank humans, never inject engagement feeds, pre-checked opt-ins (e.g., force explicit acceptance flags in `proposeExplicit` / `proposeDisbursement`), or silent financial defaults.
-- **(d) Automate Toil to Protect *Waqt* & *ʿAql*:** Let deterministic Wasm and `@muabase/headless-sdk` absorb mechanical accounting, Merkle proof sealing, *Taṭhīr* purification, and selective-disclosure cryptography so the user's time (*waqt*) and intellect (*ʿaql*) stay free for worship, stewardship, and real work.
+- **(d) Automate Toil to Protect *Waqt* & *ʿAql*:** Let deterministic Wasm and `@muabase/sdk` absorb mechanical accounting, Merkle proof sealing, *Taṭhīr* purification, and selective-disclosure cryptography so the user's time (*waqt*) and intellect (*ʿaql*) stay free for worship, stewardship, and real work.
 
-## 5. Standard `@muabase/headless-sdk` Pattern
+## 5. Standard `@muabase/sdk` Pattern
 
 Compose thin app-owned domain modules directly over the 15 canonical namespaces and general horizontal helpers (`fingerprintArtifact`, `centsToQuantity`, `computeYieldSmoothingBand`, `computeGovernedCommercialSplitCents`, `client.groups.createBoundCircle`, `client.payrails.previewBountyPayoutSplit`, and camelCase `client.authDelg.*`):
 
@@ -87,7 +87,7 @@ import {
   fingerprintArtifact,
   useMuabaseSql,
   useMuabaseTable,
-} from "@muabase/headless-sdk";
+} from "@muabase/sdk";
 
 export const client = createMuabaseClient({
   endpoint: process.env.NEXT_PUBLIC_PSIBASE_RPC_URL || "http://localhost:8080",
@@ -104,7 +104,7 @@ const digest = await fingerprintArtifact({ kind: "listing", slug: "cam-01" });
 const units = centsToQuantity(12_500); // { value: 1250000 }
 ```
 
-### Zero-PII OAuth / Supabase Auth Migration (`@muabase/headless-sdk/auth`)
+### Zero-PII OAuth / Supabase Auth Migration (`@muabase/sdk/auth`)
 Verify Google, Apple, or Supabase OIDC JWTs, bind a browser passkey in `"auth-delg"`, issue a recallable `"creds"` `domain_badge`, and seal PII off-chain via `migrateOAuthAccount` (or `buildOAuthToPasskeyMigrationPlan`). See `llms.txt` or `README.md` for the full snippet.
 
 For full reference, read `llms.txt` in the repository root.

@@ -2,7 +2,7 @@
 
 ## Reporting a Vulnerability
 
-Muabase implements deterministic financial, escrow, arbitration, and storage primitives (`veritrie`, `muabase_core`, Wasm system/user services, and `@muabase/headless-sdk`). Please **do not** report security vulnerabilities through public GitHub issues or pull requests.
+Muabase implements deterministic financial, escrow, arbitration, and storage primitives (`veritrie`, `muabase_core`, Wasm system/user services, and `@muabase/sdk`). Please **do not** report security vulnerabilities through public GitHub issues or pull requests.
 
 Instead, report vulnerabilities privately via **GitHub Security Advisories** ("Report a vulnerability" under the repository's **Security** tab).
 

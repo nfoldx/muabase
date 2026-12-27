@@ -11,7 +11,7 @@ body:
         - VeriTrie (libraries/veritrie C++ storage / Merkle)
         - rust/muabase_core
         - System / User Wasm Services
-        - "@muabase/headless-sdk"
+        - "@muabase/sdk"
         - Web Apps / Studio UI
         - CLI / Tools / CI
         - Documentation / Quickstarts

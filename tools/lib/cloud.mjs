@@ -822,7 +822,7 @@ export function buildPortableExitBundle({
     m.custodyMode === "SELF_CUSTODY"
       ? {
           custodyMode: "SELF_CUSTODY",
-          note: "Keys remain 100% client-held; point @muabase/headless-sdk endpoint to your self-hosted psinode URL.",
+          note: "Keys remain 100% client-held; point @muabase/sdk endpoint to your self-hosted psinode URL.",
         }
       : {
           custodyMode: m.custodyMode,

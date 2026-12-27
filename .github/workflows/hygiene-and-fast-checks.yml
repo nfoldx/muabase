@@ -59,8 +59,8 @@ jobs:
         run: |
           cargo clippy --manifest-path rust/Cargo.toml -p muabase_core -p muabase_test --all-targets -- -D warnings
 
-  headless-sdk:
-    name: Headless SDK (typecheck & tests)
+  ts-sdk:
+    name: TypeScript SDK (typecheck & tests)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -76,12 +76,12 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Install TypeScript for headless-sdk
-        working-directory: sdk/headless-sdk
+      - name: Install TypeScript for @muabase/sdk
+        working-directory: sdk/ts
         run: npm install --no-audit --no-fund
 
-      - name: Typecheck & test @muabase/headless-sdk
-        working-directory: sdk/headless-sdk
+      - name: Typecheck & test @muabase/sdk
+        working-directory: sdk/ts
         run: |
           npm run typecheck
           npm test

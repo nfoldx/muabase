@@ -17,7 +17,7 @@ if (!(globalThis)[MARKER]) {
     resolve(specifier, context, nextResolve) {
       const parentUrl = context.parentURL ?? "";
 
-      // Map ../dist/*.js (or full file URL under sdk/headless-sdk/dist/) to src/*.ts when dist is not built
+      // Map ../dist/*.js (or full file URL under sdk/ts/dist/) to src/*.ts when dist is not built
       if (specifier.endsWith(".js")) {
         let candidateUrl = null;
         if (specifier.startsWith(".") && parentUrl) {

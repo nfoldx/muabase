@@ -2,7 +2,7 @@
 
 ## 1. Fresh-History Origin
 
-`nfoldx/muabase` is initialized with a **clean single-commit root history (`main`)**—severing all 12,943 upstream `gofractally/psibase` and legacy `triedent` git history, branches (`sync/psibase-*`), and upstream remotes—while preserving the runnable Muabase protocol, all 15 canonical Wasm services, `spec/protocol-manifest.json`, `sdk/headless-sdk`, and `tools/*`.
+`nfoldx/muabase` is initialized with a **clean single-commit root history (`main`)**—severing all 12,943 upstream `gofractally/psibase` and legacy `triedent` git history, branches (`sync/psibase-*`), and upstream remotes—while preserving the runnable Muabase protocol, all 15 canonical Wasm services, `spec/protocol-manifest.json`, `sdk/ts`, and `tools/*`.
 
 | Field | Value |
 | :--- | :--- |

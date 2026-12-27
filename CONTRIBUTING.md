@@ -39,7 +39,7 @@ cargo test --manifest-path packages/system/Cargo.toml --lib \
   -p credentials -p staged-tx
 
 # 3. Headless TypeScript SDK typecheck & tests
-cd sdk/headless-sdk && npm run typecheck && npm test
+cd sdk/ts && npm run typecheck && npm test
 ```
 
 ### Testing Services In-Process (`muabase_test`)

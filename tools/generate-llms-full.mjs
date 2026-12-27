@@ -59,7 +59,7 @@ export const BUNDLE_FILES = [
   { filename: "02-specs-and-compliance.txt", sections: ["specs"] },
   { filename: "03-skills-and-tooling.txt", sections: ["skills"] },
   { filename: "04-blueprints.txt", sections: ["blueprints"] },
-  { filename: "05-headless-sdk.txt", sections: ["sdk"] },
+  { filename: "05-sdk.txt", sections: ["sdk"] },
   { filename: "06-core-engine.txt", sections: ["core"] },
 ];
 
@@ -93,11 +93,11 @@ function listFilesSorted(dirPath, ext, repoRoot) {
 }
 
 function listSdkFiles(repoRoot) {
-  const sdkSrc = join(repoRoot, "sdk", "headless-sdk", "src");
+  const sdkSrc = join(repoRoot, "sdk", "ts", "src");
   const topLevel = readdirSync(sdkSrc)
     .filter((f) => f.endsWith(".ts") && statSync(join(sdkSrc, f)).isFile())
     .sort((a, b) => a.localeCompare(b))
-    .map((f) => `sdk/headless-sdk/src/${f}`);
+    .map((f) => `sdk/ts/src/${f}`);
 
   const services = listFilesSorted(join(sdkSrc, "services"), ".ts", repoRoot);
   const react = listFilesSorted(join(sdkSrc, "react"), ".ts", repoRoot);
@@ -198,7 +198,7 @@ export function collectSections(repoRoot = REPO_ROOT) {
     {
       id: "part-6",
       slug: "sdk",
-      title: "Part 6: `@muabase/headless-sdk` Public API & Service Clients",
+      title: "Part 6: `@muabase/sdk` Public API & Service Clients",
       files: sdkFiles,
     },
     {
@@ -257,7 +257,7 @@ function buildRepositoryMap(repoRoot) {
     "| Storage & Merkle Engine (Rust) | `nfoldx/veritrie` | DWAL, `CowArt`, `PinnedStatePool`, `live_sql` (`muabase.live_sql.v1`), `veritrie.state_proof.v1` SHA-256 proofs, `--mode dev|anchored|witnessed|federated` |",
     "| Core Rust Invariants | `rust/muabase_core/` | Shared validation, attestation, triage, Schulze Condorcet, privacy commitments, `#[view]` & zero-RLS live SQL gates, WebAuthn P-256 |",
     "| In-Process Test Harness | `rust/muabase_test/` | Atomic rollback `TestContext`, private table & live SQL enforcement, deterministic clock/RNG |",
-    "| Headless TypeScript SDK | `sdk/headless-sdk/` | `@muabase/headless-sdk` — typed clients for all 15 services, live SQL (`querySql` / `useMuabaseSql`) & GraphQL (`useMuabaseTable`), offline Merkle verification |",
+    "| Headless TypeScript SDK | `sdk/ts/` | `@muabase/sdk` — typed clients for all 15 services, live SQL (`querySql` / `useMuabaseSql`) & GraphQL (`useMuabaseTable`), offline Merkle verification |",
     "| Agent & Developer Tooling | `tools/` | Zero-dependency `@muabase/cli` (incl. `cloud`), `@muabase/mcp` (17 tools / 11 resources / 2 prompts), `lib/cloud.mjs` (`muabase.cloud.v1`), `verify-merkle-proof.mjs`, `checkpoint-anchor.mjs`, `github-attest.mjs` |",
     "| Studio UI | `packages/user/Studio/ui/` | Unified Local + Managed Cloud console (`/cloud`, environment switcher, 1:1 CLI/MCP parity), table inspector, Wasm action playground, invariant simulator, Agents & MCP Hub |",
     "| Specs & Blueprints | `spec/`, `blueprints/`, `doc/` | Single-source `protocol-manifest.json`, `blueprints/manifest.json`, 8 reference app blueprints, mdBook docs |",

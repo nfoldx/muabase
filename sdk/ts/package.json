@@ -1,5 +1,5 @@
 {
-  "name": "@muabase/headless-sdk",
+  "name": "@muabase/sdk",
   "version": "1.0.0",
   "description": "Reactive Headless SDK for Muabase & Psibase Wasm-in-Database State Machine",
   "type": "module",
@@ -90,7 +90,7 @@
     "muabase",
     "psibase",
     "rwa",
-    "headless-sdk",
+    "sdk",
     "p2p-rentals",
     "islamic-jurisprudence",
     "fiqh-al-muamalat",
@@ -101,7 +101,7 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/tseyt/muabase.git",
-    "directory": "sdk/headless-sdk"
+    "directory": "sdk/ts"
   },
   "peerDependencies": {
     "react": "^18.0.0 || ^19.0.0"
