@@ -25,7 +25,10 @@ import {
   buildSponsorPolicyWasmAction,
   createCloudControlPlaneClient,
 } from "../../lib/cloud.mjs";
-import { createCloudControlPlaneServer } from "../../lib/cloud-server.mjs";
+import {
+  createCloudControlPlaneServer,
+  createProcessRuntimeDriver,
+} from "../../lib/cloud-server.mjs";
 import { checkNodeHealth } from "../../lib/http.mjs";
 import {
   REPO_ROOT,
@@ -62,7 +65,9 @@ Commands:
                           peers                   Validate/configure external 3f+1 federated peers (--peers|--peers-file)
                           verify-anchor           Verify L1/L2 checkpoint anchor against veritrie.state_proof.v1
                           export-snapshot         Export & verify portable VeriTrie exit bundle (--out <file>)
-                          serve                   Start local runnable muabase.cloud.v1 control-plane server (--host 127.0.0.1 --port 8787 --data <dir>)
+                          env [dir]               Export frontend .env vars (--framework vite|nextjs|expo|raw --out .env.local)
+                          preview <branch> [dir]  Create isolated VeriTrie PR preview branch (--pr <num> --dry-run)
+                          serve                   Start local runnable muabase.cloud.v1 control-plane server (--host 127.0.0.1 --port 8787 --data <dir> --spawn-runtime)
   gen <abi.json>          Generate strict TypeScript client (public tables, #[view]s, branded unit types)
                           --out <dir> (default: ./src/generated)
   schema-diff <old> <new> Diff two muabase.service_abi.v1 JSON schemas (exits 2 on breaking changes)
@@ -105,6 +110,7 @@ function parseFlags(argv) {
       "dry-run": { type: "boolean", default: false },
       "no-studio": { type: "boolean", default: false },
       "no-edge": { type: "boolean", default: false },
+      "spawn-runtime": { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
       version: { type: "boolean", short: "v", default: false },
       endpoint: { type: "string", default: process.env.MUABASE_ENDPOINT || "http://localhost:8080" },
@@ -155,6 +161,9 @@ function parseFlags(argv) {
       sites: { type: "string" },
       "key-utf8": { type: "string" },
       "block-num": { type: "string" },
+      framework: { type: "string" },
+      branch: { type: "string" },
+      pr: { type: "string" },
     },
   });
 
@@ -165,6 +174,7 @@ function parseFlags(argv) {
       dryRun: Boolean(values["dry-run"]),
       noStudio: Boolean(values["no-studio"]),
       noEdge: Boolean(values["no-edge"]),
+      spawnRuntime: Boolean(values["spawn-runtime"]),
       edgePort: values["edge-port"],
       edgeBinary: values["edge-binary"],
       studioPort: values["studio-port"],
@@ -181,6 +191,9 @@ function parseFlags(argv) {
       expectedRoot: values["expected-root"],
       keyUtf8: values["key-utf8"],
       blockNum: values["block-num"],
+      framework: values.framework,
+      branch: values.branch,
+      pr: values.pr,
     },
   };
 }
@@ -474,11 +487,68 @@ async function runCloudCommand(rest, flags) {
       return;
     }
 
+    case "env": {
+      const manifest = loadCloudManifestFromFlags(flags, subRest[0] || ".");
+      const framework = flags.framework || "vite";
+      const res = await cloudClient.env({
+        manifest,
+        projectSlug: manifest.projectSlug,
+        framework,
+        branch: flags.branch,
+        dryRun: flags.dryRun,
+      });
+      const dotenv = res.dotenv || res.data?.dotenv || "";
+      if (flags.out && dotenv) {
+        const outPath = resolve(flags.out);
+        mkdirSync(dirname(outPath), { recursive: true });
+        writeFileSync(outPath, dotenv, "utf8");
+        res.writtenFile = outPath;
+      }
+      emit(res, flags.json, [
+        `Muabase Cloud Frontend Env (${manifest.projectSlug}, framework=${framework}${res.dryRun ? ", dry-run" : ""})`,
+        ...(dotenv ? dotenv.trimEnd().split("\n").map((l) => `  ${l}`) : []),
+        ...(res.writtenFile ? [`  Saved to: ${res.writtenFile}`] : []),
+      ]);
+      return;
+    }
+
+    case "preview": {
+      const branchName = subRest[0];
+      if (!branchName) {
+        throw new Error("Usage: muabase cloud preview <branch-name> [dir] [--pr <num>] [--dry-run]");
+      }
+      const manifest = loadCloudManifestFromFlags(flags, subRest[1] || ".");
+      const res = await cloudClient.createPreviewBranch({
+        manifest,
+        projectSlug: manifest.projectSlug,
+        branchName,
+        prNumber: flags.pr !== undefined ? Number(flags.pr) : null,
+        custodyMode: flags.custodyMode || manifest.custodyMode,
+        intentHash: flags.intentHash,
+        dryRun: flags.dryRun,
+      });
+      emit(res, flags.json, [
+        `Muabase Cloud Preview Branch (${manifest.projectSlug}/${res.branchName || branchName}${res.dryRun ? ", dry-run" : ""})`,
+        `  IntentHash: ${res.intentPreview?.intentHash || res.data?.intentHash || ""}`,
+        ...(res.data?.branch?.rpcUrl ? [`  RPC URL:    ${res.data.branch.rpcUrl}`] : []),
+        ...(res.data?.branch?.edgeUrl ? [`  Edge URL:   ${res.data.branch.edgeUrl}`] : []),
+      ]);
+      return;
+    }
+
     case "serve": {
       const host = flags.host || "127.0.0.1";
       const port = flags.port !== undefined ? Number(flags.port) : 8787;
       const stateDir = flags.data ? resolve(flags.data) : resolve(".", ".muabase", "cloud-state");
       const apiToken = flags.token || process.env.MUABASE_CLOUD_TOKEN || "";
+      const runtimeDriver = flags.spawnRuntime
+        ? createProcessRuntimeDriver({
+            muanodeBin: flags.binary || "muanode",
+            muaEdgeBin: flags.edgeBinary || "mua-edge",
+            host,
+            dataRoot: resolve(stateDir, "runtimes"),
+          })
+        : null;
       if (flags.dryRun) {
         emit(
           {
@@ -491,17 +561,19 @@ async function runCloudCommand(rest, flags) {
             url: `http://${host}:${port}`,
             stateDir,
             authRequired: Boolean(apiToken),
+            spawnRuntime: Boolean(flags.spawnRuntime),
           },
           flags.json,
           [
             `Muabase Cloud Control Plane (${CLOUD_MANIFEST_VERSION}, dry-run)`,
             `  Bind:      http://${host}:${port}`,
             `  State Dir: ${stateDir}`,
+            `  Runtime:   ${flags.spawnRuntime ? "process (muanode + mua-edge)" : "declarative"}`,
           ],
         );
         return;
       }
-      const ctrl = createCloudControlPlaneServer({ stateDir, apiToken });
+      const ctrl = createCloudControlPlaneServer({ stateDir, apiToken, runtimeDriver });
       const bound = await ctrl.listen(port, host);
       emit(
         {
@@ -510,6 +582,7 @@ async function runCloudCommand(rest, flags) {
           version: CLOUD_MANIFEST_VERSION,
           ...bound,
           stateDir,
+          spawnRuntime: Boolean(flags.spawnRuntime),
         },
         flags.json,
         [
@@ -527,7 +600,7 @@ async function runCloudCommand(rest, flags) {
 
     default:
       throw new Error(
-        `Unknown cloud subcommand '${subcmd}'. Expected: init, provision, deploy, status, peers, verify-anchor, export-snapshot, serve.`,
+        `Unknown cloud subcommand '${subcmd}'. Expected: init, provision, deploy, status, peers, verify-anchor, export-snapshot, env, preview, serve.`,
       );
   }
 }

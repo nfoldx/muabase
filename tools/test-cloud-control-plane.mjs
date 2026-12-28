@@ -529,3 +529,93 @@ test("GIVEN live muabase.cloud.v1 control-plane server WHEN exercising real HTTP
     rmSync(stateDir, { recursive: true, force: true });
   }
 });
+
+test("GIVEN muabase cloud control plane with runtimeDriver WHEN provisioning, creating a PR preview branch, and exporting frontend env THEN live runtime URLs, branch isolation, and framework dotenv work end to end", async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), "muabase-cloud-env-branch-"));
+  const started = [];
+  let stoppedAll = false;
+  const runtimeDriver = {
+    async start(manifest) {
+      started.push(manifest.projectSlug);
+      return {
+        driver: "mock-process",
+        status: "running",
+        rpcUrl: `http://127.0.0.1:19080`,
+        edgeUrl: `http://127.0.0.1:19081`,
+      };
+    },
+    async stopAll() {
+      stoppedAll = true;
+    },
+  };
+
+  const srv = createCloudControlPlaneServer({ stateDir, runtimeDriver });
+  const bound = await srv.listen(0, "127.0.0.1");
+
+  try {
+    const client = createCloudControlPlaneClient({ cloudEndpoint: bound.url });
+    const manifest = buildCloudManifest({
+      projectSlug: "closet-coop",
+      mode: "anchored",
+      hosting: "managed",
+      custodyMode: "SHURA_CO_CUSTODY",
+      allowedOrigins: ["http://localhost:5173", "https://closet-coop.vercel.app"],
+    });
+
+    const provDry = await client.provision({ manifest, dryRun: true });
+    const provLive = await client.provision({
+      manifest,
+      intentHash: provDry.intentPreview.intentHash,
+      dryRun: false,
+    });
+    assert.equal(provLive.ok, true);
+    assert.deepEqual(started, ["closet-coop"]);
+    assert.equal(provLive.data.runtime.rpcUrl, "http://127.0.0.1:19080");
+    assert.equal(provLive.data.runtime.edgeUrl, "http://127.0.0.1:19081");
+
+    // Export Next.js env from live deployment
+    const nextEnv = await client.env({ manifest, framework: "nextjs", dryRun: false });
+    assert.equal(nextEnv.ok, true);
+    assert.equal(nextEnv.data.env.NEXT_PUBLIC_MUABASE_RPC_URL, "http://127.0.0.1:19080");
+    assert.equal(nextEnv.data.env.NEXT_PUBLIC_MUABASE_EDGE_URL, "http://127.0.0.1:19081");
+    assert.match(nextEnv.data.dotenv, /NEXT_PUBLIC_MUABASE_APP_SALT=[0-9a-f]{64}/);
+
+    // Create isolated PR preview branch
+    const branchDry = await client.createPreviewBranch({
+      manifest,
+      branchName: "pr-42-checkout",
+      prNumber: 42,
+      dryRun: true,
+    });
+    const branchLive = await client.createPreviewBranch({
+      manifest,
+      branchName: "pr-42-checkout",
+      prNumber: 42,
+      intentHash: branchDry.intentPreview.intentHash,
+      dryRun: false,
+    });
+    assert.equal(branchLive.ok, true);
+    assert.equal(
+      branchLive.data.branch.rpcUrl,
+      "http://127.0.0.1:19080/branches/pr-42-checkout",
+    );
+
+    // Export Vite env scoped to the preview branch
+    const branchEnv = await client.env({
+      manifest,
+      framework: "vite",
+      branch: "pr-42-checkout",
+      dryRun: false,
+    });
+    assert.equal(
+      branchEnv.data.env.VITE_MUABASE_RPC_URL,
+      "http://127.0.0.1:19080/branches/pr-42-checkout",
+    );
+    assert.equal(branchEnv.data.env.VITE_MUABASE_BRANCH, "pr-42-checkout");
+  } finally {
+    await srv.close();
+    rmSync(stateDir, { recursive: true, force: true });
+  }
+  assert.equal(stoppedAll, true, "expected runtimeDriver.stopAll() on server close");
+});
+

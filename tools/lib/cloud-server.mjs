@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { CANONICAL_SERVICE_SLUGS } from "./catalog.mjs";
@@ -11,10 +12,12 @@ import {
   assertMatchingCloudIntentHash,
   buildCloudIntentPreview,
   buildCloudManifest,
+  buildFrontendEnvMap,
   buildPortableExitBundle,
   buildSponsorPolicyWasmAction,
   buildSyntheticAnchoredStateProof,
   evaluateHybridBftTopology,
+  formatDotenv,
   validateCloudManifest,
   verifyCloudAnchor,
   verifyPortableExitBundle,
@@ -67,16 +70,93 @@ function sendJson(res, statusCode, payload) {
 }
 
 /**
+ * Spawns real `muanode` + `mua-edge` child processes per provisioned deployment slug
+ * so a frontend developer gets live RPC, Live SQL, SSE, and Private-Edge endpoints.
+ */
+export function createProcessRuntimeDriver({
+  muanodeBin = "muanode",
+  muaEdgeBin = "mua-edge",
+  host = "127.0.0.1",
+  basePort = 18080,
+  dataRoot = resolve(".", ".muabase", "cloud-runtimes"),
+} = {}) {
+  const processes = new Map();
+  let nextSlot = 0;
+
+  return {
+    async start(manifest) {
+      const slug = manifest.projectSlug;
+      if (processes.has(slug)) {
+        return processes.get(slug).info;
+      }
+      const rpcPort = basePort + nextSlot * 2;
+      const edgePort = rpcPort + 1;
+      nextSlot += 1;
+
+      const projectDataDir = join(resolve(dataRoot), slug);
+      mkdirSync(projectDataDir, { recursive: true });
+
+      const nodeProc = spawn(
+        muanodeBin,
+        ["--listen", `${host}:${rpcPort}`, "--data", projectDataDir],
+        { stdio: "ignore" },
+      );
+      const edgeProc = spawn(
+        muaEdgeBin,
+        ["--listen", `${host}:${edgePort}`, "--node-url", `http://${host}:${rpcPort}`],
+        { stdio: "ignore" },
+      );
+
+      const info = {
+        driver: "process",
+        status: "running",
+        rpcUrl: `http://${host}:${rpcPort}`,
+        edgeUrl: `http://${host}:${edgePort}`,
+        rpcPid: nodeProc.pid ?? null,
+        edgePid: edgeProc.pid ?? null,
+        dataDir: projectDataDir,
+      };
+      processes.set(slug, { nodeProc, edgeProc, info });
+      return info;
+    },
+
+    async stop(slug) {
+      const entry = processes.get(slug);
+      if (!entry) return;
+      try {
+        entry.nodeProc.kill("SIGTERM");
+      } catch {
+        // already exited
+      }
+      try {
+        entry.edgeProc.kill("SIGTERM");
+      } catch {
+        // already exited
+      }
+      processes.delete(slug);
+    },
+
+    async stopAll() {
+      for (const slug of [...processes.keys()]) {
+        await this.stop(slug);
+      }
+    },
+  };
+}
+
+/**
  * Creates a runnable zero-dependency `muabase.cloud.v1` HTTP control-plane server
  * enforcing:
  * - Deterministic `muabase.intent.v1` `intentHash` validation on all mutations
  * - Anti-theater Hybrid `3f + 1` quorum diversity (`external >= floor(2N/3) + 1`)
  * - External anchoring (`transparency_log` default; rejects `none` on managed/hybrid)
- * - Persistent deployment state & real `VeriTrie` DWAL cold-segment snapshot exports
+ * - Persistent deployment state, live runtime driver hooks, frontend `env` export,
+ *   isolated preview branches, & real `VeriTrie` DWAL cold-segment snapshot exports
  */
 export function createCloudControlPlaneServer({
   stateDir = null,
   apiToken = "",
+  runtimeDriver = null,
 } = {}) {
   const resolvedStateDir = stateDir ? resolve(stateDir) : null;
   const deployments = new Map();
@@ -203,6 +283,15 @@ export function createCloudControlPlaneServer({
               : `${manifest.projectSlug}-anchor-1`,
         });
 
+        const runtimeInfo = runtimeDriver
+          ? await runtimeDriver.start(manifest)
+          : {
+              driver: "declarative",
+              status: "ready",
+              rpcUrl: manifest.origins.rpcEndpoint,
+              edgeUrl: manifest.origins.edgeEndpoint,
+            };
+
         const record = {
           version: CLOUD_MANIFEST_VERSION,
           projectSlug: manifest.projectSlug,
@@ -220,6 +309,8 @@ export function createCloudControlPlaneServer({
           sponsorAction: buildSponsorPolicyWasmAction(manifest),
           usedSponsoredActionsToday: 0,
           bftSummary: validation.bftSummary,
+          runtime: runtimeInfo,
+          branches: [],
         };
         deployments.set(manifest.projectSlug, record);
         persistDeployments();
@@ -233,6 +324,7 @@ export function createCloudControlPlaneServer({
           blockNum: record.blockNum,
           stateRoot: record.stateRoot,
           sponsorAction: record.sponsorAction,
+          runtime: record.runtime,
           intentHash: intentPreview.intentHash,
         });
         return;
@@ -283,6 +375,13 @@ export function createCloudControlPlaneServer({
           coldSegmentBackup: mfest.anchoring.coldSegmentBackup,
           anchoring: mfest.anchoring,
           origins: mfest.origins,
+          runtime: record.runtime || {
+            driver: "declarative",
+            status: "ready",
+            rpcUrl: mfest.origins.rpcEndpoint,
+            edgeUrl: mfest.origins.edgeEndpoint,
+          },
+          branches: Array.isArray(record.branches) ? record.branches : [],
           deployedServices: record.deployedServices,
           sitesBundleDigest: record.sitesBundleDigest,
           sponsorQuota: {
@@ -293,6 +392,109 @@ export function createCloudControlPlaneServer({
           },
           hybridFederated:
             mfest.mode === "federated" ? evaluateHybridBftTopology(mfest.validators) : null,
+        });
+        return;
+      }
+
+      // GET /v1/deployments/:slug/env -> frontend-ready env map & dotenv
+      if (req.method === "GET" && actionPath === "env") {
+        const framework = url.searchParams.get("framework") || "vite";
+        const branchName = url.searchParams.get("branch") || undefined;
+        const matchedBranch = branchName
+          ? (record.branches || []).find((b) => b.branchName === branchName)
+          : null;
+        const rpcUrl = matchedBranch?.rpcUrl || record.runtime?.rpcUrl || record.manifest.origins.rpcEndpoint;
+        const edgeUrl = matchedBranch?.edgeUrl || record.runtime?.edgeUrl || record.manifest.origins.edgeEndpoint;
+        const env = buildFrontendEnvMap(record.manifest, {
+          framework,
+          rpcUrl,
+          edgeUrl,
+          branch: matchedBranch?.branchName || branchName,
+        });
+        sendJson(res, 200, {
+          ok: true,
+          version: CLOUD_MANIFEST_VERSION,
+          projectSlug: slug,
+          framework,
+          branch: matchedBranch?.branchName || branchName || null,
+          runtime: { rpcUrl, edgeUrl },
+          env,
+          dotenv: formatDotenv(env),
+        });
+        return;
+      }
+
+      // GET /v1/deployments/:slug/branches -> list VeriTrie preview branches
+      if (req.method === "GET" && actionPath === "branches") {
+        sendJson(res, 200, {
+          ok: true,
+          version: CLOUD_MANIFEST_VERSION,
+          projectSlug: slug,
+          branches: Array.isArray(record.branches) ? record.branches : [],
+        });
+        return;
+      }
+
+      // POST /v1/deployments/:slug/branches -> create isolated VeriTrie preview branch
+      if (req.method === "POST" && actionPath === "branches") {
+        const body = await readJsonBody(req);
+        const branchName = String(body.branchName || "").trim().toLowerCase();
+        if (!branchName || !/^[a-z0-9][a-z0-9-]{0,47}$/.test(branchName)) {
+          sendJson(res, 400, {
+            ok: false,
+            error: "branchName must be lowercase alphanumeric/hyphen (1..48 chars).",
+          });
+          return;
+        }
+        const prNumber =
+          body.prNumber !== null && body.prNumber !== undefined ? Number(body.prNumber) : null;
+        const intentPreview = buildCloudIntentPreview({
+          action: "createPreviewBranch",
+          manifest: record.manifest,
+          custodyMode: record.manifest.custodyMode,
+          params: {
+            branch_name: branchName,
+            pr_number: prNumber !== null ? String(prNumber) : "none",
+          },
+        });
+        assertMatchingCloudIntentHash(intentPreview, body.intentHash);
+
+        const baseRpc = record.runtime?.rpcUrl || record.manifest.origins.rpcEndpoint;
+        const baseEdge = record.runtime?.edgeUrl || record.manifest.origins.edgeEndpoint;
+        const branchRpcUrl = `${baseRpc}/branches/${encodeURIComponent(branchName)}`;
+        const branchEdgeUrl = `${baseEdge}/branches/${encodeURIComponent(branchName)}`;
+        const branchRecord = {
+          branchName,
+          prNumber,
+          parentBlockNum: record.blockNum,
+          parentStateRoot: record.stateRoot,
+          rpcUrl: branchRpcUrl,
+          edgeUrl: branchEdgeUrl,
+          createdAt: new Date().toISOString(),
+          intentHash: intentPreview.intentHash,
+        };
+        if (!Array.isArray(record.branches)) record.branches = [];
+        const existingIdx = record.branches.findIndex((b) => b.branchName === branchName);
+        if (existingIdx >= 0) {
+          record.branches[existingIdx] = branchRecord;
+        } else {
+          record.branches.push(branchRecord);
+        }
+        record.updatedAt = new Date().toISOString();
+        persistDeployments();
+
+        sendJson(res, 201, {
+          ok: true,
+          version: CLOUD_MANIFEST_VERSION,
+          projectSlug: slug,
+          branch: branchRecord,
+          env: buildFrontendEnvMap(record.manifest, {
+            framework: "vite",
+            rpcUrl: branchRpcUrl,
+            edgeUrl: branchEdgeUrl,
+            branch: branchName,
+          }),
+          intentHash: intentPreview.intentHash,
         });
         return;
       }
@@ -610,7 +812,10 @@ export function createCloudControlPlaneServer({
         });
       });
     },
-    close() {
+    async close() {
+      if (runtimeDriver?.stopAll) {
+        await runtimeDriver.stopAll();
+      }
       return new Promise((resolvePromise) => server.close(() => resolvePromise()));
     },
   };

@@ -333,6 +333,13 @@ export function buildCloudManifest(options = {}) {
         ? buildDefaultHybridValidators(projectSlug, region)
         : [];
 
+  const rawAllowedOrigins = Array.isArray(options.allowedOrigins)
+    ? options.allowedOrigins
+    : Array.isArray(options.origins?.allowedOrigins)
+      ? options.origins.allowedOrigins
+      : [];
+  const allowedOrigins = [...new Set(rawAllowedOrigins.map((o) => String(o).trim()).filter(Boolean))];
+
   const manifest = {
     version: CLOUD_MANIFEST_VERSION,
     projectSlug,
@@ -342,10 +349,12 @@ export function buildCloudManifest(options = {}) {
     custodyMode,
     origins: {
       rootDomain,
-      rpcEndpoint: String(options.rpcEndpoint || `https://${rootDomain}`).replace(/\/$/, ""),
+      rpcEndpoint: String(options.rpcEndpoint || options.origins?.rpcEndpoint || `https://${rootDomain}`).replace(/\/$/, ""),
+      edgeEndpoint: String(options.edgeEndpoint || options.origins?.edgeEndpoint || `https://edge.${rootDomain}`).replace(/\/$/, ""),
       sitesWildcard: `*.${rootDomain}`,
       supervisorOrigin: `https://supervisor.${rootDomain}`,
       isolatedWebAuthn: options.isolatedWebAuthn !== undefined ? Boolean(options.isolatedWebAuthn) : true,
+      allowedOrigins,
     },
     anchoring: {
       enabled: options.anchoringEnabled !== undefined ? Boolean(options.anchoringEnabled) : true,
@@ -1394,5 +1403,138 @@ export function createCloudControlPlaneClient({
         throw new Error(`Failed to export snapshot from ${url}: ${err.message}`);
       }
     },
+
+    async env({
+      manifest,
+      projectSlug,
+      framework = "vite",
+      rpcUrl,
+      edgeUrl,
+      branch,
+      dryRun = false,
+    } = {}) {
+      const m = buildCloudManifest({
+        ...(manifest || {}),
+        ...(projectSlug ? { projectSlug } : {}),
+      });
+      const localEnv = buildFrontendEnvMap(m, { framework, rpcUrl, edgeUrl, branch });
+      const dotenv = formatDotenv(localEnv);
+      const query = new URLSearchParams({ framework: String(framework || "vite") });
+      if (branch) query.set("branch", String(branch));
+      const path = `/v1/deployments/${encodeURIComponent(m.projectSlug)}/env?${query.toString()}`;
+      if (dryRun) {
+        return {
+          ok: true,
+          dryRun: true,
+          version: CLOUD_MANIFEST_VERSION,
+          projectSlug: m.projectSlug,
+          framework: String(framework || "vite"),
+          env: localEnv,
+          dotenv,
+          request: { method: "GET", url: `${baseUrl}${path}`, headers: redactedHeaders() },
+        };
+      }
+      return dispatch("GET", path, undefined, { projectSlug: m.projectSlug, framework });
+    },
+
+    async createPreviewBranch({
+      manifest,
+      projectSlug,
+      branchName,
+      prNumber = null,
+      custodyMode,
+      intentHash,
+      dryRun = false,
+    } = {}) {
+      const m = buildCloudManifest({
+        ...(manifest || {}),
+        ...(projectSlug ? { projectSlug } : {}),
+        ...(custodyMode ? { custodyMode } : {}),
+      });
+      const cleanBranch = normalizeSlug(branchName || (prNumber ? `pr-${prNumber}` : "preview-1"));
+      const chosenCustody = custodyMode || m.custodyMode;
+      const intentPreview = buildCloudIntentPreview({
+        action: "createPreviewBranch",
+        manifest: m,
+        custodyMode: chosenCustody,
+        params: {
+          branch_name: cleanBranch,
+          pr_number: prNumber !== null && prNumber !== undefined ? String(prNumber) : "none",
+        },
+      });
+      const body = {
+        version: CLOUD_MANIFEST_VERSION,
+        projectSlug: m.projectSlug,
+        branchName: cleanBranch,
+        prNumber: prNumber !== null && prNumber !== undefined ? Number(prNumber) : null,
+        intentHash: intentHash || intentPreview.intentHash,
+      };
+      const path = `/v1/deployments/${encodeURIComponent(m.projectSlug)}/branches`;
+      if (dryRun) {
+        return {
+          ok: true,
+          dryRun: true,
+          version: CLOUD_MANIFEST_VERSION,
+          projectSlug: m.projectSlug,
+          branchName: cleanBranch,
+          request: { method: "POST", url: `${baseUrl}${path}`, headers: redactedHeaders(), body },
+          intentPreview,
+        };
+      }
+      assertMatchingCloudIntentHash(intentPreview, intentHash);
+      return dispatch("POST", path, body, { intentPreview, branchName: cleanBranch });
+    },
   };
 }
+
+const FRAMEWORK_ENV_PREFIXES = Object.freeze({
+  vite: "VITE_",
+  nextjs: "NEXT_PUBLIC_",
+  expo: "EXPO_PUBLIC_",
+  raw: "",
+});
+
+/**
+ * Generates framework-scoped public frontend environment variables for Vite, Next.js,
+ * Expo/React Native, or raw usage so frontend developers can connect directly to
+ * `muanode` + `mua-edge` with zero manual URL plumbing.
+ */
+export function buildFrontendEnvMap(
+  manifest,
+  { framework = "vite", rpcUrl, edgeUrl, branch } = {},
+) {
+  const m = buildCloudManifest(manifest || {});
+  const fw = String(framework || "vite").trim().toLowerCase();
+  if (!(fw in FRAMEWORK_ENV_PREFIXES)) {
+    throw new Error(
+      `Unsupported framework '${framework}' (expected vite, nextjs, expo, or raw).`,
+    );
+  }
+  const prefix = FRAMEWORK_ENV_PREFIXES[fw];
+  const resolvedRpc = String(rpcUrl || m.origins.rpcEndpoint).replace(/\/$/, "");
+  const resolvedEdge = String(edgeUrl || m.origins.edgeEndpoint).replace(/\/$/, "");
+  const appSalt = sha256Hex(`muabase.app_salt.v1:${m.projectSlug}:${m.origins.rootDomain}`, false);
+
+  const env = {
+    [`${prefix}MUABASE_RPC_URL`]: resolvedRpc,
+    [`${prefix}MUABASE_EDGE_URL`]: resolvedEdge,
+    [`${prefix}MUABASE_PROJECT_SLUG`]: m.projectSlug,
+    [`${prefix}MUABASE_CUSTODY_MODE`]: m.custodyMode,
+    [`${prefix}MUABASE_SPONSOR_ACCOUNT`]: m.sponsorPolicy.sponsorAccount,
+    [`${prefix}MUABASE_APP_SALT`]: appSalt,
+  };
+  if (branch) {
+    env[`${prefix}MUABASE_BRANCH`] = String(branch).trim();
+  }
+  return env;
+}
+
+export function formatDotenv(envMap = {}) {
+  return (
+    Object.entries(envMap)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([k, v]) => `${k}=${String(v)}`)
+      .join("\n") + "\n"
+  );
+}
+
