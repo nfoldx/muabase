@@ -100,7 +100,7 @@ test("GIVEN Studio studio-cloud.ts and tools/lib/cloud.mjs WHEN evaluating Hybri
     assert.match(panelSpecs[key].cli, /--dry-run --json/);
     assert.ok(panelSpecs[key].mcpTool.startsWith("muabase_"));
   }
-  for (const pathname of ["/", "/tables", "/actions", "/invariants", "/sdk", "/cloud", "/agents"]) {
+  for (const pathname of ["/", "/tables", "/sql", "/actions", "/edge", "/invariants", "/sdk", "/cloud", "/agents"]) {
     const routeSpec = buildStudioRouteParitySpec({
       pathname,
       endpoint: "http://localhost:8080",
@@ -109,12 +109,12 @@ test("GIVEN Studio studio-cloud.ts and tools/lib/cloud.mjs WHEN evaluating Hybri
       locale: "institutional",
       manifest: studioManifest,
     });
-    assert.ok(routeSpec.cli.includes("muabase.mjs"));
+    assert.ok(routeSpec.cli.startsWith("mua "), `Expected pithy mua CLI for ${pathname}, got: ${routeSpec.cli}`);
     assert.ok(routeSpec.mcpTool.startsWith("muabase_"));
   }
 });
 
-test("GIVEN Muabase Studio UI files WHEN audited THEN /cloud route, environment switcher, ExplicitIntentDrawer, and 1:1 CLI/MCP parity are wired without dark patterns", () => {
+test("GIVEN Muabase Studio UI files WHEN audited THEN /cloud, /sql, /edge routes, environment switcher, ExplicitIntentDrawer, and 1:1 CLI/MCP parity are wired without dark patterns", () => {
   const router = readFileSync("packages/user/Studio/ui/src/router.tsx", "utf8");
   const layout = readFileSync("packages/user/Studio/ui/src/components/studio-layout.tsx", "utf8");
   const palette = readFileSync("packages/user/Studio/ui/src/components/command-palette.tsx", "utf8");
@@ -125,12 +125,20 @@ test("GIVEN Muabase Studio UI files WHEN audited THEN /cloud route, environment 
 
   assert.ok(router.includes('path: "/cloud"'), "router.tsx must register /cloud route");
   assert.ok(router.includes("CloudConsolePage"), "router.tsx must mount CloudConsolePage");
+  assert.ok(router.includes('path: "/sql"'), "router.tsx must register /sql route");
+  assert.ok(router.includes("SqlWorkbenchPage"), "router.tsx must mount SqlWorkbenchPage");
+  assert.ok(router.includes('path: "/edge"'), "router.tsx must register /edge route");
+  assert.ok(router.includes("EdgeConsolePage"), "router.tsx must mount EdgeConsolePage");
 
   assert.ok(layout.includes('to: "/cloud"'), "studio-layout.tsx must link to /cloud");
+  assert.ok(layout.includes('to: "/sql"'), "studio-layout.tsx must link to /sql");
+  assert.ok(layout.includes('to: "/edge"'), "studio-layout.tsx must link to /edge");
   assert.ok(layout.includes("STUDIO_ENVIRONMENT_PROFILES"), "studio-layout.tsx must render environment switcher");
   assert.ok(layout.includes("AgentParityDrawer"), "studio-layout.tsx must include AgentParityDrawer");
 
   assert.ok(palette.includes('navigate("/cloud")'), "command-palette.tsx must jump to /cloud");
+  assert.ok(palette.includes('navigate("/sql")'), "command-palette.tsx must jump to /sql");
+  assert.ok(palette.includes('navigate("/edge")'), "command-palette.tsx must jump to /edge");
   assert.ok(palette.includes("STUDIO_ENVIRONMENT_PROFILES"), "command-palette.tsx must switch environments");
 
   assert.ok(cloudPage.includes("ExplicitIntentDrawer"), "cloud-console-page.tsx must gate actions with ExplicitIntentDrawer");

@@ -138,10 +138,22 @@ export const StudioLayout: React.FC = () => {
             badge: `${STUDIO_TABLES.length} Tables`,
         },
         {
+            to: "/sql",
+            label: "Live SQL",
+            icon: <Terminal className="h-4 w-4" />,
+            badge: "Verifiable",
+        },
+        {
             to: "/actions",
-            label: "Actions & GraphQL",
+            label: "Actions & Reducers",
             icon: <Play className="h-4 w-4" />,
-            badge: "Reducers",
+            badge: "GraphQL",
+        },
+        {
+            to: "/edge",
+            label: "Edge & Realtime",
+            icon: <Activity className="h-4 w-4" />,
+            badge: "mua-edge",
         },
         {
             to: "/invariants",
@@ -151,7 +163,7 @@ export const StudioLayout: React.FC = () => {
         },
         {
             to: "/sdk",
-            label: "Headless SDK & Locales",
+            label: "SDK & Locales",
             icon: <Code2 className="h-4 w-4" />,
             badge: `${CANONICAL_TERMINOLOGY.length} Keys`,
         },
@@ -165,7 +177,7 @@ export const StudioLayout: React.FC = () => {
             to: "/agents",
             label: "Agents & MCP Hub",
             icon: <Bot className="h-4 w-4" />,
-            badge: "MCP + Skills",
+            badge: "17 Tools",
         },
     ];
 
@@ -278,7 +290,7 @@ export const StudioLayout: React.FC = () => {
                                 type="button"
                                 onClick={() => setEditingEndpoint(true)}
                                 className="text-muted-foreground hover:text-foreground max-w-[175px] truncate font-mono text-xs transition-colors"
-                                title="Click to change psinode or Managed Cloud RPC endpoint"
+                                title="Click to change muanode or Managed Cloud RPC endpoint"
                             >
                                 {endpoint}
                             </button>
@@ -317,7 +329,7 @@ export const StudioLayout: React.FC = () => {
                         <button
                             type="button"
                             onClick={() => void checkConnection()}
-                            title="Re-ping psinode endpoint"
+                            title="Re-ping muanode endpoint"
                             className="text-muted-foreground hover:text-foreground"
                         >
                             <RefreshCw className="h-3 w-3" />
@@ -626,7 +638,7 @@ export const StudioLayout: React.FC = () => {
                                         }`}
                                     />
                                     {connectionStatus === "live"
-                                        ? "psinode SSE/WS Live"
+                                        ? "muanode SSE/WS Live"
                                         : "VeriTrie Local Sandbox"}
                                 </span>
                                 <button

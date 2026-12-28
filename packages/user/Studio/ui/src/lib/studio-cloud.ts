@@ -1048,7 +1048,7 @@ export function buildStudioRouteParitySpec(input: {
     if (input.pathname === "/cloud") {
         return {
             title: "Managed Cloud Provision & Exit Parity",
-            cli: `node tools/muabase-cli/bin/muabase.mjs cloud provision --name ${input.manifest.projectSlug} --mode ${input.manifest.mode} --hosting ${input.manifest.hosting} --region ${input.manifest.region} --custody-mode ${input.manifest.custodyMode} --anchor-target ${input.manifest.anchoring.targetChain} --dry-run --json`,
+            cli: `mua cloud provision --name ${input.manifest.projectSlug} --mode ${input.manifest.mode} --hosting ${input.manifest.hosting} --region ${input.manifest.region} --custody-mode ${input.manifest.custodyMode} --anchor-target ${input.manifest.anchoring.targetChain} --dry-run --json`,
             mcpTool: "muabase_cloud_manage",
             mcpArgs: {
                 action: "provision",
@@ -1062,10 +1062,10 @@ export function buildStudioRouteParitySpec(input: {
             },
         };
     }
-    if (input.pathname === "/tables") {
+    if (input.pathname === "/tables" || input.pathname === "/sql") {
         return {
             title: "Live SQL & VeriTrie State Proof Parity",
-            cli: `node tools/muabase-cli/bin/muabase.mjs sql custody "SELECT custodian, compartment, assetId, totalLiabilities, status FROM CompartmentTable LIMIT 20" ${baseFlags} --dry-run --json`,
+            cli: `mua sql custody "SELECT custodian, compartment, assetId, totalLiabilities, status FROM CompartmentTable LIMIT 20" ${baseFlags} --dry-run --json`,
             mcpTool: "muabase_query_sql",
             mcpArgs: {
                 service: "custody",
@@ -1075,10 +1075,18 @@ export function buildStudioRouteParitySpec(input: {
             },
         };
     }
+    if (input.pathname === "/edge") {
+        return {
+            title: "mua-edge Webhooks, Presign & OPAQUE Realtime Parity",
+            cli: `mua dev --mode dev --port 8080 --edge-port 8085 ${baseFlags} --dry-run --json`,
+            mcpTool: "muabase_health",
+            mcpArgs: { endpoint: ep },
+        };
+    }
     if (input.pathname === "/actions") {
         return {
             title: "IntentPreview + Validated Wasm Action Parity",
-            cli: `node tools/muabase-cli/bin/muabase.mjs call tokens configureAssetPool '{"config":{"tokenId":1088,"tangibleRatioBps":10000}}' ${baseFlags} --dry-run --json`,
+            cli: `mua call tokens configureAssetPool '{"config":{"tokenId":1088,"tangibleRatioBps":10000}}' ${baseFlags} --dry-run --json`,
             mcpTool: "muabase_call_action",
             mcpArgs: {
                 service: "tokens",
@@ -1092,7 +1100,7 @@ export function buildStudioRouteParitySpec(input: {
     if (input.pathname === "/invariants") {
         return {
             title: "Governed Split & Solvency Invariants Parity",
-            cli: `node tools/muabase-cli/bin/muabase.mjs split --mode COMMERCIAL_GOVERNED --amount 24000 --saas-bps 300 --risk-pool-bps 400 --json`,
+            cli: `mua split --mode COMMERCIAL_GOVERNED --amount 24000 --saas-bps 300 --risk-pool-bps 400 --json`,
             mcpTool: "muabase_compute_split",
             mcpArgs: {
                 mode: "COMMERCIAL_GOVERNED",
@@ -1105,7 +1113,7 @@ export function buildStudioRouteParitySpec(input: {
     if (input.pathname === "/sdk") {
         return {
             title: "Strict ABI Client Generation & Dual-Locale Parity",
-            cli: `node tools/muabase-cli/bin/muabase.mjs translate --json`,
+            cli: `mua translate --json`,
             mcpTool: "muabase_translate_term",
             mcpArgs: { locale: input.locale },
         };
@@ -1113,14 +1121,14 @@ export function buildStudioRouteParitySpec(input: {
     if (input.pathname === "/agents") {
         return {
             title: "Multi-Agent MCP & Skills Setup Parity",
-            cli: `node tools/muabase-cli/bin/muabase.mjs setup --target all ${baseFlags} --dry-run`,
+            cli: `mua setup --target all ${baseFlags} --dry-run`,
             mcpTool: "muabase_health",
             mcpArgs: { endpoint: ep },
         };
     }
     return {
         title: "Workspace Diagnostics & Canonical Catalog Parity",
-        cli: `node tools/muabase-cli/bin/muabase.mjs doctor ${baseFlags} --json`,
+        cli: `mua doctor ${baseFlags} --json`,
         mcpTool: "muabase_list_services",
         mcpArgs: {},
     };
@@ -1137,7 +1145,7 @@ export function buildCloudPanelParitySpecs(
     return {
         provision: {
             title: "Provision Instance (muabase.cloud.v1)",
-            cli: `node tools/muabase-cli/bin/muabase.mjs cloud provision --name ${manifest.projectSlug} --mode ${manifest.mode} --hosting ${manifest.hosting} --region ${manifest.region} --custody-mode ${manifest.custodyMode} --anchor-target ${manifest.anchoring.targetChain} --anchor-interval ${manifest.anchoring.anchorIntervalCommits} ${cloudFlag} --dry-run --json`,
+            cli: `mua cloud provision --name ${manifest.projectSlug} --mode ${manifest.mode} --hosting ${manifest.hosting} --region ${manifest.region} --custody-mode ${manifest.custodyMode} --anchor-target ${manifest.anchoring.targetChain} --anchor-interval ${manifest.anchoring.anchorIntervalCommits} ${cloudFlag} --dry-run --json`,
             mcpTool: "muabase_cloud_manage",
             mcpArgs: {
                 action: "provision",
@@ -1154,7 +1162,7 @@ export function buildCloudPanelParitySpecs(
         },
         peers: {
             title: "Validate & Configure Hybrid 3f + 1 BFT Peers",
-            cli: `node tools/muabase-cli/bin/muabase.mjs cloud peers --name ${manifest.projectSlug} --mode configure --custody-mode ${manifest.custodyMode} ${cloudFlag} --dry-run --json`,
+            cli: `mua cloud peers --name ${manifest.projectSlug} --mode configure --custody-mode ${manifest.custodyMode} ${cloudFlag} --dry-run --json`,
             mcpTool: "muabase_cloud_manage",
             mcpArgs: {
                 action: "peers",
@@ -1168,7 +1176,7 @@ export function buildCloudPanelParitySpecs(
         },
         anchor: {
             title: "Verify L1/L2 Checkpoint Anchor (veritrie.state_proof.v1)",
-            cli: `node tools/muabase-cli/bin/muabase.mjs cloud verify-anchor --anchor-target ${manifest.anchoring.targetChain} --dry-run --json`,
+            cli: `mua cloud verify-anchor --anchor-target ${manifest.anchoring.targetChain} --dry-run --json`,
             mcpTool: "muabase_cloud_verify_anchor",
             mcpArgs: {
                 targetChain: manifest.anchoring.targetChain,
@@ -1177,7 +1185,7 @@ export function buildCloudPanelParitySpecs(
         },
         sponsor: {
             title: "Configure Gasless Sponsor Policy (creds::configureSponsorPolicy)",
-            cli: `node tools/muabase-cli/bin/muabase.mjs call creds configureSponsorPolicy '${JSON.stringify({ sponsorAccount: manifest.sponsorPolicy.sponsorAccount, maxActionsPerDay: manifest.sponsorPolicy.maxSponsoredActionsPerDay, dailyCpuBudgetUs: manifest.sponsorPolicy.dailyCpuBudgetUs, allowedServices: manifest.sponsorPolicy.allowedServices })}' --dry-run --json`,
+            cli: `mua call creds configureSponsorPolicy '${JSON.stringify({ sponsorAccount: manifest.sponsorPolicy.sponsorAccount, maxActionsPerDay: manifest.sponsorPolicy.maxSponsoredActionsPerDay, dailyCpuBudgetUs: manifest.sponsorPolicy.dailyCpuBudgetUs, allowedServices: manifest.sponsorPolicy.allowedServices })}' --dry-run --json`,
             mcpTool: "muabase_cloud_manage",
             mcpArgs: {
                 action: "configure_sponsor",
@@ -1190,7 +1198,7 @@ export function buildCloudPanelParitySpecs(
         },
         exit: {
             title: "Export Cryptographic VeriTrie Snapshot to Self-Host",
-            cli: `node tools/muabase-cli/bin/muabase.mjs cloud export-snapshot --name ${manifest.projectSlug} --custody-mode ${manifest.custodyMode} --out ./muabase-exit-snapshot.json ${cloudFlag} --dry-run --json`,
+            cli: `mua cloud export-snapshot --name ${manifest.projectSlug} --custody-mode ${manifest.custodyMode} --out ./muabase-exit-snapshot.json ${cloudFlag} --dry-run --json`,
             mcpTool: "muabase_cloud_manage",
             mcpArgs: {
                 action: "export_snapshot",
