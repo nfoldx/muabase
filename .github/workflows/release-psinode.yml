@@ -24,11 +24,11 @@ jobs:
         with:
           path: muabase
 
-      - name: Checkout sibling nfoldx/veritrie, verivm, veripack
+      - name: Checkout sibling nfoldx/VeriTrie, VeriVM, VeriPack
         run: |
-          git clone --depth 1 https://github.com/nfoldx/veritrie.git veritrie
-          git clone --depth 1 https://github.com/nfoldx/verivm.git verivm
-          git clone --depth 1 https://github.com/nfoldx/veripack.git veripack
+          git clone --depth 1 https://github.com/nfoldx/VeriTrie.git VeriTrie
+          git clone --depth 1 https://github.com/nfoldx/VeriVM.git VeriVM
+          git clone --depth 1 https://github.com/nfoldx/VeriPack.git VeriPack
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -70,11 +70,11 @@ jobs:
         with:
           path: muabase
 
-      - name: Checkout sibling nfoldx/veritrie, verivm, veripack
+      - name: Checkout sibling nfoldx/VeriTrie, VeriVM, VeriPack
         run: |
-          git clone --depth 1 https://github.com/nfoldx/veritrie.git veritrie
-          git clone --depth 1 https://github.com/nfoldx/verivm.git verivm
-          git clone --depth 1 https://github.com/nfoldx/veripack.git veripack
+          git clone --depth 1 https://github.com/nfoldx/VeriTrie.git VeriTrie
+          git clone --depth 1 https://github.com/nfoldx/VeriVM.git VeriVM
+          git clone --depth 1 https://github.com/nfoldx/VeriPack.git VeriPack
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -95,8 +95,8 @@ jobs:
           push: ${{ startsWith(github.ref, 'refs/tags/v') }}
           tags: ghcr.io/${{ github.repository }}:${{ github.ref_name }}
 
-  draft-release:
-    name: Draft GitHub Release
+  publish-release:
+    name: Publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
     needs:
       - package-rust-binaries
@@ -109,10 +109,10 @@ jobs:
           name: muabase-native-linux-x86_64
           path: dist
 
-      - name: Create draft GitHub Release
+      - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          draft: true
+          draft: false
           prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true
           fail_on_unmatched_files: true

@@ -6,9 +6,9 @@
 FROM rust:1.85-bookworm AS builder
 
 WORKDIR /workspace
-COPY veripack ./veripack
-COPY verivm ./verivm
-COPY veritrie ./veritrie
+COPY VeriPack ./VeriPack
+COPY VeriVM ./VeriVM
+COPY VeriTrie ./VeriTrie
 COPY muabase/rust ./muabase/rust
 
 RUN cargo build --release \
