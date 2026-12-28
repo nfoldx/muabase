@@ -8,7 +8,11 @@
     "mua": "dist/bin/muabase.mjs"
   },
   "exports": {
-    ".": "./dist/lib/scaffold.mjs"
+    ".": "./dist/lib/scaffold.mjs",
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "files": [
     "dist",

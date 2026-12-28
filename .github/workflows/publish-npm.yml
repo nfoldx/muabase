@@ -42,27 +42,26 @@ jobs:
           npm run typecheck
           npm test
 
-      - name: Verify isolated npm tarballs (@muabase/cli, @muabase/mcp, @muabase/sdk)
+      - name: Verify isolated npm tarballs (@muabase/cli, @muabase/mcp, @muabase/sdk, create-muabase)
         run: node --test tools/test-npm-pack.mjs
 
       - name: Dry-run npm publish
         if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.dry_run)
         run: |
-          for pkg in sdk/ts tools/muabase-mcp tools/muabase-cli; do
+          for pkg in sdk/ts tools/muabase-mcp tools/muabase-cli tools/create-muabase; do
             echo "=== Dry-run publish: ${pkg} ==="
-            (cd "${pkg}" && npm run build && npm publish --access public --dry-run)
+            (cd "${pkg}" && npm run build --if-present && npm publish --access public --dry-run)
           done
 
-      - name: Publish @muabase packages to npm
+      - name: Publish @muabase packages & create-muabase to npm
         if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && !inputs.dry_run)
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           if [[ -z "$NODE_AUTH_TOKEN" ]]; then
-            echo "NPM_TOKEN secret is not set" >&2
-            exit 1
+            echo "NPM_TOKEN secret is not set; attempting npm OIDC Trusted Publishing (requires npmjs.com Trusted Publisher config)."
           fi
-          for pkg in sdk/ts tools/muabase-mcp tools/muabase-cli; do
+          for pkg in sdk/ts tools/muabase-mcp tools/muabase-cli tools/create-muabase; do
             echo "=== Publishing: ${pkg} ==="
-            (cd "${pkg}" && npm run build && npm publish --access public --provenance)
+            (cd "${pkg}" && npm run build --if-present && npm publish --access public --provenance)
           done

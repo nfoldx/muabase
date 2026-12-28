@@ -7,8 +7,12 @@
     "create-muabase": "bin/create-muabase.mjs"
   },
   "files": [
-    "bin"
+    "bin",
+    "README.md"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "dependencies": {
     "@muabase/cli": "^0.1.0"
   },

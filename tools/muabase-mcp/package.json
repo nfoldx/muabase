@@ -16,6 +16,9 @@
     "dist",
     "README.md"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "node ../scripts/stage-npm-package.mjs mcp",
     "prepack": "npm run build"

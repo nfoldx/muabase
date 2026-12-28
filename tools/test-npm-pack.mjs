@@ -194,3 +194,33 @@ test("GIVEN @muabase/sdk built and packed via npm pack WHEN imported outside the
     rmSync(workDir, { recursive: true, force: true });
   }
 });
+
+test("GIVEN create-muabase and @muabase/cli packed via npm pack WHEN create-muabase runs outside the repo THEN it resolves @muabase/cli/package.json and scaffolds cleanly", () => {
+  const workDir = mkdtempSync(join(tmpdir(), "muabase-pack-create-"));
+  try {
+    const cliDir = join(workDir, "cli-pack");
+    const createDir = join(workDir, "create-pack");
+    mkdirSync(cliDir, { recursive: true });
+    mkdirSync(createDir, { recursive: true });
+
+    const cliPkgRoot = packAndExtract(resolve("tools/muabase-cli"), cliDir);
+    const createPkgRoot = packAndExtract(resolve("tools/create-muabase"), createDir);
+
+    const nmScope = join(createPkgRoot, "node_modules", "@muabase");
+    mkdirSync(nmScope, { recursive: true });
+    execFileSync("cp", ["-R", cliPkgRoot, join(nmScope, "cli")]);
+
+    const createBin = join(createPkgRoot, "bin", "create-muabase.mjs");
+    const scaffoldDir = join(workDir, "created-app");
+    const out = JSON.parse(
+      execFileSync(process.execPath, [createBin, scaffoldDir, "--template", "rental", "--json"], {
+        cwd: workDir,
+        encoding: "utf8",
+      }),
+    );
+    assert.equal(out.ok, true);
+    assert.ok(existsSync(join(scaffoldDir, "muabase.json")));
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+});
