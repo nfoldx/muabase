@@ -1745,9 +1745,11 @@ export function evaluateLiveSql<T = Record<string, any>>(
       return { ...seg.row } as T;
     }
     const obj: Record<string, any> = {};
-    for (const col of ast.projection.columns) {
-      const key = col.outputAlias ?? col.column;
-      obj[key] = getColFromSegments(segs, col) ?? null;
+    if (ast.projection.kind === "columns") {
+      for (const col of ast.projection.columns) {
+        const key = col.outputAlias ?? col.column;
+        obj[key] = getColFromSegments(segs, col) ?? null;
+      }
     }
     return obj as T;
   });

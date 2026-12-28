@@ -241,8 +241,11 @@ export class MuabaseClient implements MuabaseRpcTransport {
     paramsOrOptions?: ReadonlyArray<SqlParamValue> | QuerySqlOptions,
     maybeOptions?: QuerySqlOptions,
   ): Promise<T[]> {
-    const params = Array.isArray(paramsOrOptions) ? paramsOrOptions : undefined;
-    const options = Array.isArray(paramsOrOptions) ? maybeOptions : paramsOrOptions;
+    const isParamsArray = Array.isArray(paramsOrOptions);
+    const params = isParamsArray ? (paramsOrOptions as ReadonlyArray<SqlParamValue>) : undefined;
+    const options: QuerySqlOptions | undefined = isParamsArray
+      ? maybeOptions
+      : (paramsOrOptions as QuerySqlOptions | undefined);
 
     const { boundSql, ast } = normalizeSqlInput(sqlInput, params);
     if (options?.abi) {

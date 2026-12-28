@@ -358,7 +358,7 @@ export function computeIntentHash(input: IntentPayloadInput): string {
 export async function computeIntentHashAsync(input: IntentPayloadInput): Promise<string> {
   const bytes = canonicalIntentPayload(input);
   if (globalThis.crypto?.subtle?.digest) {
-    const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
+    const digest = await globalThis.crypto.subtle.digest("SHA-256", new Uint8Array(bytes));
     const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join(
       "",
     );
