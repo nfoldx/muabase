@@ -382,7 +382,7 @@ export const CloudConsolePage: React.FC = () => {
                             <code>creds</code> gasless sponsor budgets, and
                             multi-org Hybrid <code>3f + 1</code> BFT peering—with
                             1-command cryptographic exit back to self-hosted{" "}
-                            <code>psinode</code>.
+                            <code>muanode</code>.
                         </p>
                     </div>
                     <div className="border-border bg-zinc-950/70 space-y-1.5 rounded-lg border p-3 text-xs">
@@ -411,7 +411,7 @@ export const CloudConsolePage: React.FC = () => {
                             </CardTitle>
                             <CardDescription className="text-xs">
                                 Default production runs{" "}
-                                <code>psinode --mode anchor</code>; opt up to
+                                <code>muanode --mode anchor</code>; opt up to
                                 multi-org Hybrid <code>3f + 1</code> BFT without
                                 changing service code.
                             </CardDescription>
@@ -970,7 +970,7 @@ export const CloudConsolePage: React.FC = () => {
                                 + <code>veritrie.state_proof.v1</code> +{" "}
                                 <code>veritrie.diff_proof.v1</code> +{" "}
                                 <code>MUA1</code> checkpoint bundle to restore on
-                                self-hosted <code>psinode</code>. Paired with{" "}
+                                self-hosted <code>muanode</code>. Paired with{" "}
                                 <code>{custodyMode}</code>, the cloud operator
                                 cannot hold state or funds hostage.
                             </CardDescription>

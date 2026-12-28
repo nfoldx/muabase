@@ -118,7 +118,7 @@ export const AgentsHubPage: React.FC = () => {
     );
     const [toolOutput, setToolOutput] = useState<string>("");
 
-    const oneLineSetup = `node tools/muabase-cli/bin/muabase.mjs setup --target ${target} --endpoint ${endpoint} --transport ${transport} --account ${activeAccount.account} --locale ${locale}`;
+    const oneLineSetup = `mua setup --target ${target} --endpoint ${endpoint} --transport ${transport} --account ${activeAccount.account} --locale ${locale}`;
 
     const targetConfigs = useMemo<
         Record<
@@ -564,7 +564,7 @@ export const AgentsHubPage: React.FC = () => {
                             service: args.service || "custody",
                             table: args.table || "CompartmentTable",
                             key: args.key || "custody:WADIAH_DEPOSIT:1",
-                            hint: "Live VeriTrie Merkle proofs (veritrie.state_proof.v1) are fetched from psinode POST /native/proof/state via @muabase/mcp.",
+                            hint: "Live VeriTrie Merkle proofs (veritrie.state_proof.v1) are fetched from muanode POST /native/proof/state via @muabase/mcp.",
                         },
                         null,
                         2,
@@ -611,7 +611,7 @@ export const AgentsHubPage: React.FC = () => {
                         {
                             template: tpl,
                             targetDir: args.targetDir || "./my-amanah-coop",
-                            cliEquivalent: `node tools/muabase-cli/bin/muabase.mjs init ${args.targetDir || "./my-amanah-coop"} --template ${tpl} --endpoint ${endpoint} --locale ${args.locale || locale} --json`,
+                            cliEquivalent: `mua init ${args.targetDir || "./my-amanah-coop"} --template ${tpl} --endpoint ${endpoint} --locale ${args.locale || locale} --json`,
                         },
                         null,
                         2,
@@ -715,7 +715,7 @@ export const AgentsHubPage: React.FC = () => {
                             size="sm"
                             variant="outline"
                             onClick={() => {
-                                const cmd = `node tools/muabase-cli/bin/muabase.mjs init ./my-amanah-coop --template amanah --endpoint ${endpoint} --locale ${locale} --json`;
+                                const cmd = `mua init ./my-amanah-coop --template amanah --endpoint ${endpoint} --locale ${locale} --json`;
                                 navigator.clipboard.writeText(cmd);
                                 toast.success("Copied 1-command muabase init CLI");
                             }}
@@ -968,7 +968,7 @@ export const AgentsHubPage: React.FC = () => {
                         <code>protocolFeeDeduction === 0</code> for Zakat
                         Tamlik, deterministic <code>muabase.intent.v1</code>{" "}
                         hashes, and 64-hex SHA-256 commitments before touching{" "}
-                        <code>psinode</code>.
+                        <code>muanode</code>.
                     </CardContent>
                 </Card>
             </div>

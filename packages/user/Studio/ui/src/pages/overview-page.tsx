@@ -1,7 +1,8 @@
-import React from "react";
+import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
+    Activity,
     ArrowRight,
     CheckCircle2,
     Code2,
@@ -9,9 +10,9 @@ import {
     Database,
     Globe,
     Layers,
-    Play,
     ShieldCheck,
     Sparkles,
+    Terminal,
     Zap,
 } from "lucide-react";
 
@@ -25,8 +26,13 @@ import {
     CardTitle,
 } from "@shared/shadcn/ui/card";
 
+import { ExplicitIntentDrawer } from "../components/explicit-intent-drawer";
 import { useStudio, computeSha256Hex } from "../context/studio-context";
 import { CANONICAL_TERMINOLOGY, STUDIO_TABLES } from "../lib/studio-data";
+import {
+    buildStudioIntentPreview,
+    type StudioIntentPreview,
+} from "../lib/studio-invariants";
 
 export const OverviewPage: React.FC = () => {
     const navigate = useNavigate();
@@ -41,59 +47,153 @@ export const OverviewPage: React.FC = () => {
         latencyMs,
     } = useStudio();
 
+    const [intentOpen, setIntentOpen] = useState(false);
+    const [pendingVertical, setPendingVertical] = useState<
+        "pickle" | "beli" | null
+    >(null);
+    const [intentPreview, setIntentPreview] =
+        useState<StudioIntentPreview | null>(null);
+    const [dispatchingIntent, setDispatchingIntent] = useState(false);
+
     const totalRows = Object.values(tables).reduce(
         (acc, r) => acc + r.length,
         0,
     );
 
-    const runVerticalWorkflow = async (
-        vertical: "pickle" | "beli" | "mizan" | "irfan",
+    const dispatchGatedVertical = async (
+        vertical: "pickle" | "beli",
+        preview: StudioIntentPreview,
     ) => {
-        if (vertical === "pickle") {
-            const hash = await computeSha256Hex(
-                `pickle-precondition-${Date.now()}`,
-            );
-            const res = await executeStudioAction("lease", "createLease", {
-                lessor: "asset-owner",
-                tokenId: 1042,
-                durationSec: 4 * 86400,
-                grossPayment: { value: 1800000 },
-                paymentTokenId: 1,
-                preConditionEvidenceHash: hash,
-                charitySinkAccount: "charity",
-            });
-            await executeStudioAction("payrails", "generateSplitIntent", {
-                leaseId: 104,
-                railType: "stripe_connect",
-                grossAmountCents: 18000,
-                lenderAccount: "asset-owner",
-            });
-            toast.success("Pickle P2P Rental Executed", {
-                description: res.message,
-            });
-        } else if (vertical === "beli") {
-            const hash = await computeSha256Hex(`pos-receipt-${Date.now()}`);
-            await executeStudioAction("staged-tx", "proposeEvidenceAttestation", {
-                namespace: "dining-guild",
-                subjectDigest: hash,
-                requiredDomain: "verified-diner",
-                witnessQuorum: 2,
-            });
-            const res = await executeStudioAction(
-                "evals",
-                "recordPairwiseVote",
-                {
+        setDispatchingIntent(true);
+        try {
+            if (vertical === "pickle") {
+                const hash = await computeSha256Hex(
+                    `pickle-precondition-${Date.now()}`,
+                );
+                const res = await executeStudioAction("lease", "createLease", {
+                    lessor: "asset-owner",
+                    tokenId: 1042,
+                    durationSec: 4 * 86400,
+                    grossPayment: { value: 1800000 },
+                    paymentTokenId: 1,
+                    preConditionEvidenceHash: hash,
+                    charitySinkAccount: "charity",
+                    intentHash: preview.intentHash,
+                });
+                await executeStudioAction("payrails", "generateSplitIntent", {
+                    leaseId: 104,
+                    railType: "stripe_connect",
+                    grossAmountCents: 18000,
+                    lenderAccount: "asset-owner",
+                    intentHash: preview.intentHash,
+                });
+                toast.success("1-Tap Rental Checkout Confirmed", {
+                    description: res.message,
+                });
+            } else {
+                const hash = await computeSha256Hex(`pos-receipt-${Date.now()}`);
+                await executeStudioAction("staged-tx", "proposeEvidenceAttestation", {
+                    namespace: "dining-guild",
+                    subjectDigest: hash,
+                    requiredDomain: "verified-diner",
+                    witnessQuorum: 2,
+                });
+                await executeStudioAction("evals", "recordPairwiseVote", {
                     roundId: 1,
                     winnerDigest:
                         "0x1111111111111111111111111111111111111111111111111111111111111111",
                     loserDigest:
                         "0x2222222222222222222222222222222222222222222222222222222222222222",
                     evidenceDigest: hash,
+                });
+                const res = await executeStudioAction(
+                    "payrails",
+                    "generateSplitIntent",
+                    {
+                        leaseId: 201,
+                        railType: "stripe_connect",
+                        grossAmountCents: 20000,
+                        lenderAccount: "host-chef",
+                        saasFeeBps: 300,
+                        riskPoolFeeBps: 400,
+                        intentHash: preview.intentHash,
+                    },
+                );
+                toast.success("Dining Condorcet Vote & 93/4/3 Supper-Club Split Confirmed", {
+                    description: res.message,
+                });
+            }
+            setIntentOpen(false);
+        } finally {
+            setDispatchingIntent(false);
+        }
+    };
+
+    const runVerticalWorkflow = async (
+        vertical: "pickle" | "beli" | "mizan" | "irfan",
+    ) => {
+        if (vertical === "pickle") {
+            const preview = await buildStudioIntentPreview({
+                service: "lease",
+                action: "createLease+generateSplitIntent",
+                custodyMode: "SELF_CUSTODY",
+                reversibility: "REVERSIBLE",
+                params: {
+                    lessor: "asset-owner",
+                    tokenId: 1042,
+                    grossAmountCents: 18000,
+                    saasFeeBps: 300,
+                    riskPoolFeeBps: 400,
+                    charitySinkAccount: "charity",
                 },
-            );
-            toast.success("Verified Dining Proof & Condorcet Vote Recorded", {
-                description: res.message,
+                flows: [
+                    { label: "Lender Payout (93%)", from: activeAccount.account, to: "asset-owner", amount: "$167.40" },
+                    { label: "Mutual Risk Pool (4%)", from: activeAccount.account, to: "riskpool", amount: "$7.20" },
+                    { label: "Platform SaaS Fee (3% <= 5% cap)", from: activeAccount.account, to: "payrails", amount: "$5.40" },
+                ],
+                systemGuarantees: [
+                    "Platform SaaS fee hard-capped at <= 500 bps (5%) in deterministic Wasm.",
+                    "Punitive late surcharges route 100% to 'charity' — never operator profit.",
+                ],
+                userChoices: [
+                    "Book 4-day rental for token #1042 at $180.00 gross via 1 atomic Passkey confirmation.",
+                ],
             });
+            setPendingVertical("pickle");
+            setIntentPreview(preview);
+            setIntentOpen(true);
+            return;
+        } else if (vertical === "beli") {
+            const preview = await buildStudioIntentPreview({
+                service: "evals",
+                action: "recordPairwiseVote+supperClubSplit",
+                custodyMode: "SELF_CUSTODY",
+                reversibility: "REVERSIBLE",
+                params: {
+                    namespace: "dining-guild",
+                    hostAccount: "host-chef",
+                    seats: 2,
+                    grossAmountCents: 20000,
+                    saasFeeBps: 300,
+                    riskPoolFeeBps: 400,
+                },
+                flows: [
+                    { label: "Host Chef Payout (93%)", from: activeAccount.account, to: "host-chef", amount: "$186.00" },
+                    { label: "Shared Protection Pool (4%)", from: activeAccount.account, to: "riskpool", amount: "$8.00" },
+                    { label: "Dining App Fee (3% <= 5% cap)", from: activeAccount.account, to: "payrails", amount: "$6.00" },
+                ],
+                systemGuarantees: [
+                    "Condorcet venue rankings operate on 32-byte artifact digests only — humans are never numerically scored.",
+                    "No-show punitive surcharges route 100% to food-rescue 'charity'; real prep cost reimburses the chef.",
+                ],
+                userChoices: [
+                    "Record verified Condorcet dining ballot and confirm 2-seat supper-club booking ($200.00 gross).",
+                ],
+            });
+            setPendingVertical("beli");
+            setIntentPreview(preview);
+            setIntentOpen(true);
+            return;
         } else if (vertical === "mizan") {
             const hash = await computeSha256Hex(`solar-series-${Date.now()}`);
             const appraiserHash = await computeSha256Hex(
@@ -144,16 +244,16 @@ export const OverviewPage: React.FC = () => {
             title: "P2P Luxury Rental (Pickle Competitor)",
             badge: "lease + payrails",
             description:
-                "Execute a 4-day rental checkout with autonomous 93% owner / 4% mutual risk pool / 3% SaaS split and zero-penalty charity sink routing.",
-            cta: "Simulate Rental Checkout",
+                "Preview IntentPreview & execute a 4-day rental checkout with autonomous 93% owner / 4% mutual risk pool / 3% SaaS split and charity sink routing.",
+            cta: "Preview & Simulate Rental",
         },
         {
             id: "beli" as const,
-            title: "Verified Restaurant Curation (Beli Competitor)",
-            badge: "staged-tx + evals",
+            title: "Verified Dining & Supper Clubs (Beli Competitor)",
+            badge: "evals + groups + payrails",
             description:
-                "Hash a POS dining receipt with SHA-256 (2-witness Bayyinah gate) and submit a pairwise ballot to the Wasm Schulze Condorcet tournament.",
-            cta: "Simulate Receipt & Ballot",
+                "Preview IntentPreview, hash a receipt (2-witness gate), cast a Condorcet dining ballot, and confirm a 93/4/3 supper-club booking.",
+            cta: "Preview & Simulate Dining",
         },
         {
             id: "mizan" as const,
@@ -175,13 +275,31 @@ export const OverviewPage: React.FC = () => {
 
     return (
         <div className="mx-auto max-w-7xl space-y-6">
+            <ExplicitIntentDrawer
+                open={intentOpen}
+                onOpenChange={setIntentOpen}
+                preview={intentPreview}
+                locale={locale}
+                isDispatching={dispatchingIntent}
+                confirmLabel={
+                    pendingVertical === "beli"
+                        ? "Confirm Dining Ballot & 93/4/3 Split"
+                        : "Confirm 1-Tap Rental Checkout"
+                }
+                onConfirm={(preview) => {
+                    if (pendingVertical) {
+                        return dispatchGatedVertical(pendingVertical, preview);
+                    }
+                }}
+            />
+
             {/* Hero Banner */}
             <div className="border-border relative overflow-hidden rounded-xl border bg-gradient-to-br from-emerald-950/40 via-zinc-900/90 to-zinc-950 p-6">
                 <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
                     <div className="space-y-2">
                         <div className="flex flex-wrap items-center gap-2">
                             <Badge className="bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30">
-                                SpacetimeDB Speed + Supabase Ergonomics
+                                SpacetimeDB Speed + Supabase Ergonomics + Cryptographic Truth
                             </Badge>
                             <Badge variant="outline" className="font-mono text-xs">
                                 Active Locale: {locale}
@@ -192,27 +310,33 @@ export const OverviewPage: React.FC = () => {
                         </h1>
                         <p className="text-muted-foreground max-w-3xl text-sm">
                             Inspect verifiable <code className="text-foreground">VeriTrie</code>{" "}
-                            tables in real time, dispatch canonical WebAssembly reducers, verify
-                            commercial invariants (<code className="text-emerald-400">93%/4%/3%</code>{" "}
-                            splits, <code className="text-emerald-400">tangibleRatioBps &ge; 5100</code>
-                            , 2-witness <code className="text-emerald-400">evidence_gate</code>),
-                            and generate zero-middleware TypeScript SDK code.
+                            tables, run reactive <code className="text-emerald-400">Live SQL</code>,{" "}
+                            dispatch canonical WebAssembly reducers, monitor{" "}
+                            <code className="text-amber-300">mua-edge</code> Stripe webhooks &amp;{" "}
+                            <code className="text-zinc-300">OPAQUE</code> presence, and export zero-middleware SDK hooks.
                         </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2.5">
                         <Button
-                            onClick={() => navigate("/tables")}
+                            onClick={() => navigate("/sql")}
                             className="bg-emerald-600 text-white hover:bg-emerald-500"
                         >
-                            <Database className="mr-1.5 h-4 w-4" />
-                            Explore Live Tables
+                            <Terminal className="mr-1.5 h-4 w-4" />
+                            Live SQL Workbench
                         </Button>
                         <Button
                             variant="outline"
-                            onClick={() => navigate("/actions")}
+                            onClick={() => navigate("/tables")}
                         >
-                            <Play className="mr-1.5 h-4 w-4" />
-                            Run Reducers &amp; GraphQL
+                            <Database className="mr-1.5 h-4 w-4" />
+                            Explore Tables
+                        </Button>
+                        <Button
+                            variant="outline"
+                            onClick={() => navigate("/edge")}
+                        >
+                            <Activity className="mr-1.5 h-4 w-4 text-amber-400" />
+                            Edge &amp; Webhooks
                         </Button>
                         <Button
                             variant="outline"
@@ -242,7 +366,7 @@ export const OverviewPage: React.FC = () => {
                     </CardHeader>
                     <CardContent className="text-muted-foreground text-xs">
                         {connectionStatus === "live"
-                            ? "Live psinode connected across "
+                            ? "Live muanode connected across "
                             : "Local VeriTrie sandbox with "}
                         <strong className="text-foreground">{totalRows}</strong>{" "}
                         indexed rows in {STUDIO_TABLES.length} tables.

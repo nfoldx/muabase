@@ -26,24 +26,31 @@ export const SdkGeneratorPage: React.FC = () => {
         { title: string; code: string }
     > = {
         rental: {
-            title: `P2P Rental & Governed 93%/4%/3% Split (${term("lease")})`,
-            code: `import { createMuabaseClient, previewIntent } from "@muabase/sdk";
+            title: `P2P Rental & 1-Tap Atomic 93%/4%/3% Checkout (${term("lease")})`,
+            code: `import {
+  centsToQuantity,
+  createMuabaseClient,
+  fingerprintArtifact,
+  previewIntentBundle,
+} from "@muabase/sdk";
 
-// Connect directly to psinode VeriTrie Wasm DB (Zero Backend Middleware)
+// Connect directly to muanode VeriTrie Wasm DB (Zero Backend Middleware)
 export const client = createMuabaseClient({
   endpoint: "${endpoint}",
   locale: "${locale}",
   account: "${activeAccount.account}",
 });
 
-// 1. Register ${term("asset_pool")} with >= 5100 bps ${term("tangible_floor")} (badge-gated)
+// 1. Register ${term("asset_pool")} with >= 5100 bps ${term("tangible_floor")}
+const legalWrapperHash = await fingerprintArtifact("Closet Co-Op Charter v1");
+const appraiserAttestationHash = await fingerprintArtifact({ appraiser: "alice", tokenId: 1042 });
 await client.tokens.configureAssetPool({
   tokenId: 1042,
-  legalWrapperHash: "0x" + "a".repeat(64),
+  legalWrapperHash,
   maxHolders: 99,
   requiredDomainBadge: "rwa-appraiser",
   appraiserAccount: "alice",
-  appraiserAttestationHash: "0x" + "b".repeat(64),
+  appraiserAttestationHash,
   tangibleRatioBps: 10000,  // 100% tangible asset backing (>= 5100 invariant)
   priorityWindowSec: 86400, // 24h ${term("priority_window")}
   custodianAccount: "custody",
@@ -51,63 +58,62 @@ await client.tokens.configureAssetPool({
   charitySinkAccount: "charity",
 });
 
-// 2. Build deterministic IntentPreview prior to signing
+// 2. Build ONE unified IntentBundlePreview for lease + 93/4/3 Stripe Connect split
+const preConditionEvidenceHash = await fingerprintArtifact("Pre-rental condition photo");
 const leasePreview = client.lease.previewCreateLease({
   lessor: "asset-owner",
   tokenId: 1042,
   durationSec: 4 * 86400,
-  grossPayment: { value: 1800000 },
+  grossPayment: centsToQuantity(18_000),
   paymentTokenId: 1,
-  preConditionEvidenceHash: "0x" + "c".repeat(64),
-  protocolSaasFeeBps: 300,
-  riskPoolFeeBps: 400,
+  preConditionEvidenceHash,
+  protocolSaasFeeBps: 300, // <= 500 bps hard cap
+  riskPoolFeeBps: 400,     // 4% mutual damage pool
   custodianAccount: "custody",
   custodianFeeBps: 0,
   charitySinkAccount: "charity",
   settleImmediately: false,
 });
-
-// 3. Execute ${term("lease")} checkout ($180.00 = 1800000 units)
-const lease = await client.lease.createLease({
-  lessor: "asset-owner",
-  tokenId: 1042,
-  durationSec: 4 * 86400,
-  grossPayment: { value: 1800000 },
-  paymentTokenId: 1,
-  preConditionEvidenceHash: "0x" + "c".repeat(64),
-  protocolSaasFeeBps: 300,
-  riskPoolFeeBps: 400,
-  custodianAccount: "custody",
-  custodianFeeBps: 0,
-  charitySinkAccount: "charity",
-  settleImmediately: false,
-  intentHash: leasePreview.intentHash,
-});
-
-// 4. Preview & trigger 0-key ${term("payrails")} (93% Owner / 4% Reserve / 3% SaaS <= 500 bps cap)
 const splitPreview = client.payrails.previewSplitIntent({
-  leaseId: lease.leaseId,
+  leaseId: 1, // bound dynamically from step 0 in transactBatch
   railType: "stripe_connect",
-  grossAmountCents: 18000,
+  grossAmountCents: 18_000,
   lenderAccount: "asset-owner",
   saasFeeBps: 300,
   riskPoolFeeBps: 400,
   settlementTrack: "EXTERNAL_ATTESTED",
 });
-await client.payrails.generateSplitIntent({
-  leaseId: lease.leaseId,
-  railType: "stripe_connect",
-  grossAmountCents: 18000,
-  lenderAccount: "asset-owner",
-  saasFeeBps: 300,
-  riskPoolFeeBps: 400,
-  settlementTrack: "EXTERNAL_ATTESTED",
-  intentHash: splitPreview.intentHash,
-});`,
+const bundle = previewIntentBundle([leasePreview, splitPreview]);
+
+// 3. Commit atomically under ONE Face ID / Passkey bundleIntentHash
+await client.transactBatch(
+  [
+    { service: "lease", method: "createLease", args: { ...leasePreview.params, intent_hash: bundle.bundleIntentHash } },
+    {
+      service: "payrails",
+      method: "generateSplitIntent",
+      args: (prev) => ({
+        lease_id: prev[0]?.leaseId ?? 1,
+        rail_type: "stripe_connect",
+        gross_amount_cents: 18_000,
+        lender_account: "asset-owner",
+        saas_fee_bps: 300,
+        risk_pool_fee_bps: 400,
+        settlement_track: "EXTERNAL_ATTESTED",
+        intent_hash: bundle.bundleIntentHash,
+      }),
+    },
+  ],
+  { bundleIntentHash: bundle.bundleIntentHash },
+);`,
         },
         dining: {
-            title: `Verified Dining Receipt & Condorcet Tournament (${term("evidence_gate")} + ${term("evals")})`,
-            code: `import { createMuabaseClient } from "@muabase/sdk";
+            title: `Verified Dining, Editorial Circles & 93/4/3 Supper Clubs (${term("evals")} + ${term("groups")})`,
+            code: `import {
+  createMuabaseClient,
+  fingerprintArtifact,
+  useMuabaseSql,
+} from "@muabase/sdk";
 
 export const client = createMuabaseClient({
   endpoint: "${endpoint}",
@@ -115,22 +121,30 @@ export const client = createMuabaseClient({
   account: "${activeAccount.account}",
 });
 
-// 1. Propose tenant-isolated ${term("evidence_gate")} attestation (SHA-256 of POS receipt)
-const receiptDigest = "0x" + "b".repeat(64);
-await client.stagedTx.proposeEvidenceAttestation({
+// 1. Fingerprint venues canonically (dish photos stay fast on R2 / S3 / Supabase Storage)
+const venueA = await fingerprintArtifact({ kind: "venue", slug: "nyc-tatiana", city: "New York" });
+const venueB = await fingerprintArtifact({ kind: "venue", slug: "nyc-via-carota", city: "New York" });
+
+// 2. Record head-to-head choice in a deterministic Schulze Condorcet round (${term("evals")})
+const { roundId } = await client.evals.createRankingRound({
   namespace: "dining-guild",
-  subjectDigest: receiptDigest,
+  candidateDigests: [venueA, venueB],
   requiredDomain: "verified-diner",
-  witnessQuorum: 2, // Dual-witness invariant
+});
+await client.evals.recordPairwiseVote({ roundId, winnerDigest: venueA, loserDigest: venueB });
+
+// 3. Co-edit a city guide without Postgres RLS spaghetti (3-7 person Circle)
+await client.groups.createBoundCircle({
+  account: "nyc-halal-guide",
+  namespace: "dining-guild",
+  label: "NYC Best Late-Night Spots",
+  charterText: "Independent, non-sponsored dining picks updated quarterly.",
+  members: ["alice-foodie", "omar-critic", "maya-chef"],
+  quorumThreshold: 2,
 });
 
-// 2. Submit pairwise ballot over artifact digests in Schulze Condorcet round (${term("evals")})
-await client.evals.recordPairwiseVote({
-  roundId: 1,
-  winnerDigest: "0x" + "1".repeat(64),
-  loserDigest: "0x" + "2".repeat(64),
-  evidenceDigest: receiptDigest,
-});`,
+// 4. Drop-in replacement for supabase.from(...).select(...) with Live SQL
+// const { data } = useMuabaseSql({ client, service: "evals", sql: "SELECT roundId, owner, finalized FROM RankingRoundTable LIMIT 20" });`,
         },
         coop: {
             title: `Real Estate & Solar Co-Op Yield Stream & Netting (${term("principal_lock")})`,
