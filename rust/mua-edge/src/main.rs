@@ -40,6 +40,7 @@ async fn main() {
     let state = Arc::new(EdgeState {
         realtime: PresenceBroadcastHub::new(256, 512, 30),
         webhooks: Mutex::new(webhooks),
+        inbound_webhooks: Mutex::new(mua_edge::InboundWebhookBridge::default()),
         retry_queue: Mutex::new(retry_queue),
         cron: Mutex::new(CronScheduler::default()),
         email_endpoint,

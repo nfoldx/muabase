@@ -20,11 +20,12 @@ pub use delivery::{
 };
 
 use axum::{
+    body::Bytes,
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
-        Query, State,
+        Path, Query, State,
     },
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::IntoResponse,
     routing::{get, post},
     Json, Router,
@@ -1045,12 +1046,251 @@ impl PresenceBroadcastHub {
 }
 
 // ---------------------------------------------------------------------------
+// 4b. Inbound External-Attestation Webhook Bridge (Stripe / Courier / Fiat)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InboundWebhookProvider {
+    pub provider_id: String,
+    pub signing_secret: String,
+    /// `"stripe-v1"` (`Stripe-Signature: t=<ts>,v1=<hex>`) or `"hmac-sha256"` (`X-Muabase-Signature: sha256=<hex>`).
+    #[serde(default = "default_signature_scheme")]
+    pub signature_scheme: String,
+    #[serde(default = "default_inbound_target_service")]
+    pub target_service: String,
+    #[serde(default = "default_inbound_target_action")]
+    pub target_action: String,
+    #[serde(default = "default_replay_window_sec")]
+    pub replay_window_sec: u64,
+}
+
+fn default_signature_scheme() -> String {
+    "hmac-sha256".into()
+}
+
+fn default_inbound_target_service() -> String {
+    "payrails".into()
+}
+
+fn default_inbound_target_action() -> String {
+    "confirmSettlement".into()
+}
+
+fn default_replay_window_sec() -> u64 {
+    300
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InboundAttestationReceipt {
+    pub provider_id: String,
+    pub event_id: String,
+    pub event_type: String,
+    pub external_ref_id: Option<String>,
+    /// Deterministic 0x-prefixed 32-byte SHA-256 commitment over the verified webhook payload (zero PII).
+    pub settlement_proof_hash: String,
+    pub target_service: String,
+    pub target_action: String,
+    pub received_at_sec: u64,
+    pub trust_tier: String,
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn verify_stripe_v1_signature(
+    secret: &str,
+    header_val: &str,
+    raw_body: &[u8],
+    now_sec: u64,
+    replay_window_sec: u64,
+) -> Result<(), String> {
+    let mut timestamp: Option<u64> = None;
+    let mut v1_sigs: Vec<&str> = Vec::new();
+    for part in header_val.split(',') {
+        let trimmed = part.trim();
+        if let Some(t_str) = trimmed.strip_prefix("t=") {
+            timestamp = t_str.parse::<u64>().ok();
+        } else if let Some(v1) = trimmed.strip_prefix("v1=") {
+            v1_sigs.push(v1.trim());
+        }
+    }
+    let ts = timestamp.ok_or_else(|| "Missing or invalid 't=' timestamp in Stripe-Signature".to_string())?;
+    if v1_sigs.is_empty() {
+        return Err("Missing 'v1=' digest in Stripe-Signature".into());
+    }
+    let skew = now_sec.abs_diff(ts);
+    if skew > replay_window_sec {
+        return Err(format!(
+            "Stripe-Signature timestamp outside replay window ({skew}s > {replay_window_sec}s)"
+        ));
+    }
+    let mut signed_payload = Vec::with_capacity(32 + raw_body.len());
+    signed_payload.extend_from_slice(ts.to_string().as_bytes());
+    signed_payload.push(b'.');
+    signed_payload.extend_from_slice(raw_body);
+    let expected_hex = to_hex(&hmac_sha256(secret.as_bytes(), &signed_payload));
+    if v1_sigs
+        .iter()
+        .any(|cand| constant_time_eq(cand.to_ascii_lowercase().as_bytes(), expected_hex.as_bytes()))
+    {
+        Ok(())
+    } else {
+        Err("Stripe-Signature HMAC verification failed".into())
+    }
+}
+
+fn verify_hmac_sha256_signature(
+    secret: &str,
+    header_val: &str,
+    raw_body: &[u8],
+) -> Result<(), String> {
+    let provided = header_val
+        .trim()
+        .strip_prefix("sha256=")
+        .unwrap_or_else(|| header_val.trim())
+        .to_ascii_lowercase();
+    let expected_hex = to_hex(&hmac_sha256(secret.as_bytes(), raw_body));
+    if constant_time_eq(provided.as_bytes(), expected_hex.as_bytes()) {
+        Ok(())
+    } else {
+        Err("HMAC-SHA256 webhook signature verification failed".into())
+    }
+}
+
+/// Verifies inbound external provider webhooks (Stripe Connect, shipping couriers, etc.)
+/// and records zero-PII `ATTESTED` settlement receipts ready for `payrails::confirmSettlement`.
+#[derive(Default)]
+pub struct InboundWebhookBridge {
+    providers: BTreeMap<String, InboundWebhookProvider>,
+    seen_events: BTreeSet<String>,
+    receipts: Vec<InboundAttestationReceipt>,
+}
+
+impl InboundWebhookBridge {
+    pub fn register_provider(&mut self, provider: InboundWebhookProvider) -> Result<(), String> {
+        let id = provider.provider_id.trim();
+        if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+            return Err("providerId must be non-empty alphanumeric/hyphen/underscore".into());
+        }
+        if provider.signing_secret.len() < 16 {
+            return Err("signingSecret must be at least 16 bytes".into());
+        }
+        if provider.signature_scheme != "stripe-v1" && provider.signature_scheme != "hmac-sha256" {
+            return Err("signatureScheme must be 'stripe-v1' or 'hmac-sha256'".into());
+        }
+        self.providers.insert(id.to_string(), provider);
+        Ok(())
+    }
+
+    pub fn ingest_webhook(
+        &mut self,
+        provider_id: &str,
+        signature_header: &str,
+        raw_body: &[u8],
+        now_sec: u64,
+    ) -> Result<(InboundAttestationReceipt, bool), (StatusCode, String)> {
+        let provider = self.providers.get(provider_id).ok_or_else(|| {
+            (
+                StatusCode::NOT_FOUND,
+                format!("Unknown inbound webhook provider '{provider_id}'"),
+            )
+        })?;
+
+        match provider.signature_scheme.as_str() {
+            "stripe-v1" => verify_stripe_v1_signature(
+                &provider.signing_secret,
+                signature_header,
+                raw_body,
+                now_sec,
+                provider.replay_window_sec,
+            )
+            .map_err(|e| (StatusCode::UNAUTHORIZED, e))?,
+            _ => verify_hmac_sha256_signature(&provider.signing_secret, signature_header, raw_body)
+                .map_err(|e| (StatusCode::UNAUTHORIZED, e))?,
+        }
+
+        let parsed: Value = serde_json::from_slice(raw_body)
+            .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid JSON webhook body: {e}")))?;
+        let raw_body_hash = to_hex(&sha256_bytes(raw_body));
+        let event_id = parsed
+            .get("id")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| format!("evt_{}", &raw_body_hash[..24]));
+        let event_type = parsed
+            .get("type")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "external.event".into());
+        let external_ref_id = parsed
+            .get("data")
+            .and_then(|d| d.get("object"))
+            .and_then(|o| o.get("id"))
+            .and_then(|v| v.as_str())
+            .or_else(|| parsed.get("externalRefId").and_then(|v| v.as_str()))
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
+        let dedup_key = format!("{provider_id}:{event_id}");
+        if !self.seen_events.insert(dedup_key) {
+            if let Some(existing) = self
+                .receipts
+                .iter()
+                .find(|r| r.provider_id == provider_id && r.event_id == event_id)
+                .cloned()
+            {
+                return Ok((existing, true));
+            }
+        }
+
+        let proof_preimage = format!(
+            "mua-edge.inbound.v1:{provider_id}:{event_id}:{raw_body_hash}"
+        );
+        let settlement_proof_hash = format!("0x{}", to_hex(&sha256_bytes(proof_preimage.as_bytes())));
+        let receipt = InboundAttestationReceipt {
+            provider_id: provider_id.to_string(),
+            event_id,
+            event_type,
+            external_ref_id,
+            settlement_proof_hash,
+            target_service: provider.target_service.clone(),
+            target_action: provider.target_action.clone(),
+            received_at_sec: now_sec,
+            trust_tier: "ATTESTED".into(),
+        };
+        self.receipts.push(receipt.clone());
+        Ok((receipt, false))
+    }
+
+    pub fn list_receipts(&self, provider_filter: Option<&str>) -> Vec<InboundAttestationReceipt> {
+        self.receipts
+            .iter()
+            .filter(|r| provider_filter.map(|p| r.provider_id == p).unwrap_or(true))
+            .cloned()
+            .collect()
+    }
+}
+
+// ---------------------------------------------------------------------------
 // 5. Axum HTTP Router for mua-edge
 // ---------------------------------------------------------------------------
 
 pub struct EdgeState {
     pub realtime: PresenceBroadcastHub,
     pub webhooks: Mutex<WebhookEngine>,
+    pub inbound_webhooks: Mutex<InboundWebhookBridge>,
     pub retry_queue: Mutex<WebhookRetryQueue>,
     pub cron: Mutex<CronScheduler>,
     pub email_endpoint: Option<String>,
@@ -1062,6 +1302,7 @@ impl Default for EdgeState {
         Self {
             realtime: PresenceBroadcastHub::new(256, 512, 30),
             webhooks: Mutex::new(WebhookEngine::from_snapshot(ArtRoot::empty(), 0)),
+            inbound_webhooks: Mutex::new(InboundWebhookBridge::default()),
             retry_queue: Mutex::new(WebhookRetryQueue::default()),
             cron: Mutex::new(CronScheduler::default()),
             email_endpoint: None,
@@ -1512,12 +1753,88 @@ async fn handle_realtime_ws(
     drop(room_rx);
 }
 
+#[derive(Deserialize)]
+struct InboundReceiptsQuery {
+    provider: Option<String>,
+}
+
+async fn register_inbound_provider_handler(
+    State(state): State<Arc<EdgeState>>,
+    Json(provider): Json<InboundWebhookProvider>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let id = provider.provider_id.clone();
+    let scheme = provider.signature_scheme.clone();
+    state
+        .inbound_webhooks
+        .lock()
+        .unwrap()
+        .register_provider(provider)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(json!({
+        "registered": true,
+        "providerId": id,
+        "signatureScheme": scheme,
+        "trustTier": "ATTESTED",
+    })))
+}
+
+async fn ingest_inbound_webhook_handler(
+    State(state): State<Arc<EdgeState>>,
+    Path(provider_id): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let sig_header = headers
+        .get("stripe-signature")
+        .or_else(|| headers.get("x-muabase-signature"))
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let now_sec = current_unix_sec();
+    let (receipt, duplicate) = state
+        .inbound_webhooks
+        .lock()
+        .unwrap()
+        .ingest_webhook(&provider_id, sig_header, &body, now_sec)?;
+    Ok(Json(json!({
+        "accepted": true,
+        "duplicate": duplicate,
+        "receipt": receipt,
+    })))
+}
+
+async fn list_inbound_receipts_handler(
+    State(state): State<Arc<EdgeState>>,
+    Query(q): Query<InboundReceiptsQuery>,
+) -> Json<Value> {
+    let receipts = state
+        .inbound_webhooks
+        .lock()
+        .unwrap()
+        .list_receipts(q.provider.as_deref());
+    Json(json!({
+        "receipts": receipts,
+        "trustTier": "ATTESTED",
+    }))
+}
+
 pub fn build_edge_router(state: Arc<EdgeState>) -> Router {
     Router::new()
         .route("/edge/status", get(edge_status_handler))
         .route("/edge/presign", post(presign_handler))
         .route("/edge/webhooks/subscriptions", post(register_webhook_handler))
         .route("/edge/webhooks/stats", get(webhook_stats_handler))
+        .route(
+            "/edge/webhooks/inbound/providers",
+            post(register_inbound_provider_handler),
+        )
+        .route(
+            "/edge/webhooks/inbound/receipts",
+            get(list_inbound_receipts_handler),
+        )
+        .route(
+            "/edge/webhooks/inbound/:provider",
+            post(ingest_inbound_webhook_handler),
+        )
         .route("/edge/cron/jobs", post(register_cron_job_handler))
         .route("/edge/email/dispatch", post(dispatch_email_handler))
         .route(
@@ -1675,6 +1992,7 @@ mod tests {
         let state = Arc::new(EdgeState {
             realtime: PresenceBroadcastHub::new(8, 8, 30),
             webhooks: Mutex::new(WebhookEngine::from_snapshot(ArtRoot::empty(), 0)),
+            inbound_webhooks: Mutex::new(InboundWebhookBridge::default()),
             retry_queue: Mutex::new(WebhookRetryQueue::default()),
             cron: Mutex::new(CronScheduler::default()),
             email_endpoint: None,
@@ -1727,5 +2045,84 @@ mod tests {
         .0;
         assert_eq!(listed["members"].as_array().unwrap().len(), 1);
         assert_eq!(listed["trustTier"], "OPAQUE");
+    }
+
+    #[test]
+    fn given_stripe_v1_and_hmac_inbound_webhooks_when_verified_then_attested_receipts_deduplicate_and_bad_sigs_reject() {
+        let mut bridge = InboundWebhookBridge::default();
+        let stripe_secret = "whsec_test_stripe_secret_2026";
+        bridge
+            .register_provider(InboundWebhookProvider {
+                provider_id: "stripe-connect".into(),
+                signing_secret: stripe_secret.into(),
+                signature_scheme: "stripe-v1".into(),
+                target_service: "payrails".into(),
+                target_action: "confirmSettlement".into(),
+                replay_window_sec: 300,
+            })
+            .unwrap();
+
+        let payload = br#"{"id":"evt_123","type":"payment_intent.succeeded","data":{"object":{"id":"pi_999"}}}"#;
+        let ts = 1_766_880_000u64;
+        let mut signed = Vec::new();
+        signed.extend_from_slice(ts.to_string().as_bytes());
+        signed.push(b'.');
+        signed.extend_from_slice(payload);
+        let sig_hex = to_hex(&hmac_sha256(stripe_secret.as_bytes(), &signed));
+        let header = format!("t={ts},v1={sig_hex}");
+
+        // Valid Stripe v1 webhook produces ATTESTED receipt
+        let (receipt, dup) = bridge
+            .ingest_webhook("stripe-connect", &header, payload, ts + 5)
+            .unwrap();
+        assert!(!dup);
+        assert_eq!(receipt.provider_id, "stripe-connect");
+        assert_eq!(receipt.event_id, "evt_123");
+        assert_eq!(receipt.external_ref_id.as_deref(), Some("pi_999"));
+        assert_eq!(receipt.target_service, "payrails");
+        assert_eq!(receipt.target_action, "confirmSettlement");
+        assert_eq!(receipt.trust_tier, "ATTESTED");
+        assert!(receipt.settlement_proof_hash.starts_with("0x"));
+        assert_eq!(receipt.settlement_proof_hash.len(), 66);
+
+        // Idempotent replay returns identical receipt with duplicate=true
+        let (receipt2, dup2) = bridge
+            .ingest_webhook("stripe-connect", &header, payload, ts + 10)
+            .unwrap();
+        assert!(dup2);
+        assert_eq!(receipt2.settlement_proof_hash, receipt.settlement_proof_hash);
+        assert_eq!(bridge.list_receipts(Some("stripe-connect")).len(), 1);
+
+        // Stale timestamp outside replay window fails 401
+        let stale = bridge.ingest_webhook("stripe-connect", &header, payload, ts + 600);
+        assert_eq!(stale.unwrap_err().0, StatusCode::UNAUTHORIZED);
+
+        // Tampered signature fails 401
+        let bad = bridge.ingest_webhook("stripe-connect", "t=1766880000,v1=deadbeef", payload, ts + 5);
+        assert_eq!(bad.unwrap_err().0, StatusCode::UNAUTHORIZED);
+
+        // Generic HMAC-SHA256 courier webhook
+        let courier_secret = "courier-webhook-secret-2026";
+        bridge
+            .register_provider(InboundWebhookProvider {
+                provider_id: "courier".into(),
+                signing_secret: courier_secret.into(),
+                signature_scheme: "hmac-sha256".into(),
+                target_service: "staged-tx".into(),
+                target_action: "confirmDelivery".into(),
+                replay_window_sec: 300,
+            })
+            .unwrap();
+        let courier_body = br#"{"id":"deliv_42","type":"courier.delivered","externalRefId":"pkg_77"}"#;
+        let courier_sig = format!(
+            "sha256={}",
+            to_hex(&hmac_sha256(courier_secret.as_bytes(), courier_body))
+        );
+        let (c_rec, c_dup) = bridge
+            .ingest_webhook("courier", &courier_sig, courier_body, ts + 15)
+            .unwrap();
+        assert!(!c_dup);
+        assert_eq!(c_rec.external_ref_id.as_deref(), Some("pkg_77"));
+        assert_eq!(bridge.list_receipts(None).len(), 2);
     }
 }

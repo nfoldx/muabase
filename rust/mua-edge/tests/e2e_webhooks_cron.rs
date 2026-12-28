@@ -127,6 +127,7 @@ async fn e2e_muanode_sse_diff_proof_to_signed_webhook_retry_dead_letter_and_cron
     let edge_state = Arc::new(EdgeState {
         realtime: PresenceBroadcastHub::new(16, 16, 30),
         webhooks: Mutex::new(webhooks),
+        inbound_webhooks: Mutex::new(mua_edge::InboundWebhookBridge::default()),
         retry_queue: Mutex::new(retry_queue),
         cron: Mutex::new(CronScheduler::default()),
         email_endpoint: Some(format!("http://{receiver_addr}/email")),
