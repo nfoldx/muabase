@@ -712,7 +712,7 @@ export async function buildStudioCloudIntentPreview(input: {
 
     const systemGuarantees = [
         "Zero protocol-author keys exist in software, cloud control-plane, or on-chain state.",
-        "1-command portable VeriTrie snapshot + veritrie.state_proof.v1 exit to self-hosted psinode stays open.",
+        "1-command portable VeriTrie snapshot + veritrie.state_proof.v1 exit to self-hosted muanode stays open.",
         `Isolated sites (${m.origins.sitesWildcard}) and WebAuthn origin (${m.origins.supervisorOrigin}) prevent key leakage.`,
     ];
     if (m.mode === "federated" || input.action === "configureHybridPeers") {
@@ -920,7 +920,7 @@ export async function buildStudioPortableExitBundle(
         manifest.custodyMode === "SELF_CUSTODY"
             ? {
                   custodyMode: "SELF_CUSTODY",
-                  note: "Keys remain 100% client-held; point @muabase/sdk endpoint to your self-hosted psinode URL.",
+                  note: "Keys remain 100% client-held; point @muabase/sdk endpoint to your self-hosted muanode URL.",
               }
             : {
                   custodyMode: manifest.custodyMode,
@@ -948,7 +948,7 @@ export async function buildStudioPortableExitBundle(
             commands: [
                 `node tools/verify-merkle-proof.mjs ./exit-state-proof.json --expected-root ${stateRoot}`,
                 `psibase-load-snapshot ./${manifest.projectSlug}-block-${cleanBlock}.veritrie.snapshot --verify-state-root ${stateRoot}`,
-                `psinode ./data --mode anchored --anchor-interval ${manifest.anchoring.anchorIntervalCommits} --listen 127.0.0.1:8080`,
+                `muanode ./data --mode anchored --anchor-interval ${manifest.anchoring.anchorIntervalCommits} --listen 127.0.0.1:8080`,
             ],
         },
     };

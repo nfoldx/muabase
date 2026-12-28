@@ -412,7 +412,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({
                 };
             }
 
-            // Try live psinode RPC call first, marking sandbox fallback explicitly when offline
+            // Try live muanode RPC call first, marking sandbox fallback explicitly when offline
             let mode: "live" | "sandbox" = "live";
             let rpcResult: any = undefined;
             try {
