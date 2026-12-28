@@ -562,6 +562,10 @@ export function generateScaffoldFiles({
     type: "module",
     scripts: {
       start: "node --experimental-strip-types src/workflow.ts",
+      db: "mua dev",
+      "cloud:env": "mua cloud env",
+      "cloud:preview": "mua cloud preview",
+      "setup:agents": "mua setup --target all",
       "test:invariants": "node --test test/invariants.test.mjs",
       ...(hasPublicSquareUi
         ? {
@@ -574,15 +578,16 @@ export function generateScaffoldFiles({
       "@muabase/sdk": "^1.0.0",
       ...(hasPublicSquareUi ? { react: "^19.1.0", "react-dom": "^19.1.0" } : {}),
     },
-    ...(hasPublicSquareUi
-      ? {
-          devDependencies: {
+    devDependencies: {
+      "@muabase/cli": "^0.1.0",
+      ...(hasPublicSquareUi
+        ? {
             "@types/react": "^19.1.0",
             typescript: "^5.7.3",
             vite: "^5.4.1",
-          },
-        }
-      : {}),
+          }
+        : {}),
+    },
   };
 
   const baseInvariantTest = `import test from "node:test";

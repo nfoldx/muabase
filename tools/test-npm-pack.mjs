@@ -29,7 +29,10 @@ test("GIVEN @muabase/cli packed via npm pack WHEN extracted outside the repo THE
     const pkgRoot = packAndExtract(resolve("tools/muabase-cli"), workDir);
     const pkgJson = JSON.parse(readFileSync(join(pkgRoot, "package.json"), "utf8"));
     const cliBin = join(pkgRoot, pkgJson.bin.muabase);
+    const muaBin = join(pkgRoot, pkgJson.bin.mua);
     assert.ok(existsSync(cliBin), `missing packed bin ${cliBin}`);
+    assert.ok(existsSync(muaBin), `missing packed bin alias ${muaBin}`);
+    assert.equal(muaBin, cliBin);
 
     const services = JSON.parse(
       execFileSync(process.execPath, [cliBin, "services", "--json"], {

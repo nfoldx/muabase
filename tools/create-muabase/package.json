@@ -1,0 +1,24 @@
+{
+  "name": "create-muabase",
+  "version": "0.1.0",
+  "description": "Scaffold a zero-middleware Muabase app in one command (`npm create muabase my-app -- --template rental`).",
+  "type": "module",
+  "bin": {
+    "create-muabase": "bin/create-muabase.mjs"
+  },
+  "files": [
+    "bin"
+  ],
+  "dependencies": {
+    "@muabase/cli": "^0.1.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nfoldx/muabase.git",
+    "directory": "tools/create-muabase"
+  },
+  "license": "MIT OR Apache-2.0"
+}

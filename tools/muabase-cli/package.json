@@ -4,7 +4,8 @@
   "description": "Zero-dependency, JSON-first CLI for humans and AI agents to scaffold, inspect, query, validate, and connect Muabase Wasm-in-Database apps.",
   "type": "module",
   "bin": {
-    "muabase": "dist/bin/muabase.mjs"
+    "muabase": "dist/bin/muabase.mjs",
+    "mua": "dist/bin/muabase.mjs"
   },
   "exports": {
     ".": "./dist/lib/scaffold.mjs"
