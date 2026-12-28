@@ -4,7 +4,7 @@
 > Muabase is a verifiable, real-time backend—fusing a deterministic WebAssembly application runtime, verifiable storage engine (`VeriTrie` / `libraries/veritrie`), live SQL-style/GraphQL/SSE subscriptions (`muabase.live_sql.v1`, zero SQL RLS), verifiable on-chain frontends (`sites`), offline SHA-256 Merkle proofs (`veritrie.state_proof.v1`), and `3f + 1` BFT consensus into one runtime with zero backend middleware.
 >
 > - Compact machine index: `llms.txt`
-> - Included authoritative sources: 87 files across 7 parts
+> - Included authoritative sources: 88 files across 7 parts
 > - Regenerate deterministically: `node tools/generate-llms-full.mjs` (verify with `--check`, slice with `--section`, or export multi-file folders with `--bundle <dir>`)
 
 ## Table of Contents
@@ -22,7 +22,7 @@
   - `doc/REGULATORY_THESIS.md` — Software-as-Free-Speech, Continuous Solvency & Toil Automation Thesis
   - `doc/src/default-apps/sites.md` — Verifiable On-Chain Frontends (`sites`) & CSP Isolation
   - `bench/README.md` — Reproducible Storage, Fanout & Merkle Benchmarks
-  - `../veritrie/README.md` — VeriTrie Hermetic Storage Engine Architecture & Trade-offs
+  - `../VeriTrie/README.md` — VeriTrie Hermetic Storage Engine Architecture & Trade-offs
   - `doc/AGENT_SETUP.md` — One-Command Multi-Agent & MCP Setup Guide
   - `doc/BUILD_FROM_SOURCE.md` — Building Muabase from Source
   - `CONTRIBUTING.md` — Contributing Guide & Fast Local Checks
@@ -40,7 +40,7 @@
   - `blueprints/waqf-masjid-treasury.md` — Programmable Waqf & Public Square Treasury OS (`waqf`)
   - `blueprints/escrow-tahkim.md` — Commercial Milestone Escrow + 2-of-3 Tahkim Arbitration (`escrow`)
   - `blueprints/amanah-cooperative.md` — Amanah Full-Reserve Custody & Shura Co-Custody Cooperative (`amanah`)
-- **Part 6: `@muabase/sdk` Public API & Service Clients** (33 files, `--section sdk`)
+- **Part 6: `@muabase/sdk` Public API & Service Clients** (34 files, `--section sdk`)
   - `sdk/ts/src/auth.ts`
   - `sdk/ts/src/client.ts`
   - `sdk/ts/src/core.ts`
@@ -72,21 +72,22 @@
   - `sdk/ts/src/services/tokens.ts`
   - `sdk/ts/src/services/waqf.ts`
   - `sdk/ts/src/services/yields.ts`
+  - `sdk/ts/src/react/useIntentAction.ts`
   - `sdk/ts/src/react/useMuabaseSql.ts`
   - `sdk/ts/src/react/useMuabaseTable.ts`
 - **Part 7: Core Engine Interfaces (`veritrie` C++20 Headers & `muabase_core` Rust)** (28 files, `--section core`)
-  - `../veritrie/include/veritrie/chunked_merkle.hpp`
-  - `../veritrie/include/veritrie/cow_art.hpp`
-  - `../veritrie/include/veritrie/dax_extent.hpp`
-  - `../veritrie/include/veritrie/dwal.hpp`
-  - `../veritrie/include/veritrie/live_sql.hpp`
-  - `../veritrie/include/veritrie/node_mode.hpp`
-  - `../veritrie/include/veritrie/pinned_handle.hpp`
-  - `../veritrie/include/veritrie/proof.hpp`
-  - `../veritrie/include/veritrie/realtime_bus.hpp`
-  - `../veritrie/include/veritrie/sal.hpp`
-  - `../veritrie/include/veritrie/store.hpp`
-  - `../veritrie/include/veritrie/tx_session.hpp`
+  - `../VeriTrie/include/veritrie/chunked_merkle.hpp`
+  - `../VeriTrie/include/veritrie/cow_art.hpp`
+  - `../VeriTrie/include/veritrie/dax_extent.hpp`
+  - `../VeriTrie/include/veritrie/dwal.hpp`
+  - `../VeriTrie/include/veritrie/live_sql.hpp`
+  - `../VeriTrie/include/veritrie/node_mode.hpp`
+  - `../VeriTrie/include/veritrie/pinned_handle.hpp`
+  - `../VeriTrie/include/veritrie/proof.hpp`
+  - `../VeriTrie/include/veritrie/realtime_bus.hpp`
+  - `../VeriTrie/include/veritrie/sal.hpp`
+  - `../VeriTrie/include/veritrie/store.hpp`
+  - `../VeriTrie/include/veritrie/tx_session.hpp`
   - `rust/muabase_core/src/attestation.rs`
   - `rust/muabase_core/src/codec.rs`
   - `rust/muabase_core/src/compliance.rs`
@@ -148,8 +149,8 @@
 # Muabase: AI Agent Developer Reference & Machine Context (llms.txt)
 
 > **Context for AI Coding Assistants:**  
-> Muabase is a verifiable, real-time backend fusing a deterministic Wasm runtime (`psibase`), verifiable ordered copy-on-write trie storage (`VeriTrie` + `libraries/veritrie`), offline Merkle proofs (`veritrie.state_proof.v1`, `veritrie.range_proof.v1`, `veritrie.diff_proof.v1`), and tiered execution (`anchor` default production / `standalone` local dev / `bft` adversarial opt-in).  
-> Frontend apps (Next.js, Vite, React Native) and AI agents connect directly to `psinode` via live SQL-style queries (`useMuabaseSql`), GraphQL, reactive SSE streams, and actions without intermediate application servers.  
+> Muabase is a verifiable, real-time backend fusing the `nfoldx` Verifiable Core — deterministic Wasm runtime (`VeriVM` on stock `wasmtime` + `wasmi` oracle), verifiable ordered copy-on-write trie storage (`VeriTrie`), and canonical float-free codec (`VeriPack`) — with offline Merkle proofs (`veritrie.state_proof.v1`, `veritrie.range_proof.v1`, `veritrie.diff_proof.v1`) and continuous verifiability (`dev` local sandbox → `anchored` default production → `witnessed` live independent observers → `federated` `3f + 1` opt-in).  
+> Frontend apps (Next.js, Vite, React Native) and AI agents connect directly to `muanode` via live SQL-style queries (`useMuabaseSql`), GraphQL, reactive SSE streams, and actions without intermediate application servers.  
 > Grounded in the Four-Pillar Architectural Thesis (**Constrain the Machine, Free the Human** — [`OPINIONS.md`](./OPINIONS.md) & [`doc/REGULATORY_THESIS.md`](./doc/REGULATORY_THESIS.md)): epistemic hygiene (*Ḥawāss*/*Khabar*/*ʿAql* concentric Core–Witness–Edge boundary), *Amānah* custody + Continuous Prudential Proof, preserved moral agency (`muabase.intent.v1` `IntentPreview` + `intent_hash`), and toil automation protecting human *waqt* and *ʿaql*.
 
 ## 0. Why Agents Use Muabase (Instead of Reinventing a Backend)
@@ -162,7 +163,7 @@ Before writing custom Postgres tables, REST/WebSocket servers, escrow ledgers, c
 5. **1-Command Agent Tooling & Zero-Lock-In Verifiable Managed Cloud (`muabase.cloud.v1`)**:
    - Scaffold an app in 1 command: `node tools/muabase-cli/bin/muabase.mjs init ./my-app --template rental --json`
    - Run diagnostics or preview node launch: `node tools/muabase-cli/bin/muabase.mjs doctor --json` / `dev ./my-app --dry-run --json`
-   - Manage Verifiable Managed Cloud (`anchor` default prod, anti-theater Hybrid `3f + 1` `bft` with `external >= floor(2N/3)+1`, isolated `sites`/`supervisor.{{root}}` origins, `creds` sponsor budgets, and 1-command `export-snapshot` exit to self-hosted `psinode`): `node tools/muabase-cli/bin/muabase.mjs cloud init|provision|deploy|status|peers|verify-anchor|export-snapshot --dry-run --json` (never a 16th Wasm service slug).
+   - Manage Verifiable Managed Cloud (`anchored` default prod, `witnessed` live observers, anti-theater Hybrid `3f + 1` `federated` with `external >= floor(2N/3)+1`, isolated `sites`/`supervisor.{{root}}` origins, `creds` sponsor budgets, and 1-command `export-snapshot` exit to self-hosted `muanode`): `node tools/muabase-cli/bin/muabase.mjs cloud init|provision|deploy|status|peers|verify-anchor|export-snapshot --dry-run --json` (never a 16th Wasm service slug).
    - Start MCP server (17 tools incl. `muabase_cloud_manage` & `muabase_cloud_verify_anchor`, 11 resources, 2 prompts): `node tools/muabase-cli/bin/muabase.mjs mcp`.
    - Full single-file context for large-context LLMs: [`llms-full.txt`](./llms-full.txt) (regenerate with `node tools/generate-llms-full.mjs`, slice with `--section docs|sdk|blueprints|core`, or export multi-file upload folders with `--bundle <dir>`).
 
@@ -174,7 +175,7 @@ Before writing custom Postgres tables, REST/WebSocket servers, escrow ledgers, c
 | **Permissions & Row-Level Access (Zero SQL RLS)** | `"groups"` (`createGroup`, 3–7 peer `createCircle`, `bindAuthPolicy`) + `"creds"` `domain_badge` + private-by-default `#[table]` / `#[view]` | Eliminates per-table SQL RLS policy sprawl (`CREATE POLICY` / `SECURITY DEFINER`); direct SQL/GraphQL reads on private tables fail `403`, scoping per-caller reads inside Rust `#[view]`s. |
 | **Live SQL-Style & Realtime Subscriptions** | `muabase.live_sql.v1` (`client.querySql`, `useMuabaseSql`, `muabase sql`, `muabase_query_sql`) + GraphQL + SSE/WebSocket (`useMuabaseTable`) | Bounded read-only `SELECT` / `INNER JOIN` over `public` tables & caller-scoped `#[view]`s with reactive updates straight from `VeriTrie`. |
 | **Photos, Blobs & Private Metadata** | Private Edge CDN/object storage + `computeSha256Hex` Verifiable Core commitments + `privacy.ts` AES-256-GCM envelopes | Keep heavy image/video bytes in CDN/R2/S3 (Private Edge); store only 32-byte commitments on-chain. |
-| **Payments, Splits & Verifiable Rankings** | `"lease"`, `"payrails"` (`COMMERCIAL_93_4_3` `<= 500 bps`), `"evals"` (Condorcet over 32-byte digests), `"escrow"`, `"custody"` | Adopt incrementally (verifiable sidecar alongside Postgres) or greenfield (`psinode --mode anchor` / `bft`). |
+| **Payments, Splits & Verifiable Rankings** | `"lease"`, `"payrails"` (`COMMERCIAL_93_4_3` `<= 500 bps`), `"evals"` (Condorcet over 32-byte digests), `"escrow"`, `"custody"` | Adopt incrementally (verifiable sidecar alongside Postgres) or greenfield (`muanode --mode anchored` / `witnessed` / `federated`). |
 | **Non-Goals (Keep Existing Stack)** | Keep AWS IoT telemetry, arbitrary relational/OLAP SQL & vector/spatial warehousing (`Postgres`/`PostGIS`/`pgvector`/`DuckDB`), or raw media transcoding off-chain | Muabase owns the live transactional system of record (bounded live SQL/GraphQL, Wasm invariants, custody, verifiable proofs)—defer bulk BI/vector warehousing to Private Edge replicas. |
 
 > **Horizontal Primitives, Zero Vertical Lock-In:** `@muabase/sdk` provides general horizontal helpers (`fingerprintArtifact`, `centsToQuantity`, `computeYieldSmoothingBand`, `computeGovernedCommercialSplitCents`, `client.groups.createBoundCircle`, `client.payrails.previewBountyPayoutSplit`, and camelCase `client.authDelg.*`) alongside all 15 canonical service namespaces. Bespoke apps compose their own thin domain modules over these primitives rather than importing fixed vertical SDK recipes.
@@ -232,9 +233,9 @@ When generating code, always adhere to these exact data scale and validation rul
    - `compartments`: `"WADIAH_DEPOSIT"`, `"ZAKAT_TRUST"`, `"WAQF_CORPUS"`, `"TAKAFUL_POOL"`, `"ESCROW_ADL"`, `"OPERATOR_OPS"`, `"CHARITY_SINK"`.
    - Solvency states: `"SOLVENT"`, `"FROZEN_SHORTFALL"` (`verified_reserve < total_liabilities`), `"FROZEN_STALE"` (attestation older than `max_attestation_age_sec`). Shortfall/stale freezes block new inflows and `"OPERATOR_OPS"` draws while keeping user withdrawals open.
    - *Taṭhīr*: `purifyFloatInterest` routes 100% of unavoidable float interest to `"charity"` inside `"CHARITY_SINK"`.
-5. **Pre-Flight Intent (`muabase.intent.v1`) & Execution Modes:**
+5. **Pre-Flight Intent (`muabase.intent.v1`) & Trust Modes:**
    - Every consequential action surfaces a deterministic `IntentPreview` (`muabase.intent.v1`) separating `system_guarantees` from `user_choices` and passes a non-zero 32-byte `intent_hash` (`64-hex`).
-   - `executionModes`: default production `"anchor"`, local dev `"standalone"`, adversarial opt-in `"bft"`.
+   - `trustModes`: local dev `"dev"`, default production `"anchored"`, live independent observers `"witnessed"`, multi-org `3f + 1` opt-in `"federated"`.
 6. **Evidence & Zero-PII Commitment Hashes:**
    - Must be a non-zero 32-byte hexadecimal string (64 hex chars, optionally `0x`-prefixed in SDK helpers).
    - Generated via `crypto.subtle.digest('SHA-256', buffer)`. **Never store beneficiary names, addresses, or plaintext off-ramp IBANs on-chain.**
@@ -497,14 +498,14 @@ await migrateOAuthAccount(client, {
 - [Blueprints Registry (`blueprints/manifest.json`)](./blueprints/manifest.json): Capability-tagged reference apps and templates.
 
 ### Specifications, Compliance & Benchmarks
-- [Repository Overview (`README.md`)](./README.md): Capabilities matrix, tiered execution modes (`anchor` / `standalone` / `bft`), and architecture diagrams.
+- [Repository Overview (`README.md`)](./README.md): Capabilities matrix, continuous verifiability trust modes (`dev` / `anchored` / `witnessed` / `federated`), and architecture diagrams.
 - [Technical Specification (`doc/MUABASE_SPEC.md`)](./doc/MUABASE_SPEC.md): Storage, consensus, Wasm runtime, custody, and service architecture.
 - [Ethical & Shariah Compliance (`compliance.md`)](./compliance.md): Classical *Fiqh al-Mu‘amalat* jurisprudence mapping and formal invariants.
 - [Verifiable On-Chain Frontends (`doc/src/default-apps/sites.md`)](./doc/src/default-apps/sites.md): Consensus-hosted signing consoles & public-square treasury UIs, strict CSP, and `supervisor` isolation.
 - [Reproducible Benchmarks (`bench/README.md`)](./bench/README.md): `VeriTrie` DWAL, Merkle proof, and SSE fanout benchmarks with scope boundaries.
-- [VeriTrie Storage Engine (`libraries/veritrie/README.md`)](./libraries/veritrie/README.md): Hermetic COW-ART, SAL, DWAL, Merkle proofs, neutral trade-offs, and upstream incubation notes.
+- [VeriTrie Storage Engine (`nfoldx/VeriTrie`)](https://github.com/nfoldx/VeriTrie): Hermetic COW-ART, SAL, DWAL, Merkle proofs, neutral trade-offs, and Verifiable Core stack map.
 - [Multi-Agent & MCP Setup (`doc/AGENT_SETUP.md`)](./doc/AGENT_SETUP.md): One-command setup for Claude Code, Cursor, Codex, Antigravity, VS Code, and Windsurf.
-- [Build from Source (`doc/BUILD_FROM_SOURCE.md`)](./doc/BUILD_FROM_SOURCE.md): Native `VeriTrie` (`libraries/veritrie`) and full `psinode` + Wasm build instructions.
+- [Build from Source (`doc/BUILD_FROM_SOURCE.md`)](./doc/BUILD_FROM_SOURCE.md): Building the Rust-native stack (`muanode`, `mua-edge`, `veritrie`, `verivm`, `veripack`) and Wasm services from source.
 
 ### Reference Blueprints (8 Guides)
 - [P2P Luxury / Equipment Rental (93%/4%/3% Split) (`blueprints/fashion-guild.md`)](./blueprints/fashion-guild.md)
@@ -541,15 +542,15 @@ node tools/generate-llms-full.mjs --bundle /tmp/muabase-llm-bundle
 
 ## Architecture, Epistemic Hygiene & Runtime
 
-- **Eliminate backend middleware instead of automating it.** Fusing Wasm execution, memory-mapped Trie storage, live SQL-style/GraphQL/SSE subscriptions, and BFT consensus into one runtime beats stitching together separate app servers, ORMs, caches, REST gateways, and chain indexers. Reach for native `psinode` primitives before introducing another service hop.
+- **Eliminate backend middleware instead of automating it.** Fusing Wasm execution, memory-mapped Trie storage, live SQL-style/GraphQL/SSE subscriptions, and BFT consensus into one runtime beats stitching together separate app servers, ORMs, caches, REST gateways, and chain indexers. Reach for native `muanode` primitives before introducing another service hop.
 - **Maintain epistemic hygiene (*Ḥawāss*, *Khabar*, *ʿAql*) across a strict concentric Core–Witness–Edge boundary.** Ground software in unmanipulated perception (*ḥawāss* — legible UX and signing consoles), accredited recallable testimony (*khabar* — Circle-governed domain badges and dual witnesses in the Witness Layer), and deterministic mathematical verification (*ʿaql* — VeriTrie Wasm invariants in the Verifiable Core). Keep mathematical state invariants (custody segregation, solvency, integer splits, commitments, badge/quorum receipts) inside Wasm; keep KYC/PII, physical appraisals, WebRTC calls, and high-throughput analytics at the Private Edge.
 - **Composable pull-based primitives over vertical tables in core services.** Core Wasm services should own small, tenant-isolated primitives that emit immutable receipts (`AttestationReceipt`, `TriageReceipt`, `RankingReceipt`) for apps to pull and compose. Reject adding domain-specific or single-vertical tables into core services.
 - **Private-by-default state with explicit `#[view]` gates—zero SQL RLS policy sprawl.** Storage tables are internal implementation details, not an accidental public API. Clients query and subscribe via live SQL-style (`muabase.live_sql.v1`) and GraphQL interfaces strictly over explicitly opted-in `public` tables and deterministic caller-scoped Rust `#[view]` functions (`TableAccessGate` returns `403` on direct reads of private tables)—eliminating per-table SQL Row-Level Security (`CREATE POLICY` / `SECURITY DEFINER`) policy maintenance by construction.
 - **Verifiable frontends belong alongside verifiable state.** A consensus-verified backend fronted by a mutable centralized CDN still lets an operator or compromised deploy silently alter what users see and sign. Close that mutable-CDN supply-chain hole by serving critical signing interfaces and transparent public-square treasury dashboards from consensus-anchored state with isolated key-signing origins, while stating gateway TLS/DNS trust boundaries honestly rather than hand-waving them away.
-- **Progressive trust over all-or-nothing cluster ceremony.** Developers should start in a local sandbox (`dev`) with zero cluster overhead, run production single-operator deployments with Merkle checkpoint sealing (`anchored` default production profile, `self-hosted` or `managed`), add live independent witnesses (`witnessed` via `mua-watch`/`mua-attest`/`mua-replica`, `self-hosted` or `hybrid`), and opt up into `3f + 1` multi-org consensus (`federated`, `self-hosted` or `hybrid`) as adversarial multi-party trust demands grow—never offering fake "managed decentralization" where a single cloud operator or provider controls `>= 3f + 1` or `2f + 1` quorum.
-- **Verifiable Managed Cloud with 1:1 agent parity and cryptographic exit—never BaaS blind trust or lock-in.** Even when AI agents commoditize baseline container provisioning, day-2 operations (wildcard TLS/DNS for isolated `sites` and `supervisor.{{root}}` signing origins, automated `veritrie.state_proof.v1` L1/L2 checkpoint anchoring, `segments.cold` backups, `creds` gasless sponsor budgets, and multi-org Hybrid `3f + 1` BFT peering) remain heavy operational toil. Offloading that drudgery protects human *waqt* and *ʿaql* only when paired with strict exit guarantees: zero protocol-author keys, anti-theater `3f + 1` peer-diversity enforcement (managed nodes stay `< 2f + 1`), deterministic `muabase.intent.v1` previews across Studio `/cloud`, `@muabase/cli --json --dry-run`, and `@muabase/mcp`, and a 1-command `export-snapshot` exit bundle (`VeriTrie` snapshot + `veritrie.state_proof.v1`/`diff_proof.v1` + `SELF_CUSTODY` / `SHURA_CO_CUSTODY` `UNILATERAL_USER_EXIT`) back to self-hosted `psinode`.
+- **Continuous verifiability over all-or-nothing cluster ceremony.** Developers should start in a local sandbox (`dev`) with zero cluster overhead, graduate to production single-operator deployments with Merkle checkpoint sealing (`anchored` default production profile, `self-hosted` or `managed`), add live independent witnesses (`witnessed` via `mua-watch`/`mua-attest`/`mua-replica`, `self-hosted` or `hybrid`), and opt up into `3f + 1` multi-org consensus (`federated`, `self-hosted` or `hybrid`) as adversarial multi-party trust demands grow—preserving unbroken cryptographic history, state roots, and invariants with zero trust cliffs, and never offering fake "managed decentralization" where a single cloud operator or provider controls `>= 3f + 1` or `2f + 1` quorum.
+- **Verifiable Managed Cloud with 1:1 agent parity and cryptographic exit—never BaaS blind trust or lock-in.** Even when AI agents commoditize baseline container provisioning, day-2 operations (wildcard TLS/DNS for isolated `sites` and `supervisor.{{root}}` signing origins, automated `veritrie.state_proof.v1` L1/L2 checkpoint anchoring, `segments.cold` backups, `creds` gasless sponsor budgets, and multi-org Hybrid `3f + 1` BFT peering) remain heavy operational toil. Offloading that drudgery protects human *waqt* and *ʿaql* only when paired with strict exit guarantees: zero protocol-author keys, anti-theater `3f + 1` peer-diversity enforcement (managed nodes stay `< 2f + 1`), deterministic `muabase.intent.v1` previews across Studio `/cloud`, `@muabase/cli --json --dry-run`, and `@muabase/mcp`, and a 1-command `export-snapshot` exit bundle (`VeriTrie` snapshot + `veritrie.state_proof.v1`/`diff_proof.v1` + `SELF_CUSTODY` / `SHURA_CO_CUSTODY` `UNILATERAL_USER_EXIT`) back to self-hosted `muanode`.
 - **Automating toil is the operational engine of freedom (*Waqt* & *ʿAql* protection).** Protecting a human's time (*waqt*), intellect (*ʿaql*), and energy for worship, stewardship, and meaningful work is a core Islamic objective. Software that forces users to manually audit contracts, reconcile ledgers, configure brittle privacy guards, or wire middleware plumbing drains *waqt* and degrades *ikhtiyār*. Deterministic Wasm absorbs mechanical, evidentiary, and compliance toil automatically while reserving moral judgment strictly for the human.
-- **Make deterministic execution fast and low-cost.** Lower the tax of deterministic verification by fusing memory-mapped storage, microsecond offline Merkle proofs, zero-gas resource accounting, fixed-point `u128` math (zero `f64`), progressive trust, and reusable Wasm primitives consumable from plain TypeScript.
+- **Make deterministic execution fast and low-cost.** Lower the tax of deterministic verification by fusing memory-mapped storage, microsecond offline Merkle proofs, zero-gas resource accounting, fixed-point `u128` math (zero `f64`), continuous verifiability, and reusable Wasm primitives consumable from plain TypeScript.
 - **Pursue mainstream developer-experience parity without compromising core convictions; own structural trade-offs honestly.** Close everyday ergonomic gaps with conventional BaaS, Wasm-in-DB, and SQL stacks (passkey onboarding, gasless quotas, live SQL-style subscriptions, strict codegen, Verifiable Managed Cloud `muabase.cloud.v1` hosting, and unified Studio `/cloud` parity) so builders never stay on opaque stacks out of convenience—while naming deliberate boundaries plainly: mutations always route through deterministic exact-integer Wasm actions + `IntentPreview` (never unconstrained client SQL DML or floats), production modes pay durable `fdatasync` + Merkle/consensus overhead instead of chasing unverified ephemeral game ticks, native speculative gas tokens remain permanently off the table (deferring permissionless AMM liquidity to public L1s/L2s), and Private Edge PII, raw media blobs, IoT streams, and multi-TB OLAP/vector warehousing (PostgreSQL, DuckDB, `PostGIS`, `pgvector`) stay off-chain.
 
 ## Commercial, Custody, Agency & Ethical Invariants
@@ -2553,7 +2554,7 @@ End-to-end client-to-node numbers reported by throughput-focused embedded databa
 
 ---
 
-### FILE: `../veritrie/README.md`
+### FILE: `../VeriTrie/README.md`
 > VeriTrie Hermetic Storage Engine Architecture & Trade-offs
 
 # VeriTrie (`nfoldx/veritrie`)
@@ -2632,14 +2633,15 @@ flowchart LR
 
 ---
 
-## Hermetic Incubation Guidance for Upstream `psibase` Refactorings
+## Position in the nFold Verifiable Core
 
-If evaluating large upstream `psibase` shifts, apply the same **hermetic in-tree incubation** discipline used for `VeriTrie`:
+**VeriTrie** is the storage and cryptographic proof pillar of the [`nfoldx`](https://github.com/nfoldx) Verifiable Core, composed alongside two hermetic sibling primitives inside [`nfoldx/muabase`](https://github.com/nfoldx/muabase) (`muanode`):
 
-1. **`PSSZ` replacing Fracpack across ~569 files (`psibase` #2251): Defer.**
-   Fracpack is woven into Muabase's compiled Wasm services, client `psio` types, `rust/muabase_core`, `sdk/headless-sdk`, and schema validators (`node --test tools/test-*.mjs`). Adopting `#2251` wholesale adds massive churn with little safety or throughput benefit over optimizing storage and execution behind stable boundaries. If serialization work is ever pursued, incubate `libraries/pssz` standalone without altering protocol ABIs first.
-2. **`psizam` + forked Wasmtime replacing `eos-vm` (`psibase` #2249): Prefer stock `libwasmtime` behind `psibase::ExecutionContext`.**
-   Keep `eos-vm` today for deterministic execution parity across `psitest` and production nodes. If native JIT execution performance is needed later, incubate a hermetic backend against upstream `libwasmtime` (avoiding a long-lived compiler fork unless deterministic instruction-counting gaps cannot be closed cleanly) behind `ExecutionContext`, gating rollout on bit-for-bit differential parity against all `eos-vm` service suites.
+- **[`nfoldx/VeriPack`](https://github.com/nfoldx/VeriPack):** Canonical, float-free wire/storage codec and 32-byte chunked SHA-256 field proofs (`veripack.schema.v1`), used via `CowArt::upsert_veripack` / `get_veripack`.
+- **[`nfoldx/VeriVM`](https://github.com/nfoldx/VeriVM):** Deterministic, float-free metered Wasm runtime wrapping stock `wasmtime` (fast path) and stock `wasmi` (fraud-proof oracle) with matching `Standard` / `ExitCritical` isolation lanes.
+- **Outer Trust Tiers (`mua-*`):** `muanode` streams `veritrie.state_proof.v1` and `veritrie.diff_proof.v1` out to `mua-watch` (Falsifiable), `mua-attest` (Attested), `mua-replica` (Auditable), and `mua-edge` (Async/Opaque)—preserving continuous verifiability from `dev` through `anchored`, `witnessed`, and `federated` modes.
+
+VeriTrie itself remains **100% hermetic**: zero coupling to `psibase`, `psio`, `verivm`, or application-domain logic.
 
 ---
 
@@ -3174,183 +3176,282 @@ See [`doc/AGENT_SETUP.md`](../../doc/AGENT_SETUP.md) for 1-command setup across 
 ### FILE: `blueprints/fashion-guild.md`
 > P2P Luxury / Equipment Rental (93%/4%/3% Split) (`rental`)
 
-# Reference App: Zero-Middleware P2P Rental Marketplace
+# Build a Better P2P Rental Marketplace — Own Your Community, Keep 93%, Skip the Backend
 
-> **Zero-Middleware Architecture.** You do not need Postgres, Redis, Express workers, or a custom Stripe Connect reconciliation backend to build a peer-to-peer rental marketplace (designer apparel, camera gear, robotics, or vehicles). Your React UI connects directly to a local or hosted Muabase node using `@muabase/sdk`, where payouts, damage coverage, and late-fee routing are verified deterministically in Wasm.
+> **If you're a top lender or renter who knows you can build a better marketplace than extractive 20–30% rental apps, this blueprint is for you.**  
+> You bring your taste, your closet community, and a great frontend UI/UX. **Muabase** gives you the entire financial, dispute, and real-time backend out of the box—so you never hire a backend team, never write a Postgres migration or Stripe webhook server, and can **mathematically prove** to every lender and renter who switches that you will never rug-pull them on fees.
 
 ---
 
-## 1. Why Move Your P2P Rental App to Muabase
+## 1. Why Passionate Lenders Outcompete Extractive Rental Apps on Muabase
 
-Traditional marketplaces wire Stripe Connect escrow webhooks, manual KYC tables, and bespoke dispute tickets onto a mutable Postgres database:
+Top lenders do all the real work on P2P fashion and luxury rental apps: curating coveted pieces, steaming, shipping on time, building repeat renters, and taking on wear-and-tear risk. Yet legacy platforms extract **20% from the lender** and tack another **10–15% in "service" and "protection" fees onto the renter**—all while offering slow, arbitrary damage support and zero ownership over the audience you built.
 
-| Problem on Stripe Connect + Postgres | How Muabase Fixes It Out of the Box |
-| :--- | :--- |
-| **15–30% marketplace take rates** that quietly creep up after launch | **Hard-capped 93% owner payout, 4% mutual damage reserve, 3% SaaS cap** (`<= 500 bps` ceiling enforced before payment clears) |
-| **Unverified luxury or hardware listings** | Every pool requires at least **51% tangible asset backing** (`tangibleRatioBps >= 5100`) attested on-chain by an accredited `rwa-appraiser` |
-| **Opaque damage chargebacks & support queues** | Timestamped **SHA-256 pre/post-condition evidence** plus **3-peer randomized arbitration** before any deposit deduction |
-| **Perverse late-fee profits** | Real repair loss compensates the owner cleanly; **late deterrent surcharges route 100% to `"charity"`** so neither platform nor owner profits from delays |
-| **Users locked into marketplace custody** | **Google/Apple OAuth migration to passkeys** and **gasless sponsored checkouts** let borrowers rent in seconds while keeping sovereign exit rights |
+### The Real Dollar Math (Why Lenders & Renters Switch Immediately)
+
+| Metric | Legacy Extractive App (~20% Lender + ~10% Renter Fee) | Your App on Muabase (`93% / 4% / 3%`) |
+| :--- | :--- | :--- |
+| **On a $100 weekend rental** | Renter pays **$110** · Lender nets **$80** · Platform takes **$30** | Renter pays **$100** · Lender nets **$93** · **$4** Mutual Damage Pool · **$3** Platform Ops |
+| **Power lender ($5,000/mo gross)** | Nets **$4,000/mo** ($48,000/yr) — **$12,000+/yr lost to take rates** | Nets **$4,650/mo** ($55,800/yr) — **+$7,800/yr extra take-home** |
+| **Damage reserve** | Black-box "protection fee" kept as platform profit | **4% member-owned `riskpool`** — pays verified repairs, and unused surplus can rebate back to members |
+| **Fee-creep guarantee** | *"Trust us, we won't raise fees"* (until investors demand it) | **Hard-capped `<= 500 bps` (5%) SaaS ceiling enforced in Wasm** — physically impossible to silently hike |
+
+### Four Ways Muabase Takes a Lender's Business to the Next Level
+
+1. **Unbeatable Trust with Your Founding Lenders & Renters ("Anti-Rug" Guarantee):**  
+   When you invite your favorite lenders and repeat renters to leave an incumbent app, their #1 fear is *"What if this new app raises fees once we move over?"* Because the **93% / 4% / 3%** split is enforced inside deterministic Wasm transitions—and every checkout shows an exact-cent [`IntentPreview`](#3-single-signature-atomic-checkout--headless-react-hook) before a single tap—your fairness is **provable**, not a marketing slogan.
+2. **Damage Protection That Actually Protects Your Closet:**  
+   No more waiting weeks for a faceless support ticket to deny a torn hem or wine stain. Pre- and post-rental photos are timestamped with tamper-proof SHA-256 commitments (`staged-tx`), disputes are decided by **3 neutral, badged peers from your community** (`claims`), verified repair costs pay out from the **4% mutual damage pool** (`riskpool`), and punitive late fees route **100% to `"charity"`** so nobody profits from distress.
+3. **Scale Beyond Your Personal Closet (Co-Owned Vaults & Lease-to-Own Built In):**  
+   Ready to grow from a personal closet into a full rental brand? Muabase already ships **fractional co-owned luxury vaults** (`tokens`, with 24h co-owner Right of First Refusal) so top lenders can co-invest in high-demand designer pieces together, plus **progressive lease-to-own** (`lease` with `isProgressiveBuyout`) when a renter falls in love with an item—zero custom financial code required.
+4. **Ship a Luxury-Grade Consumer UI in Weeks (Zero Backend Drag):**  
+   Skip raising $500k for backend engineers. Your renters sign in with Apple/Google/magic-link (zero crypto wallets, zero seed phrases, zero popups while browsing) and confirm bookings with **one Face ID / Passkey tap**. You (and your AI coding agents) obsess 100% over the brand, editorial lookbook, sizing/fit UX, and community—while **Muabase Cloud** + **`mua-edge`** run your live database, R2 photo presigning, and Stripe/courier webhooks.
+
+### Clean Division of Ownership (You Own the Brand & UX; Muabase Runs the Engine)
+
+| Layer | Who Owns It | How It Connects |
+| :--- | :--- | :--- |
+| **UI/UX, Brand, Discovery, Fit & Community** | **You (Frontend + AI Agents)** | React / Next.js / Expo using `@muabase/sdk` (`useMuabaseSql`, `useMuabaseTable`, headless `useIntentAction`) |
+| **Real-World Fiat & Logistics (Stripe Connect, Couriers, Shipping Labels)** | **You (External Accounts)** | Stripe Connect & courier webhooks post directly to `mua-edge` (`/edge/webhooks/inbound/:provider`), which verifies signatures & emits `ATTESTED` settlement proofs |
+| **Provable 93/4/3 Ledger, Damage Pool, Peer Triage, Live SQL & Cloud Hosting** | **Muabase Cloud (`muanode` + `mua-edge`)** | Managed anchored node, gasless user sponsorship (`creds`), verified R2/S3 presigning (`/edge/presign`), PR preview branches (`muabase cloud preview`), and 1-command `export-snapshot` exit anytime |
 
 **Canonical Protocol Services Used:** `tokens`, `lease`, `payrails`, `riskpool`, `claims`, `staged-tx`, `creds`, `custody`.
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Lender as Lender (Asset Owner)
+    actor Lender as Lender (Closet / Asset Owner)
     actor Borrower as Borrower (Renter)
-    participant Client as Frontend (@muabase/sdk + IntentPreview)
-    participant Psibase as Wasm DB (tokens + lease + claims + riskpool)
-    participant Stripe as Stripe Connect / Payrails
+    participant Client as Frontend (@muabase/sdk + useIntentAction)
+    participant Node as Muabase Cloud (muanode Wasm DB)
+    participant Edge as mua-edge (Presign + Inbound Webhooks)
+    participant Stripe as Stripe Connect / Courier
 
-    Lender->>Client: List Asset (Day Rate: $45, Appraiser Attested)
-    Client->>Psibase: client.tokens.configureAssetPool(rwa-appraiser attestation)
-    Psibase-->>Client: Asset Pool Registered (#1042)
+    Lender->>Edge: POST /edge/presign (listing & condition photos)
+    Edge-->>Client: Presigned R2/S3 PUT URL (SHA-256 bound)
+    Lender->>Node: client.tokens.configureAssetPool(tangibleRatioBps >= 5100)
+    Node-->>Client: Asset Pool Registered (#1042)
 
-    Borrower->>Client: Book Rental (4 Days, $180 Gross) & Review IntentPreview
-    Borrower->>Client: Capture Pre-Condition Photos + Sign intent_hash
-    Client->>Psibase: client.lease.createLease(intentHash, preConditionEvidenceHash)
-    Client->>Psibase: client.payrails.generateSplitIntent(93% / 4% / 3%, EXTERNAL_ATTESTED)
-    Psibase->>Stripe: Deterministic Split (93% Owner / 4% Risk Pool / 3% SaaS <= 500 bps)
-    Stripe-->>Borrower: Card / Apple Pay Confirmation
-    Psibase-->>Client: Lease Status: Active
+    Borrower->>Client: Tap "Book & Pay" (4 Days, $180.00 Gross)
+    Client->>Client: previewIntentBundle([leasePreview, splitPreview]) -> 1 unified receipt
+    Borrower->>Client: Confirm 1 Face ID / Passkey Tap (bundleIntentHash)
+    Client->>Node: client.transactBatch([lease::createLease, payrails::generateSplitIntent])
+    Stripe->>Edge: POST /edge/webhooks/inbound/stripe-connect (Stripe-Signature)
+    Edge-->>Node: Verified ATTESTED settlementProofHash -> payrails::confirmSettlement
+    Node-->>Client: Live useMuabaseSql / useMuabaseTable update (Lease Active)
 
-    Borrower->>Client: Return Asset + Capture Post-Condition Photos
-    Client->>Psibase: client.lease.confirmCleanReturn(postConditionEvidenceHash)
+    Borrower->>Node: client.lease.confirmCleanReturn(postConditionEvidenceHash)
     alt Clean Return
-        Lender->>Client: Acknowledge Condition
-        Psibase-->>Lender: Clean Return Receipt / Settlement Finalized
-    else Damaged Asset
-        Lender->>Client: File Damage Claim ($250 repair)
-        Client->>Psibase: client.claims.submitTriageCase(evidenceDigests, capAmount)
-        Note over Psibase: Peer Triage (claims) + Dual-Witness Badge Gate (staged-tx)
-        Psibase->>Psibase: client.riskpool.disburseTriagedPayout(triageCaseId)
-        Psibase-->>Lender: $250 Repair Disbursed
+        Node-->>Lender: Clean Return Receipt & 93% Payout Confirmed
+    else Damaged or Late
+        Lender->>Node: client.claims.submitTriageCase(evidenceDigests, capAmount)
+        Note over Node: 2-of-3 Badged Peer Triage (claims) + Risk Pool Payout (riskpool)
+        Node-->>Lender: Repair Reimbursed; Late Penalty -> charity
     end
 ```
 
 ---
 
-## 2. 30-Second Quickstart (Zero-Config Scaffold)
+## 2. 30-Second Quickstart & 1-Command Cloud Connection
 
-Generate a runnable P2P rental starter with `@muabase/cli`, SDK wiring, and invariant tests pre-configured:
+Install the CLI once (`mua` and `muabase` are both installed as global commands):
 
 ```bash
-npx @muabase/cli init my-rental-app --template rental
+npm i -g @muabase/cli
+```
+
+### Local Sandbox (Zero-Config Scaffold)
+
+```bash
+mua init my-rental-app --template rental
 cd my-rental-app
-npx @muabase/cli dev --mode dev --port 8080 --edge-port 8085
-# Production anchoring defaults to transparency_log; preview ABI diffs & PR branches cleanly:
-npx @muabase/cli cloud init . --mode anchored --anchor-target transparency_log --dry-run
-npx @muabase/cli schema-diff ./abi-v1.json ./abi-v2.json
-npx @muabase/cli branch pr-rental-1 ./.muabase/data --out ./.muabase/branches/pr-rental-1
+npm run db   # runs: mua dev --mode dev --port 8080 --edge-port 8085
 ```
 
-Or install the Headless SDK directly into an existing React or TypeScript app:
+### Connect Your Frontend Repo to Hosted Muabase Cloud (Zero Infra Setup)
+
+Once your backend co-pilot provisions the deployment (`mua cloud provision`), pull your frontend `.env.local` in one command—or spin up an isolated VeriTrie backend branch for any frontend PR:
 
 ```bash
-npm install @muabase/sdk
+# 1. Generate ready-to-paste frontend env vars (supports --framework vite|nextjs|expo|raw)
+mua cloud env . --framework nextjs --out .env.local
+
+# 2. Spin up an isolated VeriTrie backend branch for a frontend UI pull request
+mua cloud preview pr-42-checkout . --pr 42 --dry-run
+mua cloud env . --framework nextjs --branch pr-42-checkout --out .env.preview
+
+# 3. Inspect schema diffs & export a cryptographically verified snapshot anytime (zero lock-in)
+mua schema-diff ./abi-v1.json ./abi-v2.json
+mua cloud export-snapshot . --out ./exit-bundle.json --dry-run
 ```
+
+---
+
+## 3. Single-Signature Atomic Checkout + Headless React Hook
+
+Checkout feels like Apple Pay—**one clear breakdown, one biometric tap, zero hidden fees**. Use `previewIntentBundle` + `client.transactBatch` so `lease::createLease` and `payrails::generateSplitIntent` commit under a **single `bundleIntentHash`** (with step 2 automatically reading `leaseId` from step 1's result—never hardcoding IDs).
 
 ```ts
-// lib/rental.ts — thin app module over lease & payrails primitives
+// lib/rental.ts — thin app module over @muabase/sdk horizontal primitives
 import {
   centsToQuantity,
   computeGovernedCommercialSplitCents,
   createMuabaseClient,
   fingerprintArtifact,
+  formatIntentFlowSummary,
+  previewIntentBundle,
 } from '@muabase/sdk';
 
 export const client = createMuabaseClient({
-  endpoint: process.env.NEXT_PUBLIC_PSIBASE_RPC_URL || 'http://localhost:8080',
+  endpoint:
+    process.env.NEXT_PUBLIC_MUABASE_RPC_URL ||
+    import.meta.env?.VITE_MUABASE_RPC_URL ||
+    'http://localhost:8080',
   account: 'maya',
   locale: 'institutional',
   transport: 'gateway',
 });
 
-export function previewCheckout(params: {
+export interface CheckoutInput {
+  lessor: string;
   tokenId: number;
   durationDays: number;
   dailyRateCents: number;
   preConditionEvidenceHash: string;
-  protocolSaasFeeBps?: number;
-  riskPoolFeeBps?: number;
+  protocolSaasFeeBps?: number; // <= 500 bps hard cap
+  riskPoolFeeBps?: number;     // 400 bps = 4% mutual damage reserve
   settleImmediately?: boolean;
-}) {
-  const saasBps = params.protocolSaasFeeBps ?? 300;
-  const riskBps = params.riskPoolFeeBps ?? 400;
-  const grossAmountCents = params.durationDays * params.dailyRateCents;
+}
+
+/**
+ * Builds ONE unified IntentBundlePreview for both the lease and the 93/4/3 split,
+ * plus exact-integer formatted USD flow lines for your checkout UI.
+ */
+export function buildRentalCheckoutBundle(input: CheckoutInput) {
+  const saasBps = input.protocolSaasFeeBps ?? 300;
+  const riskBps = input.riskPoolFeeBps ?? 400;
+  const grossAmountCents = input.durationDays * input.dailyRateCents;
   const splits = computeGovernedCommercialSplitCents(grossAmountCents, saasBps, riskBps);
+
   const leasePreview = client.lease.previewCreateLease({
-    lessor: 'maya',
-    tokenId: params.tokenId,
-    durationSec: params.durationDays * 86_400,
+    lessor: input.lessor,
+    tokenId: input.tokenId,
+    durationSec: input.durationDays * 86_400,
     grossPayment: centsToQuantity(grossAmountCents),
     paymentTokenId: 1,
-    preConditionEvidenceHash: params.preConditionEvidenceHash,
+    preConditionEvidenceHash: input.preConditionEvidenceHash,
     protocolSaasFeeBps: saasBps,
     riskPoolFeeBps: riskBps,
     custodianAccount: 'escrow-vault',
     custodianFeeBps: 0,
     charitySinkAccount: 'charity',
-    settleImmediately: params.settleImmediately ?? true,
+    settleImmediately: input.settleImmediately ?? false,
   });
+
   const splitPreview = client.payrails.previewSplitIntent({
-    leaseId: 1,
+    leaseId: 1, // bound dynamically from step 0 during transactBatch execution
     railType: 'stripe_connect',
     grossAmountCents,
-    lenderAccount: 'maya',
+    lenderAccount: input.lessor,
     saasFeeBps: saasBps,
     riskPoolFeeBps: riskBps,
     settlementTrack: 'EXTERNAL_ATTESTED',
   });
-  return { grossAmountCents, splits, leasePreview, splitPreview };
+
+  const bundle = previewIntentBundle([leasePreview, splitPreview]);
+  return {
+    grossAmountCents,
+    splits,
+    bundle,
+    formattedSplitFlows: formatIntentFlowSummary(splitPreview, 2),
+    // e.g. [{ to: 'maya', formattedAmount: '$167.40' }, { to: 'riskpool', formattedAmount: '$7.20' }, { to: 'payrails', formattedAmount: '$5.40' }]
+  };
 }
 
-export async function checkoutLease(params: {
-  tokenId: number;
-  durationDays: number;
-  dailyRateCents: number;
-  preConditionEvidenceHash: string;
-  intentHash: string;
-  splitIntentHash: string;
-}) {
-  const grossAmountCents = params.durationDays * params.dailyRateCents;
-  const lease = await client.lease.createLease({
-    lessor: 'maya',
-    tokenId: params.tokenId,
-    durationSec: params.durationDays * 86_400,
-    grossPayment: centsToQuantity(grossAmountCents),
-    paymentTokenId: 1,
-    preConditionEvidenceHash: params.preConditionEvidenceHash,
-    protocolSaasFeeBps: 300,
-    riskPoolFeeBps: 400,
-    custodianAccount: 'escrow-vault',
-    custodianFeeBps: 0,
-    charitySinkAccount: 'charity',
-    settleImmediately: true,
-    intentHash: params.intentHash,
-  });
-  await client.payrails.generateSplitIntent({
-    leaseId: lease.leaseId ?? 1,
-    railType: 'stripe_connect',
-    grossAmountCents,
-    lenderAccount: 'maya',
-    saasFeeBps: 300,
-    riskPoolFeeBps: 400,
-    settlementTrack: 'EXTERNAL_ATTESTED',
-    intentHash: params.splitIntentHash,
-  });
-  return lease;
+/**
+ * Executes lease creation + split intent under ONE verified bundleIntentHash.
+ */
+export async function executeRentalCheckout(
+  input: CheckoutInput,
+  bundleIntentHash: string,
+) {
+  const saasBps = input.protocolSaasFeeBps ?? 300;
+  const riskBps = input.riskPoolFeeBps ?? 400;
+  const grossAmountCents = input.durationDays * input.dailyRateCents;
+
+  return client.transactBatch(
+    [
+      {
+        service: 'lease',
+        method: 'createLease',
+        args: {
+          lessor: input.lessor,
+          token_id: input.tokenId,
+          duration_sec: input.durationDays * 86_400,
+          gross_payment: centsToQuantity(grossAmountCents),
+          payment_token_id: 1,
+          pre_condition_evidence_hash: input.preConditionEvidenceHash,
+          protocol_saas_fee_bps: saasBps,
+          risk_pool_fee_bps: riskBps,
+          custodian_account: 'escrow-vault',
+          custodian_fee_bps: 0,
+          charity_sink_account: 'charity',
+          settle_immediately: input.settleImmediately ?? false,
+          intent_hash: bundleIntentHash,
+        },
+      },
+      {
+        service: 'payrails',
+        method: 'generateSplitIntent',
+        args: (prev) => ({
+          lease_id: prev[0]?.leaseId ?? 1,
+          rail_type: 'stripe_connect',
+          gross_amount_cents: grossAmountCents,
+          lender_account: input.lessor,
+          saas_fee_bps: saasBps,
+          risk_pool_fee_bps: riskBps,
+          settlement_track: 'EXTERNAL_ATTESTED',
+          intent_hash: bundleIntentHash,
+        }),
+      },
+    ],
+    { bundleIntentHash },
+  );
 }
 
 export { fingerprintArtifact };
 ```
 
+### Headless React Hook (`useIntentAction`) — 100% Custom UI/UX Control
+
+`useIntentAction` enforces deterministic `IntentPreview` review and optional Passkey step-up **without forcing any pre-built UI components or CSS**:
+
+```tsx
+import { useIntentAction } from '@muabase/sdk/react';
+import { buildRentalCheckoutBundle, executeRentalCheckout, type CheckoutInput } from './lib/rental';
+
+export function useRentalCheckout() {
+  return useIntentAction<CheckoutInput, ReturnType<typeof buildRentalCheckoutBundle>['bundle'], any>({
+    requiresStepUp: true, // Triggers Face ID / Passkey once on consequential checkout
+    buildPreview: (input) => buildRentalCheckoutBundle(input).bundle,
+    signStepUp: async (bundle) => {
+      // Plug in navigator.credentials.get() using bundle.bundleIntentHash as challenge
+      return `passkey-sig:${bundle.bundleIntentHash}`;
+    },
+    execute: (input, { intentHash }) => executeRentalCheckout(input, intentHash),
+  });
+}
+// States: 'idle' -> 'awaiting_signature' -> 'submitting' -> 'confirmed' | 'error'
+// Exposes: status, preview.systemGuarantees, preview.userChoices, formattedFlows, prepare(), confirm(), reset()
+```
+
 ---
 
-## 3. Keep Your Existing OAuth Login & Sponsor Gas Fees
+## 4. Seamless OAuth Sign-In, Verified Photos & Zero-Server Stripe Webhooks
 
-Do not force renters or lenders to install wallet extensions or learn seed phrases. Keep your existing Google, Apple, or Supabase OAuth login and promote sessions into hardware-backed **WebAuthn passkeys** while keeping emails and identities strictly off-chain:
+### Keep Apple / Google / Magic-Link Login + Gasless Actions
+
+Users browse, save closets, and draft listings with an **ephemeral session key** (zero popups), and only tap Face ID / Passkey when booking or settling:
 
 ```ts
 import {
@@ -3362,12 +3463,11 @@ import {
 import { uploadVerifiedBlob } from '@muabase/sdk/storage';
 import { client } from './lib/rental';
 
-// Low-stakes saved listings & drafts use a scoped ephemeral session key (zero popup fatigue),
-// while consequential actions (createLease, generateSplitIntent, custody) enforce WebAuthn + IntentPreview.
+// 1. Zero-popup ephemeral session key for low-stakes browsing, bookmarks & listing drafts
 const originCommitment = await deriveSessionOriginCommitment({
   kind: 'magic-link',
   identifier: 'maya@example.com',
-  appSalt: import.meta.env.VITE_APP_SALT,
+  appSalt: import.meta.env.VITE_MUABASE_APP_SALT,
 });
 await createEphemeralSessionKey({
   account: 'maya',
@@ -3379,25 +3479,19 @@ await createEphemeralSessionKey({
   maxActions: 100,
 });
 
-// Upload pre/post-condition rental photos directly to S3/R2 with SHA-256 commitment binding
+// 2. Presign & upload listing / condition photos via mua-edge (SHA-256 bound, bucket secrets stay on edge)
 const preConditionUpload = await uploadVerifiedBlob({
-  presignedUrl: preConditionPresignedPutUrl,
+  presignedUrl: preConditionPresignedPutUrl, // obtained from POST ${EDGE_URL}/edge/presign
   data: preConditionPhotoBytes,
   contentType: 'image/jpeg',
 });
 
-// Read-only muabase.live_sql.v1 analytics with LEFT JOIN + exact-integer COUNT/SUM/GROUP BY:
-// SELECT l.token_id, COUNT(s.id) AS lease_count, SUM(s.gross_cents) AS gross_cents
-// FROM Listings l LEFT JOIN LeaseSettlements s ON l.token_id = s.token_id
-// WHERE l.lessor = $1 GROUP BY l.token_id ORDER BY gross_cents DESC
-// And subscribe mua-edge commit-verified webhooks (POST /edge/webhooks/subscriptions) for payout receipts.
-
-// Passkey created seamlessly in the browser via navigator.credentials.create()
+// 3. Promote OAuth login to a synced WebAuthn Passkey (zero seed phrases, zero PII on-chain)
 await migrateOAuthAccount(client, {
   provider: 'google',
   idToken: googleIdToken,
   validation: { expectedIssuer: OIDC_ISSUERS.google, expectedAudience: GOOGLE_CLIENT_ID },
-  appSalt: import.meta.env.VITE_APP_SALT,
+  appSalt: import.meta.env.VITE_MUABASE_APP_SALT,
   account: 'maya',
   recoveryAccount: 'maya-backup',
   passkey: webAuthnCredential,
@@ -3405,7 +3499,7 @@ await migrateOAuthAccount(client, {
   badgeDomain: 'verified-lender',
 });
 
-// Sponsor gas & storage quotas so verified users never manage native gas tokens
+// 4. Sponsor user actions so renters never touch gas tokens
 await client.creds.enableGaslessActions({
   requiredDomainBadge: 'verified-lender',
   allowVoucherOnboarding: true,
@@ -3421,22 +3515,41 @@ await client.creds.enableGaslessActions({
 });
 ```
 
+### Zero-Server Stripe Connect & Courier Webhook Bridge (`mua-edge`)
+
+You do **not** need an Express server to receive Stripe Connect or courier delivery webhooks. Register your Stripe webhook signing secret once on `mua-edge`, and point Stripe directly at `POST <EDGE_URL>/edge/webhooks/inbound/stripe-connect`:
+
+```bash
+# 1. Register Stripe Connect inbound webhook verification on mua-edge (supports stripe-v1 replay checks + hmac-sha256)
+curl -X POST "${MUABASE_EDGE_URL}/edge/webhooks/inbound/providers" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "providerId": "stripe-connect",
+    "signingSecret": "whsec_your_stripe_signing_secret",
+    "signatureScheme": "stripe-v1",
+    "targetService": "payrails",
+    "targetAction": "confirmSettlement",
+    "replayWindowSec": 300
+  }'
+
+# 2. Query verified zero-PII ATTESTED settlement receipts (each includes a 32-byte settlementProofHash)
+curl "${MUABASE_EDGE_URL}/edge/webhooks/inbound/receipts?provider=stripe-connect"
+```
+
 ---
 
-## 4. End-to-End Rental Lifecycle (Register, Preview, Rent, Settle)
+## 5. End-to-End Rental Lifecycle (Register, Rent, Live Dashboard, Return / Triage)
 
-### Step A — Register a Verified Asset Pool with 24h Co-Owner ROFR
-
-Any lender can list physical equipment or luxury inventory once an accredited `rwa-appraiser` attests its tangible value and 24-hour Right of First Refusal (ROFR) rules are set cleanly:
+### Step A — Register a Verified Listing Pool with 24h Co-Owner ROFR
 
 ```ts
 import { client, fingerprintArtifact } from './lib/rental';
 
-const legalWrapperHash = await fingerprintArtifact('Linen Lease Charter v1 — Leica M6 Kit #101');
+const legalWrapperHash = await fingerprintArtifact('Closet Co-Op Charter v1 — Designer Gown #101');
 const appraiserAttestationHash = await fingerprintArtifact({
   appraiser: 'appraiser-co',
-  serialNumber: 'LEICA-M6-101',
-  appraisedUsdCents: 420_000,
+  serialNumber: 'ATELIER-GOWN-101',
+  appraisedUsdCents: 120_000,
   tangibleRatioBps: 10_000,
 });
 
@@ -3448,52 +3561,14 @@ await client.tokens.configureAssetPool({
   tangibleRatioBps: 10_000, // 100% tangible asset (minimum 5100 bps enforced in Wasm)
   maxHolders: 250,
   requiredDomainBadge: 'verified-lender',
-  priorityWindowSec: 86_400, // 24-hour ROFR window before external buyers
+  priorityWindowSec: 86_400, // 24-hour ROFR window
   custodianAccount: 'escrow-vault',
   custodianFeeBps: 0,
   charitySinkAccount: 'charity',
 });
 ```
 
-### Step B — Preview Costs (`IntentPreview`) Before Every Borrower Signature
-
-Before checking out, your UI renders a deterministic `IntentPreview` (`muabase.intent.v1`) separating *What the System Guarantees* (exact 93/4/3 split, non-custodial routing, zero hidden platform markup) from *What You Are Choosing* (rental duration, payout rail, custody mode), binding an explicit `intentHash` onto the transaction:
-
-```ts
-import { checkoutLease, fingerprintArtifact, previewCheckout } from './lib/rental';
-
-const preConditionEvidenceHash = await fingerprintArtifact({
-  item: 'Leica M6 Kit #101',
-  inspectedAt: '2026-12-16T10:00:00Z',
-  photoSha256: 'b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9',
-});
-
-// 1. Pre-flight IntentPreview & cent-exact split computation (off-chain preview matches Wasm 1:1)
-const preview = previewCheckout({
-  tokenId: 101,
-  durationDays: 5,
-  dailyRateCents: 12_000, // $120.00/day -> $600.00 gross (60,000 integer cents)
-  preConditionEvidenceHash,
-  protocolSaasFeeBps: 300, // 3% platform SaaS fee ($18.00)
-  riskPoolFeeBps: 400,     // 4% mutual damage pool ($24.00)
-  settleImmediately: true,
-});
-// preview.splits -> { ownerAmountCents: 55_800, riskPoolReserveCents: 2_400, platformFeeCents: 1_800 }
-
-// 2. User inspects IntentPreview and executes checkout with explicit intentHash commitments
-const lease = await checkoutLease({
-  tokenId: 101,
-  durationDays: 5,
-  dailyRateCents: 12_000,
-  preConditionEvidenceHash,
-  intentHash: preview.leasePreview.intentHash,
-  splitIntentHash: preview.splitPreview.intentHash,
-});
-```
-
-### Step C — Subscribe Live Lender & Borrower Dashboards Without Polling Glue
-
-Point React directly at the `lease` service GraphQL endpoint using `useMuabaseTable`:
+### Step B — Subscribe Live Lender & Renter Dashboards (`useMuabaseSql` / `useMuabaseTable`)
 
 ```ts
 import { useMuabaseTable, type MuabaseClient } from '@muabase/sdk';
@@ -3515,39 +3590,37 @@ export function LessorDashboard({ client }: { client: MuabaseClient }) {
     }`,
   });
 
-  // Auto-updates via psinode WebSocket / SSE when new leases check out or return
+  // Auto-updates via muanode SSE / WebSocket when bookings or returns commit
   return { leases, loading };
 }
 ```
 
-### Step D — Clean Return vs. Peer Damage Triage & Late-Fee Charity Sink
-
-If equipment comes back spotless, closing the lease takes one verified handoff hash. If something is damaged or late and the borrower disputes the quote, 3 neutral badged peers adjudicate actual repair cost before funds move — and late penalties go straight to `"charity"`:
+### Step C — Clean Return vs. 3-Peer Damage Triage & Late-Fee Charity Sink
 
 ```ts
 import { centsToQuantity } from '@muabase/sdk';
 import { client, fingerprintArtifact } from './lib/rental';
 
 // Happy path: clean return verified with post-condition photo hash
-const cleanHash = await fingerprintArtifact('Returned on time — lens glass & shutter clean');
+const cleanHash = await fingerprintArtifact('Returned on time — dry-cleaned & spotless');
 await client.lease.confirmCleanReturn({
-  leaseId: lease.leaseId,
+  leaseId: 1,
   postConditionEvidenceHash: cleanHash,
 });
 
-// Disputed damage + 1 day late path: submit evidence to randomized 3-peer triage
-const postEvidenceHash = await fingerprintArtifact('Scuffed baseplate photo & repair quote');
+// Disputed damage + 1 day late: 3 neutral badged peers adjudicate actual repair cost
+const postEvidenceHash = await fingerprintArtifact('Hem tear photo & tailor quote');
 const { caseId } = await client.claims.submitTriageCase({
   namespace: 'atelier',
-  evidenceDigests: [preConditionEvidenceHash, postEvidenceHash],
+  evidenceDigests: [cleanHash, postEvidenceHash],
   conflictSet: ['maya', 'lena'],
   capAmount: centsToQuantity(8_500), // $85.00 actual repair cap
   requiredApprovals: 2,              // 2-of-3 quorum among badged arbitrators
 });
 
-// After 2-of-3 peers approve caseId: $85.00 reimburses repair, $25.00 late fee routes 100% to 'charity'
+// After 2-of-3 peers approve caseId: $85.00 reimburses repair, $25.00 late deterrent routes 100% to 'charity'
 await client.lease.processLateReturn({
-  leaseId: lease.leaseId,
+  leaseId: 1,
   actualCost: centsToQuantity(8_500),
   lateDeterrentPenalty: centsToQuantity(2_500),
   postConditionEvidenceHash: postEvidenceHash,
@@ -3558,21 +3631,44 @@ await client.lease.processLateReturn({
 
 ---
 
-## 5. Dual-Locale Presentation Toggle (Zero Backend Forking)
+## 6. Build Your Frontend with AI Coding Agents (Cursor / Claude / Antigravity)
 
-Your frontend can switch cleanly between **Institutional / Marketplace** terminology and **Fiqh al-Mu‘amalat** terminology without altering any smart contract calls, database columns, or service slugs:
+You do not need to memorize Wasm service schemas or split math—Muabase ships a **zero-dependency MCP server (17 tools)** and JSON-first CLI so your AI coding agents can query live state, validate splits, preview intents, and scaffold UI components without hallucinating endpoints.
+
+### 1-Command Agent Setup
+
+```bash
+# Auto-configure Muabase MCP server + skills for Cursor, Claude, Antigravity, VS Code, or Windsurf
+mua setup --target all
+mua doctor --json
+```
+
+### Copy-Paste Prompts for Your AI Frontend Agent
+
+1. **Build the 1-Tap Checkout Sheet:**
+   > *"Read `blueprints/fashion-guild.md` and use the Muabase MCP tools (`muabase_compute_split`, `muabase_preview_intent`) to build a mobile-first checkout drawer using `useIntentAction` from `@muabase/sdk/react` and `buildRentalCheckoutBundle`. Show the exact 93% lender / 4% protection pool / 3% platform breakdown from `formattedFlows`, separate 'What the System Guarantees' from 'What You Are Choosing', and confirm in 1 Face ID tap via `transactBatch`."*
+2. **Build the Lender Closet & Earnings Dashboard:**
+   > *"Use `useMuabaseTable` and `useMuabaseSql` from `@muabase/sdk` against the `lease` service (`leasesByLessor`) to build a real-time lender dashboard showing active rentals, upcoming returns, and exact-cent earnings (using `formatMinorUnitsUsd`, zero floats). Keep all listing photos on R2 via `uploadVerifiedBlob` and `/edge/presign`."*
+3. **Spin Up a Backend Preview Branch for Your UI PR:**
+   > *"Run `mua cloud preview pr-ui-redesign . --pr 12 --json` and `mua cloud env . --framework nextjs --branch pr-ui-redesign --out .env.local` so this UI branch runs against an isolated VeriTrie preview state."*
+
+---
+
+## 7. Dual-Locale Presentation Toggle (Zero Backend Forking)
+
+Your frontend can switch cleanly between **Institutional / Marketplace** terminology and **Fiqh al-Mu‘amalat** terminology without altering any Wasm calls, database columns, or service slugs:
 
 ```ts
 import { translateTerm } from '@muabase/sdk';
 
 const mode = userPrefersMuamalat ? 'muamalat' : 'institutional';
-const leaseLabel = translateTerm('lease', mode);       // 'Fixed Lease / P2P Rental' vs 'Ijarah al-A‘yan wa al-Manafi‘'
-const poolLabel = translateTerm('risk_pool', mode);    // 'Mutual Risk Pool' vs 'Takaful (Tabarru‘ & Ta‘awun)'
+const leaseLabel = translateTerm('lease', mode);    // 'Fixed Lease / P2P Rental' vs 'Ijarah al-A‘yan wa al-Manafi‘'
+const poolLabel = translateTerm('risk_pool', mode); // 'Mutual Risk Pool' vs 'Takaful (Tabarru‘ & Ta‘awun)'
 ```
 
 | UI Concept | Institutional Locale (`locale: 'institutional'`) | Muamalat Locale (`locale: 'muamalat'`) | Canonical Key |
 | :--- | :--- | :--- | :--- |
-| Equipment or garment rental | **Fixed Lease / P2P Rental** | ***Ijarah al-A‘yan wa al-Manafi‘*** | `lease` |
+| Garment or equipment rental | **Fixed Lease / P2P Rental** | ***Ijarah al-A‘yan wa al-Manafi‘*** | `lease` |
 | Shared damage reserve (4%) | **Mutual Risk Pool** | ***Takaful* (*Tabarru‘ & Ta‘awun*)** | `risk_pool` |
 | Late deterrent sink (100%) | **Public Endowment Charity Sink (`"charity"`)** | ***Masraf al-Sadaqah*** | `charity_sink` |
 | Verified physical backing (>= 51%) | **Tangible Asset Floor (>= 51%)** | ***Nisbat al-‘Ayn al-Haqiqiyyah*** | `tangible_floor` |
@@ -7513,8 +7609,11 @@ export class MuabaseClient implements MuabaseRpcTransport {
     paramsOrOptions?: ReadonlyArray<SqlParamValue> | QuerySqlOptions,
     maybeOptions?: QuerySqlOptions,
   ): Promise<T[]> {
-    const params = Array.isArray(paramsOrOptions) ? paramsOrOptions : undefined;
-    const options = Array.isArray(paramsOrOptions) ? maybeOptions : paramsOrOptions;
+    const isParamsArray = Array.isArray(paramsOrOptions);
+    const params = isParamsArray ? (paramsOrOptions as ReadonlyArray<SqlParamValue>) : undefined;
+    const options: QuerySqlOptions | undefined = isParamsArray
+      ? maybeOptions
+      : (paramsOrOptions as QuerySqlOptions | undefined);
 
     const { boundSql, ast } = normalizeSqlInput(sqlInput, params);
     if (options?.abi) {
@@ -7867,6 +7966,96 @@ export class MuabaseClient implements MuabaseRpcTransport {
 
     return (await res.json()) as T;
   }
+
+  /**
+   * Executes a multi-action checkout or workflow under a single verified `bundleIntentHash`
+   * (`muabase.intent_bundle.v1`). Each step may optionally resolve dynamic args (such as
+   * `leaseId` returned by step 0) from prior step results so consumers do not hardcode IDs
+   * or prompt users for multiple sequential signatures.
+   */
+  public async transactBatch<TResults extends unknown[] = any[]>(
+    steps: ReadonlyArray<BatchActionStep>,
+    options: BatchTransactOptions,
+  ): Promise<BatchTransactResult<TResults>> {
+    if (!Array.isArray(steps) || steps.length === 0) {
+      throw new Error("transactBatch requires at least one action step");
+    }
+    const bundleIntentHash = assertValidSha256Commitment(
+      options?.bundleIntentHash,
+      "bundleIntentHash",
+    );
+    if (options.expectedBundleHash) {
+      const expectedNorm = assertValidSha256Commitment(
+        options.expectedBundleHash,
+        "expectedBundleHash",
+      );
+      if (expectedNorm !== bundleIntentHash) {
+        throw new Error(
+          `Intent Bundle Mismatch: expected ${expectedNorm}, got ${bundleIntentHash} — inspect IntentBundlePreview before signing`,
+        );
+      }
+    }
+
+    const results: unknown[] = [];
+    for (let i = 0; i < steps.length; i += 1) {
+      const step = steps[i];
+      const resolvedArgs =
+        typeof step.args === "function" ? step.args(results) : step.args;
+      const url = this.resolveActionUrl(step.service, step.method);
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        "X-Muabase-Bundle-Intent-Hash": bundleIntentHash,
+        "X-Muabase-Bundle-Step": `${i + 1}/${steps.length}`,
+      };
+      if (this.account && this.account !== "anonymous") {
+        headers["X-Psibase-Account"] = this.account;
+      }
+      const res = await fetch(url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(resolvedArgs),
+      });
+      if (!res.ok) {
+        const raw = await res.text().catch(() => "");
+        let detail = raw || res.statusText;
+        try {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed.error === "string") {
+            detail = parsed.code ? `${parsed.code}: ${parsed.error}` : parsed.error;
+          }
+        } catch {
+          // non-JSON revert response
+        }
+        throw new Error(
+          `Batch Step ${i + 1}/${steps.length} Reverted [${res.status}] (${step.service}::${step.method}): ${detail}`,
+        );
+      }
+      results.push(await res.json());
+    }
+
+    return {
+      bundleIntentHash,
+      stepCount: steps.length,
+      results: results as TResults,
+    };
+  }
+}
+
+export interface BatchActionStep {
+  service: string;
+  method: string;
+  args: Record<string, any> | ((previousResults: ReadonlyArray<any>) => Record<string, any>);
+}
+
+export interface BatchTransactOptions {
+  bundleIntentHash: string;
+  expectedBundleHash?: string;
+}
+
+export interface BatchTransactResult<TResults extends unknown[] = any[]> {
+  bundleIntentHash: string;
+  stepCount: number;
+  results: TResults;
 }
 
 export function createMuabaseClient(config: MuabaseConfig): MuabaseClient {
@@ -9091,7 +9280,7 @@ export function computeIntentHash(input: IntentPayloadInput): string {
 export async function computeIntentHashAsync(input: IntentPayloadInput): Promise<string> {
   const bytes = canonicalIntentPayload(input);
   if (globalThis.crypto?.subtle?.digest) {
-    const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
+    const digest = await globalThis.crypto.subtle.digest("SHA-256", new Uint8Array(bytes));
     const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join(
       "",
     );
@@ -9170,6 +9359,365 @@ export function verifyIntentAck(expectedHash: string, providedHash: string): voi
       `Intent Acknowledgment Mismatch: expected intent_hash 0x${normExpected}, got 0x${normProvided} — inspect IntentPreview before signing`,
     );
   }
+}
+
+export const INTENT_BUNDLE_SPEC_VERSION = "muabase.intent_bundle.v1" as const;
+
+export interface IntentBundlePreview {
+  version: typeof INTENT_BUNDLE_SPEC_VERSION;
+  steps: IntentPreview[];
+  trustTier: TrustTier;
+  custodyMode: CustodyMode;
+  reversibility: ReversibilityKind;
+  flows: IntentFlowLine[];
+  systemGuarantees: string[];
+  userChoices: string[];
+  bundleIntentHash: string;
+  /** Alias for `bundleIntentHash` for drop-in compatibility with single-action intent consumers. */
+  intentHash: string;
+}
+
+export interface FormattedIntentFlowLine extends IntentFlowLine {
+  formattedAmount: string;
+}
+
+const REVERSIBILITY_SEVERITY: Record<ReversibilityKind, number> = {
+  REVERSIBLE: 0,
+  DISPUTE_FREEZABLE: 1,
+  TIMELOCKED_MIGRATION: 2,
+  IRREVERSIBLE_CORPUS_LOCK: 3,
+};
+
+const CUSTODY_SEVERITY: Record<CustodyMode, number> = {
+  SELF_CUSTODY: 0,
+  SHURA_CO_CUSTODY: 1,
+  WADIAH_TRUST: 2,
+};
+
+/**
+ * Computes a deterministic `0x`-prefixed 64-hex SHA-256 digest over an ordered sequence
+ * of `IntentPreview` steps so multi-step checkouts (e.g. `lease::createLease` +
+ * `payrails::generateSplitIntent`) require a single pre-flight confirmation and signature.
+ */
+export function computeIntentBundleHash(steps: ReadonlyArray<IntentPreview>): string {
+  if (!Array.isArray(steps) || steps.length === 0) {
+    throw new Error("IntentBundle requires at least one IntentPreview step");
+  }
+  const parts: Uint8Array[] = [];
+  encodeVeriPackString(parts, INTENT_BUNDLE_SPEC_VERSION);
+  encodeVeriPackU32(parts, steps.length);
+  for (let i = 0; i < steps.length; i += 1) {
+    const step = steps[i];
+    const normHash = String(step?.intentHash ?? "")
+      .replace(/^0x/i, "")
+      .toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(normHash) || normHash === "0".repeat(64)) {
+      throw new Error(`IntentBundle step[${i}] has invalid or zero intentHash`);
+    }
+    encodeVeriPackString(parts, validateSegment(step.service, `steps[${i}].service`, true));
+    encodeVeriPackString(parts, validateSegment(step.action, `steps[${i}].action`, true));
+    encodeVeriPackString(parts, `0x${normHash}`);
+  }
+  return `0x${sha256BytesSync(concatParts(parts))}`;
+}
+
+/**
+ * Combines multiple `IntentPreview` steps into one unified `IntentBundlePreview`,
+ * preserving every guarantee, choice, and exact integer flow while taking the
+ * strictest custody and reversibility posture across all steps.
+ */
+export function previewIntentBundle(steps: ReadonlyArray<IntentPreview>): IntentBundlePreview {
+  const bundleIntentHash = computeIntentBundleHash(steps);
+  let strictestReversibility: ReversibilityKind = "REVERSIBLE";
+  let strictestCustody: CustodyMode = "SELF_CUSTODY";
+  let highestTrustTier: TrustTier = "VERIFIABLE";
+  const flows: IntentFlowLine[] = [];
+  const guaranteesSet = new Set<string>();
+  const choicesSet = new Set<string>();
+
+  for (const step of steps) {
+    if (REVERSIBILITY_SEVERITY[step.reversibility] > REVERSIBILITY_SEVERITY[strictestReversibility]) {
+      strictestReversibility = step.reversibility;
+    }
+    if (CUSTODY_SEVERITY[step.custodyMode] > CUSTODY_SEVERITY[strictestCustody]) {
+      strictestCustody = step.custodyMode;
+    }
+    if (TRUST_TIER_TAGS[step.trustTier] > TRUST_TIER_TAGS[highestTrustTier]) {
+      highestTrustTier = step.trustTier;
+    }
+    for (const f of step.flows) {
+      flows.push({ ...f });
+    }
+    for (const g of step.systemGuarantees) {
+      guaranteesSet.add(g);
+    }
+    for (const c of step.userChoices) {
+      choicesSet.add(c);
+    }
+  }
+
+  return {
+    version: INTENT_BUNDLE_SPEC_VERSION,
+    steps: steps.map((s) => ({
+      ...s,
+      params: { ...s.params },
+      flows: s.flows.map((f) => ({ ...f })),
+      systemGuarantees: [...s.systemGuarantees],
+      userChoices: [...s.userChoices],
+    })),
+    trustTier: highestTrustTier,
+    custodyMode: strictestCustody,
+    reversibility: strictestReversibility,
+    flows,
+    systemGuarantees: [...guaranteesSet],
+    userChoices: [...choicesSet],
+    bundleIntentHash,
+    intentHash: bundleIntentHash,
+  };
+}
+
+/**
+ * Verifies a caller-supplied `bundleIntentHash` against an expected `muabase.intent_bundle.v1` digest.
+ */
+export function verifyIntentBundleAck(
+  expectedBundleHash: string,
+  providedBundleHash: string,
+): void {
+  verifyIntentAck(expectedBundleHash, providedBundleHash);
+}
+
+/**
+ * Formats an exact non-negative integer minor-unit amount as a USD string using pure BigInt
+ * arithmetic (zero floating-point division). Defaults to 2 decimal places (cents: 18000 -> "$180.00").
+ */
+export function formatMinorUnitsUsd(amount: number | bigint, decimals = 2): string {
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 8) {
+    throw new Error("decimals must be an integer between 0 and 8");
+  }
+  const value = BigInt(validateFlowAmount(amount));
+  if (decimals === 0) {
+    return `$${value.toString()}`;
+  }
+  const scale = 10n ** BigInt(decimals);
+  const whole = value / scale;
+  const frac = (value % scale).toString().padStart(decimals, "0");
+  return `$${whole.toString()}.${frac}`;
+}
+
+/**
+ * Returns formatted exact-integer flow lines for rendering checkout summaries in any UI.
+ */
+export function formatIntentFlowSummary(
+  preview: Pick<IntentPreview | IntentBundlePreview, "flows">,
+  decimals = 2,
+): FormattedIntentFlowLine[] {
+  return preview.flows.map((f) => ({
+    ...f,
+    formattedAmount: formatMinorUnitsUsd(f.amount, decimals),
+  }));
+}
+
+export type IntentActionStatus =
+  | "idle"
+  | "previewing"
+  | "awaiting_signature"
+  | "submitting"
+  | "confirmed"
+  | "error";
+
+export type AnyIntentPreview = IntentPreview | IntentBundlePreview;
+
+export interface IntentActionExecutionContext<TPreview extends AnyIntentPreview> {
+  intentHash: string;
+  preview: TPreview;
+  stepUpSignature?: Uint8Array | string | null;
+}
+
+export interface IntentActionState<TPreview extends AnyIntentPreview, TResult> {
+  status: IntentActionStatus;
+  preview: TPreview | null;
+  formattedFlows: FormattedIntentFlowLine[];
+  result: TResult | null;
+  error: Error | null;
+  requiresStepUp: boolean;
+}
+
+export interface IntentActionOptions<
+  TInput,
+  TPreview extends AnyIntentPreview,
+  TResult,
+> {
+  /** Computes the deterministic `IntentPreview` or `IntentBundlePreview` before signing. */
+  buildPreview: (input: TInput) => TPreview | Promise<TPreview>;
+  /** Executes the action once the user reviews and confirms the preview. */
+  execute: (
+    input: TInput,
+    ctx: IntentActionExecutionContext<TPreview>,
+  ) => Promise<TResult>;
+  /**
+   * When true, `confirm()` invokes `signStepUp(preview)` (e.g. WebAuthn Passkey prompt)
+   * before calling `execute`. Defaults to `false` for low-stakes session-key flows.
+   */
+  requiresStepUp?: boolean;
+  /** Optional WebAuthn / passkey step-up signer invoked when `requiresStepUp` is true. */
+  signStepUp?: (preview: TPreview) => Promise<Uint8Array | string>;
+  /** Decimal places used to format exact integer minor units for UI display (default: 2). */
+  flowDecimals?: number;
+  onConfirmed?: (result: TResult, preview: TPreview) => void;
+  onError?: (error: Error) => void;
+}
+
+export interface IntentActionController<
+  TInput,
+  TPreview extends AnyIntentPreview,
+  TResult,
+> {
+  getState: () => IntentActionState<TPreview, TResult>;
+  prepare: (input: TInput) => Promise<TPreview>;
+  confirm: () => Promise<TResult>;
+  reset: () => void;
+}
+
+function assertNonZeroIntentHash(hash: string): string {
+  const norm = String(hash ?? "")
+    .replace(/^0x/i, "")
+    .toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(norm) || norm === "0".repeat(64)) {
+    throw new Error(
+      "PII Guard Violation: intent_hash must be a non-zero 32-byte (64-hex-char) SHA-256 digest",
+    );
+  }
+  return `0x${norm}`;
+}
+
+/**
+ * Framework-agnostic headless state machine for deterministic `IntentPreview` /
+ * `IntentBundlePreview` checkout and mutation flows.
+ */
+export function createIntentActionController<
+  TInput,
+  TPreview extends AnyIntentPreview,
+  TResult,
+>(
+  options: IntentActionOptions<TInput, TPreview, TResult>,
+  onStateChange?: (state: IntentActionState<TPreview, TResult>) => void,
+): IntentActionController<TInput, TPreview, TResult> {
+  const requiresStepUp = options.requiresStepUp ?? false;
+  const flowDecimals = options.flowDecimals ?? 2;
+
+  let currentInput: TInput | null = null;
+  let state: IntentActionState<TPreview, TResult> = {
+    status: "idle",
+    preview: null,
+    formattedFlows: [],
+    result: null,
+    error: null,
+    requiresStepUp,
+  };
+
+  const emit = (next: IntentActionState<TPreview, TResult>) => {
+    state = next;
+    onStateChange?.(state);
+  };
+
+  return {
+    getState: () => state,
+
+    async prepare(input: TInput): Promise<TPreview> {
+      try {
+        const preview = await options.buildPreview(input);
+        assertNonZeroIntentHash(preview.intentHash);
+        currentInput = input;
+        const formattedFlows = formatIntentFlowSummary(preview, flowDecimals);
+        emit({
+          status: requiresStepUp ? "awaiting_signature" : "previewing",
+          preview,
+          formattedFlows,
+          result: null,
+          error: null,
+          requiresStepUp,
+        });
+        return preview;
+      } catch (err) {
+        const error = err instanceof Error ? err : new Error(String(err));
+        emit({
+          status: "error",
+          preview: null,
+          formattedFlows: [],
+          result: null,
+          error,
+          requiresStepUp,
+        });
+        options.onError?.(error);
+        throw error;
+      }
+    },
+
+    async confirm(): Promise<TResult> {
+      if (!state.preview || currentInput === null) {
+        const err = new Error(
+          "Cannot confirm intent action before prepare() produces a verified IntentPreview",
+        );
+        emit({ ...state, status: "error", error: err });
+        options.onError?.(err);
+        throw err;
+      }
+      const preview = state.preview;
+      const input = currentInput;
+      const intentHash = assertNonZeroIntentHash(preview.intentHash);
+
+      try {
+        let stepUpSignature: Uint8Array | string | null = null;
+        if (requiresStepUp) {
+          if (!options.signStepUp) {
+            throw new Error(
+              "Step-up signing required for consequential action, but signStepUp callback was not provided",
+            );
+          }
+          emit({ ...state, status: "awaiting_signature", error: null });
+          stepUpSignature = await options.signStepUp(preview);
+        }
+
+        emit({ ...state, status: "submitting", error: null });
+        const result = await options.execute(input, {
+          intentHash,
+          preview,
+          stepUpSignature,
+        });
+        emit({
+          status: "confirmed",
+          preview,
+          formattedFlows: state.formattedFlows,
+          result,
+          error: null,
+          requiresStepUp,
+        });
+        options.onConfirmed?.(result, preview);
+        return result;
+      } catch (err) {
+        const error = err instanceof Error ? err : new Error(String(err));
+        emit({
+          ...state,
+          status: "error",
+          error,
+        });
+        options.onError?.(error);
+        throw error;
+      }
+    },
+
+    reset() {
+      currentInput = null;
+      emit({
+        status: "idle",
+        preview: null,
+        formattedFlows: [],
+        result: null,
+        error: null,
+        requiresStepUp,
+      });
+    },
+  };
 }
 ```
 
@@ -11560,9 +12108,11 @@ export function evaluateLiveSql<T = Record<string, any>>(
       return { ...seg.row } as T;
     }
     const obj: Record<string, any> = {};
-    for (const col of ast.projection.columns) {
-      const key = col.outputAlias ?? col.column;
-      obj[key] = getColFromSegments(segs, col) ?? null;
+    if (ast.projection.kind === "columns") {
+      for (const col of ast.projection.columns) {
+        const key = col.outputAlias ?? col.column;
+        obj[key] = getColFromSegments(segs, col) ?? null;
+      }
     }
     return obj as T;
   });
@@ -12560,6 +13110,8 @@ export function resolveServiceViewUrl(
 import type { TerminologyLocale } from "./i18n.js";
 import type {
   CustodyMode,
+  FormattedIntentFlowLine,
+  IntentBundlePreview,
   IntentFlowLine,
   IntentPreview,
   ReversibilityKind,
@@ -12570,7 +13122,9 @@ export type {
   CustodyMode,
   ReversibilityKind,
   IntentFlowLine,
+  FormattedIntentFlowLine,
   IntentPreview,
+  IntentBundlePreview,
 };
 
 export type MuabaseTransportMode = "subdomain" | "gateway";
@@ -17444,6 +17998,96 @@ export function createYieldsNamespace(rpc: MuabaseRpcTransport) {
 
 ---
 
+### FILE: `sdk/ts/src/react/useIntentAction.ts`
+
+```typescript
+import { useCallback, useRef, useState } from "react";
+import {
+  createIntentActionController,
+  type AnyIntentPreview,
+  type IntentActionController,
+  type IntentActionExecutionContext,
+  type IntentActionOptions,
+  type IntentActionState,
+  type IntentActionStatus,
+} from "../intent.js";
+
+export {
+  createIntentActionController,
+  type AnyIntentPreview,
+  type IntentActionController,
+  type IntentActionExecutionContext,
+  type IntentActionOptions as UseIntentActionOptions,
+  type IntentActionState,
+  type IntentActionStatus,
+};
+
+/**
+ * Headless React hook for Muabase checkout and consequential actions.
+ * Enforces deterministic pre-flight `IntentPreview` / `IntentBundlePreview` review,
+ * exact-integer USD flow formatting, and optional WebAuthn passkey step-up without
+ * imposing any UI components or styles.
+ */
+export function useIntentAction<
+  TInput,
+  TPreview extends AnyIntentPreview,
+  TResult,
+>(options: IntentActionOptions<TInput, TPreview, TResult>) {
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+
+  const [state, setState] = useState<IntentActionState<TPreview, TResult>>({
+    status: "idle",
+    preview: null,
+    formattedFlows: [],
+    result: null,
+    error: null,
+    requiresStepUp: options.requiresStepUp ?? false,
+  });
+
+  const controllerRef = useRef<IntentActionController<TInput, TPreview, TResult> | null>(null);
+  if (!controllerRef.current) {
+    controllerRef.current = createIntentActionController<TInput, TPreview, TResult>(
+      {
+        buildPreview: (input) => optionsRef.current.buildPreview(input),
+        execute: (input, ctx) => optionsRef.current.execute(input, ctx),
+        requiresStepUp: options.requiresStepUp,
+        signStepUp: (preview) => {
+          if (!optionsRef.current.signStepUp) {
+            return Promise.reject(
+              new Error(
+                "Step-up signing required for consequential action, but signStepUp callback was not provided",
+              ),
+            );
+          }
+          return optionsRef.current.signStepUp(preview);
+        },
+        flowDecimals: options.flowDecimals,
+        onConfirmed: (res, prev) => optionsRef.current.onConfirmed?.(res, prev),
+        onError: (err) => optionsRef.current.onError?.(err),
+      },
+      setState,
+    );
+  }
+
+  const prepare = useCallback(
+    (input: TInput) => controllerRef.current!.prepare(input),
+    [],
+  );
+  const confirm = useCallback(() => controllerRef.current!.confirm(), []);
+  const reset = useCallback(() => controllerRef.current!.reset(), []);
+
+  return {
+    ...state,
+    prepare,
+    confirm,
+    reset,
+  };
+}
+```
+
+---
+
 ### FILE: `sdk/ts/src/react/useMuabaseSql.ts`
 
 ```typescript
@@ -17750,6 +18394,16 @@ import {
 export { extractTableRows, buildTableSseUrl, buildTableWsUrl };
 export type { MuabaseStreamTransport };
 export { useMuabaseSql, type UseMuabaseSqlOptions } from "./useMuabaseSql.js";
+export {
+  useIntentAction,
+  createIntentActionController,
+  type AnyIntentPreview,
+  type IntentActionController,
+  type IntentActionExecutionContext,
+  type IntentActionState,
+  type IntentActionStatus,
+  type UseIntentActionOptions,
+} from "./useIntentAction.js";
 
 export interface UseTableOptions<T> {
   client: MuabaseClient;
@@ -17952,7 +18606,7 @@ export function useMuabaseTable<T = any>({
 ================================================================================
 ---
 
-### FILE: `../veritrie/include/veritrie/chunked_merkle.hpp`
+### FILE: `../VeriTrie/include/veritrie/chunked_merkle.hpp`
 
 ```cpp
 #pragma once
@@ -18023,7 +18677,7 @@ namespace veritrie
 
 ---
 
-### FILE: `../veritrie/include/veritrie/cow_art.hpp`
+### FILE: `../VeriTrie/include/veritrie/cow_art.hpp`
 
 ```cpp
 #pragma once
@@ -18193,7 +18847,7 @@ namespace veritrie
 
 ---
 
-### FILE: `../veritrie/include/veritrie/dax_extent.hpp`
+### FILE: `../VeriTrie/include/veritrie/dax_extent.hpp`
 
 ```cpp
 #pragma once
@@ -18306,7 +18960,7 @@ namespace veritrie
 
 ---
 
-### FILE: `../veritrie/include/veritrie/dwal.hpp`
+### FILE: `../VeriTrie/include/veritrie/dwal.hpp`
 
 ```cpp
 #pragma once
@@ -18416,7 +19070,7 @@ namespace veritrie
 
 ---
 
-### FILE: `../veritrie/include/veritrie/live_sql.hpp`
+### FILE: `../VeriTrie/include/veritrie/live_sql.hpp`
 
 ```cpp
 #pragma once
@@ -18609,7 +19263,7 @@ namespace veritrie
 
 ---
 
-### FILE: `../veritrie/include/veritrie/node_mode.hpp`
+### FILE: `../VeriTrie/include/veritrie/node_mode.hpp`
 
 ```cpp
 #pragma once
@@ -18702,7 +19356,7 @@ namespace veritrie
 
 ---
 
-### FILE: `../veritrie/include/veritrie/pinned_handle.hpp`
+### FILE: `../VeriTrie/include/veritrie/pinned_handle.hpp`
 
 ```cpp
 #pragma once
@@ -18822,7 +19476,7 @@ namespace veritrie
 
 ---
 
-### FILE: `../veritrie/include/veritrie/proof.hpp`
+### FILE: `../VeriTrie/include/veritrie/proof.hpp`
 
 ```cpp
 #pragma once
@@ -19175,7 +19829,7 @@ namespace veritrie
 
 ---
 
-### FILE: `../veritrie/include/veritrie/realtime_bus.hpp`
+### FILE: `../VeriTrie/include/veritrie/realtime_bus.hpp`
 
 ```cpp
 #pragma once
@@ -19323,7 +19977,7 @@ namespace veritrie
 
 ---
 
-### FILE: `../veritrie/include/veritrie/sal.hpp`
+### FILE: `../VeriTrie/include/veritrie/sal.hpp`
 
 ```cpp
 #pragma once
@@ -19544,7 +20198,7 @@ namespace veritrie
 
 ---
 
-### FILE: `../veritrie/include/veritrie/store.hpp`
+### FILE: `../VeriTrie/include/veritrie/store.hpp`
 
 ```cpp
 #pragma once
@@ -19828,7 +20482,7 @@ namespace veritrie
 
 ---
 
-### FILE: `../veritrie/include/veritrie/tx_session.hpp`
+### FILE: `../VeriTrie/include/veritrie/tx_session.hpp`
 
 ```cpp
 #pragma once

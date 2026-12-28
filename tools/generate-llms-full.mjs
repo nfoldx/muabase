@@ -125,9 +125,11 @@ export function collectSections(repoRoot = REPO_ROOT) {
   const sdkFiles = listSdkFiles(repoRoot).map((path) => ({ path, label: path }));
   const veritrieBase = existsSync(join(repoRoot, "libraries", "veritrie", "include", "veritrie"))
     ? "libraries/veritrie"
-    : existsSync(join(repoRoot, "..", "veritrie", "include", "veritrie"))
-      ? "../veritrie"
-      : "libraries/veritrie";
+    : existsSync(join(repoRoot, "..", "VeriTrie", "include", "veritrie"))
+      ? "../VeriTrie"
+      : existsSync(join(repoRoot, "..", "veritrie", "include", "veritrie"))
+        ? "../veritrie"
+        : "libraries/veritrie";
   const cppIncludeDir = join(repoRoot, veritrieBase, "include", "veritrie");
   const cppHeaders = existsSync(cppIncludeDir)
     ? readdirSync(cppIncludeDir)
