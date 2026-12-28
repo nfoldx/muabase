@@ -1482,6 +1482,27 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@muabase/studio-ui@workspace:user/Studio/ui":
+  version: 0.0.0-use.local
+  resolution: "@muabase/studio-ui@workspace:user/Studio/ui"
+  dependencies:
+    "@tanstack/react-query": "npm:^5.90.6"
+    "@types/node": "npm:^22.15.0"
+    "@types/react": "npm:^19.1.0"
+    "@types/react-dom": "npm:^19.1.0"
+    clsx: "npm:^2.1.1"
+    eslint: "npm:^9.15.0"
+    lucide-react: "npm:^0.562.0"
+    react: "npm:^19.1.0"
+    react-dom: "npm:^19.1.0"
+    react-router-dom: "npm:^6.23.1"
+    sonner: "npm:2.0.5"
+    tailwind-merge: "npm:^3.3.1"
+    typescript: "npm:^5.7.3"
+    vite: "npm:^5.4.1"
+  languageName: unknown
+  linkType: soft
+
 "@napi-rs/lzma-android-arm-eabi@npm:1.4.5":
   version: 1.4.5
   resolution: "@napi-rs/lzma-android-arm-eabi@npm:1.4.5"
@@ -2212,30 +2233,6 @@ __metadata:
     react-dom: "npm:^18.2.0"
     typescript: "npm:^5.7.3"
     vite: "npm:^5.4.1"
-  languageName: unknown
-  linkType: soft
-
-"@psibase/studio-ui@workspace:user/Studio/ui":
-  version: 0.0.0-use.local
-  resolution: "@psibase/studio-ui@workspace:user/Studio/ui"
-  dependencies:
-    "@psibase/common-lib": "workspace:*"
-    "@tanstack/react-query": "npm:^5.90.6"
-    "@tanstack/react-table": "npm:^8.20.4"
-    "@types/node": "npm:^22.15.0"
-    "@types/react": "npm:^19.1.0"
-    "@types/react-dom": "npm:^19.1.0"
-    clsx: "npm:^2.1.1"
-    eslint: "npm:^9.15.0"
-    lucide-react: "npm:^0.562.0"
-    react: "npm:^19.1.0"
-    react-dom: "npm:^19.1.0"
-    react-router-dom: "npm:^6.23.1"
-    sonner: "npm:2.0.5"
-    tailwind-merge: "npm:^3.3.1"
-    typescript: "npm:^5.7.3"
-    vite: "npm:^5.4.1"
-    zod: "npm:^3.25.67"
   languageName: unknown
   linkType: soft
 
@@ -13118,28 +13115,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"token-stream@workspace:user/TokenStream/ui":
-  version: 0.0.0-use.local
-  resolution: "token-stream@workspace:user/TokenStream/ui"
-  dependencies:
-    "@number-flow/react": "npm:^0.5.10"
-    "@psibase/common-lib": "workspace:*"
-    "@tanstack/react-form": "npm:^1.19.3"
-    "@tanstack/react-query": "npm:^5.90.6"
-    "@types/node": "npm:^22.15.0"
-    "@types/react": "npm:^19.1.0"
-    "@types/react-dom": "npm:^19.1.0"
-    eslint: "npm:^9.15.0"
-    lucide-react: "npm:^0.475.0"
-    react: "npm:^19.1.0"
-    react-dom: "npm:^19.1.0"
-    react-router-dom: "npm:^6.26.1"
-    typescript: "npm:^5.7.3"
-    vite: "npm:^5.4.1"
-    zod: "npm:^3.24.2"
-  languageName: unknown
-  linkType: soft
-
 "tr46@npm:^5.1.0":
   version: 5.1.1
   resolution: "tr46@npm:5.1.1"
@@ -14139,6 +14114,28 @@ __metadata:
   checksum: 10c0/f265002af7541b9ec3589a27f5fb8f11cf348b53cc15e2751272e3c062cd73f3e715bc72d43257de71bbaecae446c3f1b14af7559e8ab0261625375541816422
   languageName: node
   linkType: hard
+
+"yields@workspace:user/Yields/ui":
+  version: 0.0.0-use.local
+  resolution: "yields@workspace:user/Yields/ui"
+  dependencies:
+    "@number-flow/react": "npm:^0.5.10"
+    "@psibase/common-lib": "workspace:*"
+    "@tanstack/react-form": "npm:^1.19.3"
+    "@tanstack/react-query": "npm:^5.90.6"
+    "@types/node": "npm:^22.15.0"
+    "@types/react": "npm:^19.1.0"
+    "@types/react-dom": "npm:^19.1.0"
+    eslint: "npm:^9.15.0"
+    lucide-react: "npm:^0.475.0"
+    react: "npm:^19.1.0"
+    react-dom: "npm:^19.1.0"
+    react-router-dom: "npm:^6.26.1"
+    typescript: "npm:^5.7.3"
+    vite: "npm:^5.4.1"
+    zod: "npm:^3.24.2"
+  languageName: unknown
+  linkType: soft
 
 "yocto-queue@npm:^0.1.0":
   version: 0.1.0
