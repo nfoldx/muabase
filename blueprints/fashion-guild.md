@@ -76,29 +76,35 @@ sequenceDiagram
 
 ## 2. 30-Second Quickstart & 1-Command Cloud Connection
 
+Install the CLI once (`mua` and `muabase` are both installed as global commands):
+
+```bash
+npm i -g @muabase/cli
+```
+
 ### Local Sandbox (Zero-Config Scaffold)
 
 ```bash
-npx @muabase/cli init my-rental-app --template rental
+mua init my-rental-app --template rental
 cd my-rental-app
-npx @muabase/cli dev --mode dev --port 8080 --edge-port 8085
+npm run db   # runs: mua dev --mode dev --port 8080 --edge-port 8085
 ```
 
 ### Connect Your Frontend Repo to Hosted Muabase Cloud (Zero Infra Setup)
 
-Once your backend co-pilot provisions the deployment (`muabase cloud provision`), pull your frontend `.env.local` in one command—or spin up an isolated VeriTrie backend branch for any frontend PR:
+Once your backend co-pilot provisions the deployment (`mua cloud provision`), pull your frontend `.env.local` in one command—or spin up an isolated VeriTrie backend branch for any frontend PR:
 
 ```bash
 # 1. Generate ready-to-paste frontend env vars (supports --framework vite|nextjs|expo|raw)
-npx @muabase/cli cloud env . --framework nextjs --out .env.local
+mua cloud env . --framework nextjs --out .env.local
 
 # 2. Spin up an isolated VeriTrie backend branch for a frontend UI pull request
-npx @muabase/cli cloud preview pr-42-checkout . --pr 42 --dry-run
-npx @muabase/cli cloud env . --framework nextjs --branch pr-42-checkout --out .env.preview
+mua cloud preview pr-42-checkout . --pr 42 --dry-run
+mua cloud env . --framework nextjs --branch pr-42-checkout --out .env.preview
 
 # 3. Inspect schema diffs & export a cryptographically verified snapshot anytime (zero lock-in)
-npx @muabase/cli schema-diff ./abi-v1.json ./abi-v2.json
-npx @muabase/cli cloud export-snapshot . --out ./exit-bundle.json --dry-run
+mua schema-diff ./abi-v1.json ./abi-v2.json
+mua cloud export-snapshot . --out ./exit-bundle.json --dry-run
 ```
 
 ---
@@ -455,8 +461,8 @@ You do not need to memorize Wasm service schemas or split math—Muabase ships a
 
 ```bash
 # Auto-configure Muabase MCP server + skills for Cursor, Claude, Antigravity, VS Code, or Windsurf
-npx @muabase/cli setup --target all
-npx @muabase/cli doctor --json
+mua setup --target all
+mua doctor --json
 ```
 
 ### Copy-Paste Prompts for Your AI Frontend Agent
@@ -466,7 +472,7 @@ npx @muabase/cli doctor --json
 2. **Build the Lender Closet & Earnings Dashboard:**
    > *"Use `useMuabaseTable` and `useMuabaseSql` from `@muabase/sdk` against the `lease` service (`leasesByLessor`) to build a real-time lender dashboard showing active rentals, upcoming returns, and exact-cent earnings (using `formatMinorUnitsUsd`, zero floats). Keep all listing photos on R2 via `uploadVerifiedBlob` and `/edge/presign`."*
 3. **Spin Up a Backend Preview Branch for Your UI PR:**
-   > *"Run `npx @muabase/cli cloud preview pr-ui-redesign . --pr 12 --json` and `npx @muabase/cli cloud env . --framework nextjs --branch pr-ui-redesign --out .env.local` so this UI branch runs against an isolated VeriTrie preview state."*
+   > *"Run `mua cloud preview pr-ui-redesign . --pr 12 --json` and `mua cloud env . --framework nextjs --branch pr-ui-redesign --out .env.local` so this UI branch runs against an isolated VeriTrie preview state."*
 
 ---
 
