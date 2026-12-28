@@ -1,28 +1,41 @@
-# Reference App: Zero-Middleware P2P Rental Marketplace
+# Build a Better P2P Rental Marketplace — Own Your Community, Keep 93%, Skip the Backend
 
-> **Built for Frontend-First Founders & AI Agents.** You focus 100% on the brand, mobile/web UI/UX, and your community of lenders and renters—no Postgres migrations, no Express API, no custom escrow ledger, and no Stripe webhook server. Your React / Next.js / React Native frontend talks directly to hosted **Muabase Cloud** (`muanode` + `mua-edge`) via `@muabase/sdk`, where the **93% / 4% / 3% payout split**, **mutual damage reserve**, and **fair late-fee rules** are enforced deterministically in Wasm.
+> **If you're a top lender or renter who knows you can build a better marketplace than extractive 20–30% rental apps, this blueprint is for you.**  
+> You bring your taste, your closet community, and a great frontend UI/UX. **Muabase** gives you the entire financial, dispute, and real-time backend out of the box—so you never hire a backend team, never write a Postgres migration or Stripe webhook server, and can **mathematically prove** to every lender and renter who switches that you will never rug-pull them on fees.
 
 ---
 
-## 1. Why Lenders & Renters Switch (Provable Economics vs. Extractive Marketplaces)
+## 1. Why Passionate Lenders Outcompete Extractive Rental Apps on Muabase
 
-Traditional P2P fashion and equipment rental marketplaces take **20–30%+** across lender commissions and renter "service/protection" fees—and quietly raise take rates once they lock in supply. On Muabase, your "less extractive" promise is **cryptographically enforced at the state transition**, not a revocable Terms of Service pledge:
+Top lenders do all the real work on P2P fashion and luxury rental apps: curating coveted pieces, steaming, shipping on time, building repeat renters, and taking on wear-and-tear risk. Yet legacy platforms extract **20% from the lender** and tack another **10–15% in "service" and "protection" fees onto the renter**—all while offering slow, arbitrary damage support and zero ownership over the audience you built.
 
-| Pain Point on Extractive Marketplaces | What Muabase Enforces Out of the Box |
-| :--- | :--- |
-| **20–30%+ take rates** that creep upward after launch | **Hard-capped 93% lender / 4% mutual damage pool / 3% SaaS cap** (`<= 500 bps` ceiling enforced in Wasm before settlement) |
-| **Arbitrary damage chargebacks & support tickets** | Timestamped **SHA-256 pre/post-condition photo commitments** (`staged-tx`) + **3-peer randomized damage triage** (`claims`) funded by the 4% member pool (`riskpool`) |
-| **Punitive late-fee profiteering** | Proven repair/delay costs reimburse the lender cleanly; **100% of punitive late surcharges route to `"charity"`** so neither platform nor owner profits from distress |
-| **Crypto/wallet friction or lock-in** | **Apple/Google/magic-link sign-in -> ephemeral session keys** (zero popups while browsing/favoriting) with **1-tap Face ID / Passkey step-up** only at checkout |
-| **Backend & DevOps drag on a UI founder** | **`muabase cloud env`** hands you a live `.env.local` in 1 command, **`muabase cloud preview`** gives every frontend PR an isolated backend branch, and **`mua-edge`** verifies Stripe/courier webhooks + signs R2/S3 photo uploads with zero custom server code |
+### The Real Dollar Math (Why Lenders & Renters Switch Immediately)
 
-### Clean Division of Ownership (Frontend Founder vs. Muabase Infra)
+| Metric | Legacy Extractive App (~20% Lender + ~10% Renter Fee) | Your App on Muabase (`93% / 4% / 3%`) |
+| :--- | :--- | :--- |
+| **On a $100 weekend rental** | Renter pays **$110** · Lender nets **$80** · Platform takes **$30** | Renter pays **$100** · Lender nets **$93** · **$4** Mutual Damage Pool · **$3** Platform Ops |
+| **Power lender ($5,000/mo gross)** | Nets **$4,000/mo** ($48,000/yr) — **$12,000+/yr lost to take rates** | Nets **$4,650/mo** ($55,800/yr) — **+$7,800/yr extra take-home** |
+| **Damage reserve** | Black-box "protection fee" kept as platform profit | **4% member-owned `riskpool`** — pays verified repairs, and unused surplus can rebate back to members |
+| **Fee-creep guarantee** | *"Trust us, we won't raise fees"* (until investors demand it) | **Hard-capped `<= 500 bps` (5%) SaaS ceiling enforced in Wasm** — physically impossible to silently hike |
+
+### Four Ways Muabase Takes a Lender's Business to the Next Level
+
+1. **Unbeatable Trust with Your Founding Lenders & Renters ("Anti-Rug" Guarantee):**  
+   When you invite your favorite lenders and repeat renters to leave an incumbent app, their #1 fear is *"What if this new app raises fees once we move over?"* Because the **93% / 4% / 3%** split is enforced inside deterministic Wasm transitions—and every checkout shows an exact-cent [`IntentPreview`](#3-single-signature-atomic-checkout--headless-react-hook) before a single tap—your fairness is **provable**, not a marketing slogan.
+2. **Damage Protection That Actually Protects Your Closet:**  
+   No more waiting weeks for a faceless support ticket to deny a torn hem or wine stain. Pre- and post-rental photos are timestamped with tamper-proof SHA-256 commitments (`staged-tx`), disputes are decided by **3 neutral, badged peers from your community** (`claims`), verified repair costs pay out from the **4% mutual damage pool** (`riskpool`), and punitive late fees route **100% to `"charity"`** so nobody profits from distress.
+3. **Scale Beyond Your Personal Closet (Co-Owned Vaults & Lease-to-Own Built In):**  
+   Ready to grow from a personal closet into a full rental brand? Muabase already ships **fractional co-owned luxury vaults** (`tokens`, with 24h co-owner Right of First Refusal) so top lenders can co-invest in high-demand designer pieces together, plus **progressive lease-to-own** (`lease` with `isProgressiveBuyout`) when a renter falls in love with an item—zero custom financial code required.
+4. **Ship a Luxury-Grade Consumer UI in Weeks (Zero Backend Drag):**  
+   Skip raising $500k for backend engineers. Your renters sign in with Apple/Google/magic-link (zero crypto wallets, zero seed phrases, zero popups while browsing) and confirm bookings with **one Face ID / Passkey tap**. You (and your AI coding agents) obsess 100% over the brand, editorial lookbook, sizing/fit UX, and community—while **Muabase Cloud** + **`mua-edge`** run your live database, R2 photo presigning, and Stripe/courier webhooks.
+
+### Clean Division of Ownership (You Own the Brand & UX; Muabase Runs the Engine)
 
 | Layer | Who Owns It | How It Connects |
 | :--- | :--- | :--- |
 | **UI/UX, Brand, Discovery, Fit & Community** | **You (Frontend + AI Agents)** | React / Next.js / Expo using `@muabase/sdk` (`useMuabaseSql`, `useMuabaseTable`, headless `useIntentAction`) |
 | **Real-World Fiat & Logistics (Stripe Connect, Couriers, Shipping Labels)** | **You (External Accounts)** | Stripe Connect & courier webhooks post directly to `mua-edge` (`/edge/webhooks/inbound/:provider`), which verifies signatures & emits `ATTESTED` settlement proofs |
-| **Provable 93/4/3 Ledger, Damage Pool, Peer Triage, Live SQL & Cloud Hosting** | **Muabase Cloud (`muanode` + `mua-edge`)** | Managed anchored node, gasless user sponsorship (`creds`), verified R2/S3 presigning (`/edge/presign`), and 1-command `export-snapshot` exit anytime |
+| **Provable 93/4/3 Ledger, Damage Pool, Peer Triage, Live SQL & Cloud Hosting** | **Muabase Cloud (`muanode` + `mua-edge`)** | Managed anchored node, gasless user sponsorship (`creds`), verified R2/S3 presigning (`/edge/presign`), PR preview branches (`muabase cloud preview`), and 1-command `export-snapshot` exit anytime |
 
 **Canonical Protocol Services Used:** `tokens`, `lease`, `payrails`, `riskpool`, `claims`, `staged-tx`, `creds`, `custody`.
 
