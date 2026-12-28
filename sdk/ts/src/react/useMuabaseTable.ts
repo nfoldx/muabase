@@ -10,6 +10,16 @@ import {
 export { extractTableRows, buildTableSseUrl, buildTableWsUrl };
 export type { MuabaseStreamTransport };
 export { useMuabaseSql, type UseMuabaseSqlOptions } from "./useMuabaseSql.js";
+export {
+  useIntentAction,
+  createIntentActionController,
+  type AnyIntentPreview,
+  type IntentActionController,
+  type IntentActionExecutionContext,
+  type IntentActionState,
+  type IntentActionStatus,
+  type UseIntentActionOptions,
+} from "./useIntentAction.js";
 
 export interface UseTableOptions<T> {
   client: MuabaseClient;

@@ -595,6 +595,96 @@ export class MuabaseClient implements MuabaseRpcTransport {
 
     return (await res.json()) as T;
   }
+
+  /**
+   * Executes a multi-action checkout or workflow under a single verified `bundleIntentHash`
+   * (`muabase.intent_bundle.v1`). Each step may optionally resolve dynamic args (such as
+   * `leaseId` returned by step 0) from prior step results so consumers do not hardcode IDs
+   * or prompt users for multiple sequential signatures.
+   */
+  public async transactBatch<TResults extends unknown[] = any[]>(
+    steps: ReadonlyArray<BatchActionStep>,
+    options: BatchTransactOptions,
+  ): Promise<BatchTransactResult<TResults>> {
+    if (!Array.isArray(steps) || steps.length === 0) {
+      throw new Error("transactBatch requires at least one action step");
+    }
+    const bundleIntentHash = assertValidSha256Commitment(
+      options?.bundleIntentHash,
+      "bundleIntentHash",
+    );
+    if (options.expectedBundleHash) {
+      const expectedNorm = assertValidSha256Commitment(
+        options.expectedBundleHash,
+        "expectedBundleHash",
+      );
+      if (expectedNorm !== bundleIntentHash) {
+        throw new Error(
+          `Intent Bundle Mismatch: expected ${expectedNorm}, got ${bundleIntentHash} — inspect IntentBundlePreview before signing`,
+        );
+      }
+    }
+
+    const results: unknown[] = [];
+    for (let i = 0; i < steps.length; i += 1) {
+      const step = steps[i];
+      const resolvedArgs =
+        typeof step.args === "function" ? step.args(results) : step.args;
+      const url = this.resolveActionUrl(step.service, step.method);
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        "X-Muabase-Bundle-Intent-Hash": bundleIntentHash,
+        "X-Muabase-Bundle-Step": `${i + 1}/${steps.length}`,
+      };
+      if (this.account && this.account !== "anonymous") {
+        headers["X-Psibase-Account"] = this.account;
+      }
+      const res = await fetch(url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(resolvedArgs),
+      });
+      if (!res.ok) {
+        const raw = await res.text().catch(() => "");
+        let detail = raw || res.statusText;
+        try {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed.error === "string") {
+            detail = parsed.code ? `${parsed.code}: ${parsed.error}` : parsed.error;
+          }
+        } catch {
+          // non-JSON revert response
+        }
+        throw new Error(
+          `Batch Step ${i + 1}/${steps.length} Reverted [${res.status}] (${step.service}::${step.method}): ${detail}`,
+        );
+      }
+      results.push(await res.json());
+    }
+
+    return {
+      bundleIntentHash,
+      stepCount: steps.length,
+      results: results as TResults,
+    };
+  }
+}
+
+export interface BatchActionStep {
+  service: string;
+  method: string;
+  args: Record<string, any> | ((previousResults: ReadonlyArray<any>) => Record<string, any>);
+}
+
+export interface BatchTransactOptions {
+  bundleIntentHash: string;
+  expectedBundleHash?: string;
+}
+
+export interface BatchTransactResult<TResults extends unknown[] = any[]> {
+  bundleIntentHash: string;
+  stepCount: number;
+  results: TResults;
 }
 
 export function createMuabaseClient(config: MuabaseConfig): MuabaseClient {

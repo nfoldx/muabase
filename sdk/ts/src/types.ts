@@ -1,6 +1,8 @@
 import type { TerminologyLocale } from "./i18n.js";
 import type {
   CustodyMode,
+  FormattedIntentFlowLine,
+  IntentBundlePreview,
   IntentFlowLine,
   IntentPreview,
   ReversibilityKind,
@@ -11,7 +13,9 @@ export type {
   CustodyMode,
   ReversibilityKind,
   IntentFlowLine,
+  FormattedIntentFlowLine,
   IntentPreview,
+  IntentBundlePreview,
 };
 
 export type MuabaseTransportMode = "subdomain" | "gateway";

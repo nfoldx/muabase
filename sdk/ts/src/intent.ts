@@ -438,3 +438,364 @@ export function verifyIntentAck(expectedHash: string, providedHash: string): voi
     );
   }
 }
+
+export const INTENT_BUNDLE_SPEC_VERSION = "muabase.intent_bundle.v1" as const;
+
+export interface IntentBundlePreview {
+  version: typeof INTENT_BUNDLE_SPEC_VERSION;
+  steps: IntentPreview[];
+  trustTier: TrustTier;
+  custodyMode: CustodyMode;
+  reversibility: ReversibilityKind;
+  flows: IntentFlowLine[];
+  systemGuarantees: string[];
+  userChoices: string[];
+  bundleIntentHash: string;
+  /** Alias for `bundleIntentHash` for drop-in compatibility with single-action intent consumers. */
+  intentHash: string;
+}
+
+export interface FormattedIntentFlowLine extends IntentFlowLine {
+  formattedAmount: string;
+}
+
+const REVERSIBILITY_SEVERITY: Record<ReversibilityKind, number> = {
+  REVERSIBLE: 0,
+  DISPUTE_FREEZABLE: 1,
+  TIMELOCKED_MIGRATION: 2,
+  IRREVERSIBLE_CORPUS_LOCK: 3,
+};
+
+const CUSTODY_SEVERITY: Record<CustodyMode, number> = {
+  SELF_CUSTODY: 0,
+  SHURA_CO_CUSTODY: 1,
+  WADIAH_TRUST: 2,
+};
+
+/**
+ * Computes a deterministic `0x`-prefixed 64-hex SHA-256 digest over an ordered sequence
+ * of `IntentPreview` steps so multi-step checkouts (e.g. `lease::createLease` +
+ * `payrails::generateSplitIntent`) require a single pre-flight confirmation and signature.
+ */
+export function computeIntentBundleHash(steps: ReadonlyArray<IntentPreview>): string {
+  if (!Array.isArray(steps) || steps.length === 0) {
+    throw new Error("IntentBundle requires at least one IntentPreview step");
+  }
+  const parts: Uint8Array[] = [];
+  encodeVeriPackString(parts, INTENT_BUNDLE_SPEC_VERSION);
+  encodeVeriPackU32(parts, steps.length);
+  for (let i = 0; i < steps.length; i += 1) {
+    const step = steps[i];
+    const normHash = String(step?.intentHash ?? "")
+      .replace(/^0x/i, "")
+      .toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(normHash) || normHash === "0".repeat(64)) {
+      throw new Error(`IntentBundle step[${i}] has invalid or zero intentHash`);
+    }
+    encodeVeriPackString(parts, validateSegment(step.service, `steps[${i}].service`, true));
+    encodeVeriPackString(parts, validateSegment(step.action, `steps[${i}].action`, true));
+    encodeVeriPackString(parts, `0x${normHash}`);
+  }
+  return `0x${sha256BytesSync(concatParts(parts))}`;
+}
+
+/**
+ * Combines multiple `IntentPreview` steps into one unified `IntentBundlePreview`,
+ * preserving every guarantee, choice, and exact integer flow while taking the
+ * strictest custody and reversibility posture across all steps.
+ */
+export function previewIntentBundle(steps: ReadonlyArray<IntentPreview>): IntentBundlePreview {
+  const bundleIntentHash = computeIntentBundleHash(steps);
+  let strictestReversibility: ReversibilityKind = "REVERSIBLE";
+  let strictestCustody: CustodyMode = "SELF_CUSTODY";
+  let highestTrustTier: TrustTier = "VERIFIABLE";
+  const flows: IntentFlowLine[] = [];
+  const guaranteesSet = new Set<string>();
+  const choicesSet = new Set<string>();
+
+  for (const step of steps) {
+    if (REVERSIBILITY_SEVERITY[step.reversibility] > REVERSIBILITY_SEVERITY[strictestReversibility]) {
+      strictestReversibility = step.reversibility;
+    }
+    if (CUSTODY_SEVERITY[step.custodyMode] > CUSTODY_SEVERITY[strictestCustody]) {
+      strictestCustody = step.custodyMode;
+    }
+    if (TRUST_TIER_TAGS[step.trustTier] > TRUST_TIER_TAGS[highestTrustTier]) {
+      highestTrustTier = step.trustTier;
+    }
+    for (const f of step.flows) {
+      flows.push({ ...f });
+    }
+    for (const g of step.systemGuarantees) {
+      guaranteesSet.add(g);
+    }
+    for (const c of step.userChoices) {
+      choicesSet.add(c);
+    }
+  }
+
+  return {
+    version: INTENT_BUNDLE_SPEC_VERSION,
+    steps: steps.map((s) => ({
+      ...s,
+      params: { ...s.params },
+      flows: s.flows.map((f) => ({ ...f })),
+      systemGuarantees: [...s.systemGuarantees],
+      userChoices: [...s.userChoices],
+    })),
+    trustTier: highestTrustTier,
+    custodyMode: strictestCustody,
+    reversibility: strictestReversibility,
+    flows,
+    systemGuarantees: [...guaranteesSet],
+    userChoices: [...choicesSet],
+    bundleIntentHash,
+    intentHash: bundleIntentHash,
+  };
+}
+
+/**
+ * Verifies a caller-supplied `bundleIntentHash` against an expected `muabase.intent_bundle.v1` digest.
+ */
+export function verifyIntentBundleAck(
+  expectedBundleHash: string,
+  providedBundleHash: string,
+): void {
+  verifyIntentAck(expectedBundleHash, providedBundleHash);
+}
+
+/**
+ * Formats an exact non-negative integer minor-unit amount as a USD string using pure BigInt
+ * arithmetic (zero floating-point division). Defaults to 2 decimal places (cents: 18000 -> "$180.00").
+ */
+export function formatMinorUnitsUsd(amount: number | bigint, decimals = 2): string {
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 8) {
+    throw new Error("decimals must be an integer between 0 and 8");
+  }
+  const value = BigInt(validateFlowAmount(amount));
+  if (decimals === 0) {
+    return `$${value.toString()}`;
+  }
+  const scale = 10n ** BigInt(decimals);
+  const whole = value / scale;
+  const frac = (value % scale).toString().padStart(decimals, "0");
+  return `$${whole.toString()}.${frac}`;
+}
+
+/**
+ * Returns formatted exact-integer flow lines for rendering checkout summaries in any UI.
+ */
+export function formatIntentFlowSummary(
+  preview: Pick<IntentPreview | IntentBundlePreview, "flows">,
+  decimals = 2,
+): FormattedIntentFlowLine[] {
+  return preview.flows.map((f) => ({
+    ...f,
+    formattedAmount: formatMinorUnitsUsd(f.amount, decimals),
+  }));
+}
+
+export type IntentActionStatus =
+  | "idle"
+  | "previewing"
+  | "awaiting_signature"
+  | "submitting"
+  | "confirmed"
+  | "error";
+
+export type AnyIntentPreview = IntentPreview | IntentBundlePreview;
+
+export interface IntentActionExecutionContext<TPreview extends AnyIntentPreview> {
+  intentHash: string;
+  preview: TPreview;
+  stepUpSignature?: Uint8Array | string | null;
+}
+
+export interface IntentActionState<TPreview extends AnyIntentPreview, TResult> {
+  status: IntentActionStatus;
+  preview: TPreview | null;
+  formattedFlows: FormattedIntentFlowLine[];
+  result: TResult | null;
+  error: Error | null;
+  requiresStepUp: boolean;
+}
+
+export interface IntentActionOptions<
+  TInput,
+  TPreview extends AnyIntentPreview,
+  TResult,
+> {
+  /** Computes the deterministic `IntentPreview` or `IntentBundlePreview` before signing. */
+  buildPreview: (input: TInput) => TPreview | Promise<TPreview>;
+  /** Executes the action once the user reviews and confirms the preview. */
+  execute: (
+    input: TInput,
+    ctx: IntentActionExecutionContext<TPreview>,
+  ) => Promise<TResult>;
+  /**
+   * When true, `confirm()` invokes `signStepUp(preview)` (e.g. WebAuthn Passkey prompt)
+   * before calling `execute`. Defaults to `false` for low-stakes session-key flows.
+   */
+  requiresStepUp?: boolean;
+  /** Optional WebAuthn / passkey step-up signer invoked when `requiresStepUp` is true. */
+  signStepUp?: (preview: TPreview) => Promise<Uint8Array | string>;
+  /** Decimal places used to format exact integer minor units for UI display (default: 2). */
+  flowDecimals?: number;
+  onConfirmed?: (result: TResult, preview: TPreview) => void;
+  onError?: (error: Error) => void;
+}
+
+export interface IntentActionController<
+  TInput,
+  TPreview extends AnyIntentPreview,
+  TResult,
+> {
+  getState: () => IntentActionState<TPreview, TResult>;
+  prepare: (input: TInput) => Promise<TPreview>;
+  confirm: () => Promise<TResult>;
+  reset: () => void;
+}
+
+function assertNonZeroIntentHash(hash: string): string {
+  const norm = String(hash ?? "")
+    .replace(/^0x/i, "")
+    .toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(norm) || norm === "0".repeat(64)) {
+    throw new Error(
+      "PII Guard Violation: intent_hash must be a non-zero 32-byte (64-hex-char) SHA-256 digest",
+    );
+  }
+  return `0x${norm}`;
+}
+
+/**
+ * Framework-agnostic headless state machine for deterministic `IntentPreview` /
+ * `IntentBundlePreview` checkout and mutation flows.
+ */
+export function createIntentActionController<
+  TInput,
+  TPreview extends AnyIntentPreview,
+  TResult,
+>(
+  options: IntentActionOptions<TInput, TPreview, TResult>,
+  onStateChange?: (state: IntentActionState<TPreview, TResult>) => void,
+): IntentActionController<TInput, TPreview, TResult> {
+  const requiresStepUp = options.requiresStepUp ?? false;
+  const flowDecimals = options.flowDecimals ?? 2;
+
+  let currentInput: TInput | null = null;
+  let state: IntentActionState<TPreview, TResult> = {
+    status: "idle",
+    preview: null,
+    formattedFlows: [],
+    result: null,
+    error: null,
+    requiresStepUp,
+  };
+
+  const emit = (next: IntentActionState<TPreview, TResult>) => {
+    state = next;
+    onStateChange?.(state);
+  };
+
+  return {
+    getState: () => state,
+
+    async prepare(input: TInput): Promise<TPreview> {
+      try {
+        const preview = await options.buildPreview(input);
+        assertNonZeroIntentHash(preview.intentHash);
+        currentInput = input;
+        const formattedFlows = formatIntentFlowSummary(preview, flowDecimals);
+        emit({
+          status: requiresStepUp ? "awaiting_signature" : "previewing",
+          preview,
+          formattedFlows,
+          result: null,
+          error: null,
+          requiresStepUp,
+        });
+        return preview;
+      } catch (err) {
+        const error = err instanceof Error ? err : new Error(String(err));
+        emit({
+          status: "error",
+          preview: null,
+          formattedFlows: [],
+          result: null,
+          error,
+          requiresStepUp,
+        });
+        options.onError?.(error);
+        throw error;
+      }
+    },
+
+    async confirm(): Promise<TResult> {
+      if (!state.preview || currentInput === null) {
+        const err = new Error(
+          "Cannot confirm intent action before prepare() produces a verified IntentPreview",
+        );
+        emit({ ...state, status: "error", error: err });
+        options.onError?.(err);
+        throw err;
+      }
+      const preview = state.preview;
+      const input = currentInput;
+      const intentHash = assertNonZeroIntentHash(preview.intentHash);
+
+      try {
+        let stepUpSignature: Uint8Array | string | null = null;
+        if (requiresStepUp) {
+          if (!options.signStepUp) {
+            throw new Error(
+              "Step-up signing required for consequential action, but signStepUp callback was not provided",
+            );
+          }
+          emit({ ...state, status: "awaiting_signature", error: null });
+          stepUpSignature = await options.signStepUp(preview);
+        }
+
+        emit({ ...state, status: "submitting", error: null });
+        const result = await options.execute(input, {
+          intentHash,
+          preview,
+          stepUpSignature,
+        });
+        emit({
+          status: "confirmed",
+          preview,
+          formattedFlows: state.formattedFlows,
+          result,
+          error: null,
+          requiresStepUp,
+        });
+        options.onConfirmed?.(result, preview);
+        return result;
+      } catch (err) {
+        const error = err instanceof Error ? err : new Error(String(err));
+        emit({
+          ...state,
+          status: "error",
+          error,
+        });
+        options.onError?.(error);
+        throw error;
+      }
+    },
+
+    reset() {
+      currentInput = null;
+      emit({
+        status: "idle",
+        preview: null,
+        formattedFlows: [],
+        result: null,
+        error: null,
+        requiresStepUp,
+      });
+    },
+  };
+}
+
+
