@@ -120,8 +120,8 @@ export const CommandPalette: React.FC<{
             {
                 id: "nav-cloud",
                 group: "Navigation",
-                title: "Managed Cloud Console",
-                subtitle: "Anchor/Hybrid 3f+1 BFT provisioning, isolated origins, sponsor quotas & snapshot exit",
+                title: "Muabase Cloud Console",
+                subtitle: "Anchored & Hybrid 3f+1 BFT provisioning, isolated origins, sponsor quotas & snapshot exit",
                 badge: "Cloud",
                 icon: <Cloud className="h-4 w-4 text-sky-400" />,
                 onSelect: () => navigate("/cloud"),

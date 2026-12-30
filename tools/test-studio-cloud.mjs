@@ -22,7 +22,7 @@ import {
 test("GIVEN Studio studio-cloud.ts and tools/lib/cloud.mjs WHEN evaluating Hybrid BFT, IntentPreview hashes, and Exit Bundles THEN Studio matches CLI/MCP 1:1", async () => {
   assert.deepEqual(
     STUDIO_ENVIRONMENT_PROFILES.map((p) => p.label),
-    ["Local muanode (dev)", "Managed Cloud (anchored)", "Hybrid Federated", "Sandbox"],
+    ["Local muanode (dev)", "Muabase Cloud (anchored)", "Hybrid Federated", "Sandbox"],
   );
 
   const cliManifest = buildCloudManifest({
@@ -156,4 +156,29 @@ test("GIVEN Muabase Studio UI files WHEN audited THEN /cloud, /sql, /edge routes
   assert.ok(agentsHub.includes("muabase_cloud_manage"), "agents-hub-page.tsx must expose muabase_cloud_manage");
   assert.ok(agentsHub.includes("muabase_cloud_verify_anchor"), "agents-hub-page.tsx must expose muabase_cloud_verify_anchor");
   assert.ok(agentsHub.includes("17 MCP Tools"), "agents-hub-page.tsx must reflect 17 MCP tools");
+
+  // Data-plane vs Control-plane architectural boundary checks
+  const cloudContext = readFileSync("packages/user/Studio/ui/src/context/cloud-context.tsx", "utf8");
+  const studioContext = readFileSync("packages/user/Studio/ui/src/context/studio-context.tsx", "utf8");
+  const mainEntry = readFileSync("packages/user/Studio/ui/src/main.tsx", "utf8");
+
+  assert.ok(cloudContext.includes("export const CloudProvider"), "cloud-context.tsx must export CloudProvider");
+  assert.ok(cloudContext.includes("export function useCloud"), "cloud-context.tsx must export useCloud");
+  assert.ok(
+    !studioContext.includes("provisionCloudEnvironment"),
+    "studio-context.tsx must keep cloud control-plane mutations isolated in cloud-context.tsx",
+  );
+  assert.ok(mainEntry.includes("<CloudProvider>"), "main.tsx must mount CloudProvider inside StudioProvider");
+  assert.ok(router.includes("lazy("), "router.tsx must lazy-load /cloud so self-hosted bundles stay lean");
+  assert.ok(
+    layout.includes("Data & Runtime") &&
+      layout.includes("Verify & Build") &&
+      layout.includes("Deployment & Cloud"),
+    "studio-layout.tsx must group navigation into Data & Runtime, Verify & Build, and Deployment & Cloud",
+  );
+  assert.ok(cloudPage.includes("useCloud()"), "cloud-console-page.tsx must read control-plane state via useCloud()");
+  assert.ok(
+    !cloudPage.includes("cloudManifest.topology"),
+    "cloud-console-page.tsx must use mode/hosting rather than removed cloudManifest.topology",
+  );
 });

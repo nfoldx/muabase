@@ -61,14 +61,14 @@ export const STUDIO_ENVIRONMENT_PROFILES: readonly StudioEnvironmentProfile[] = 
     },
     {
         id: "cloud-anchored",
-        label: "Managed Cloud (anchored)",
-        shortLabel: "Cloud (anchored)",
+        label: "Muabase Cloud (anchored)",
+        shortLabel: "Muabase Cloud",
         executionMode: "anchored",
         hosting: "managed",
         defaultEndpoint: "https://app.muabase.cloud",
         defaultCloudApiEndpoint: "https://api.cloud.muabase.dev",
         description:
-            "Managed --mode anchored with L1/L2 checkpoints, isolated origins & sponsor budget",
+            "Muabase Cloud (--mode anchored) with L1/L2 checkpoints, isolated origins & sponsor budget",
     },
     {
         id: "hybrid-federated",
@@ -1047,7 +1047,7 @@ export function buildStudioRouteParitySpec(input: {
 
     if (input.pathname === "/cloud") {
         return {
-            title: "Managed Cloud Provision & Exit Parity",
+            title: "Muabase Cloud Provision & Exit Parity",
             cli: `mua cloud provision --name ${input.manifest.projectSlug} --mode ${input.manifest.mode} --hosting ${input.manifest.hosting} --region ${input.manifest.region} --custody-mode ${input.manifest.custodyMode} --anchor-target ${input.manifest.anchoring.targetChain} --dry-run --json`,
             mcpTool: "muabase_cloud_manage",
             mcpArgs: {
