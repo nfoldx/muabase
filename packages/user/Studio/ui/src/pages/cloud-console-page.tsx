@@ -26,6 +26,7 @@ import {
 
 import { AgentParityPanel } from "../components/agent-parity-bar";
 import { ExplicitIntentDrawer } from "../components/explicit-intent-drawer";
+import { useCloud } from "../context/cloud-context";
 import { useStudio } from "../context/studio-context";
 import {
     buildCloudPanelParitySpecs,
@@ -54,12 +55,13 @@ type PendingCloudAction =
     | { kind: "exit" };
 
 export const CloudConsolePage: React.FC = () => {
+    const { locale, environmentProfile, selectEnvironmentProfile } = useStudio();
     const {
-        locale,
         cloudApiEndpoint,
         setCloudApiEndpoint,
         cloudManifest,
         cloudProvisioned,
+        isCloudControlPlaneActive,
         cloudAnchorTimeline,
         lastExitBundle,
         provisionCloudEnvironment,
@@ -67,7 +69,7 @@ export const CloudConsolePage: React.FC = () => {
         updateCloudSponsorPolicy,
         verifyCloudCheckpointAnchor,
         exportCloudPortableSnapshot,
-    } = useStudio();
+    } = useCloud();
 
     // 1. Provisioning draft state
     const [projectSlug, setProjectSlug] = useState<string>(
@@ -148,7 +150,8 @@ export const CloudConsolePage: React.FC = () => {
         };
     }, [
         projectSlug,
-        topology,
+        mode,
+        hosting,
         region,
         custodyMode,
         targetChain,
@@ -171,7 +174,7 @@ export const CloudConsolePage: React.FC = () => {
     );
 
     const openIntentForProvision = async () => {
-        if (topology === "hybrid-bft" && !bftEvaluation.valid) {
+        if (mode === "federated" && !bftEvaluation.valid) {
             toast.error("Blocked by Hybrid BFT Anti-Theater Guard", {
                 description: bftEvaluation.errors[0],
             });
@@ -196,7 +199,12 @@ export const CloudConsolePage: React.FC = () => {
         }
         const preview = await buildStudioCloudIntentPreview({
             action: "configureHybridPeers",
-            manifest: { ...draftManifest, topology: "hybrid-bft", validators },
+            manifest: {
+                ...draftManifest,
+                mode: "federated",
+                hosting: "hybrid",
+                validators,
+            },
             custodyMode,
             params: {
                 external_count: String(bftEvaluation.externalCount),
@@ -364,13 +372,14 @@ export const CloudConsolePage: React.FC = () => {
                             </Badge>
                             {cloudProvisioned && (
                                 <Badge className="bg-emerald-500/20 text-emerald-300">
-                                    Provisioned ({cloudManifest.topology})
+                                    Provisioned ({cloudManifest.mode}/
+                                    {cloudManifest.hosting})
                                 </Badge>
                             )}
                         </div>
                         <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
                             <Cloud className="h-6 w-6 text-sky-400" />
-                            Verifiable Managed Cloud Console
+                            Muabase Cloud Console
                         </h1>
                         <p className="text-muted-foreground max-w-3xl text-xs leading-relaxed sm:text-sm">
                             Automate day-2 operational toil—wildcard TLS for
@@ -387,11 +396,11 @@ export const CloudConsolePage: React.FC = () => {
                     </div>
                     <div className="border-border bg-zinc-950/70 space-y-1.5 rounded-lg border p-3 text-xs">
                         <div className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
-                            Control-Plane Endpoint ($MUABASE_CLOUD_API)
+                            Muabase Cloud API Endpoint ($MUABASE_CLOUD_API)
                         </div>
                         <input
                             type="url"
-                            aria-label="Managed Cloud API Endpoint"
+                            aria-label="Muabase Cloud API Endpoint"
                             value={cloudApiEndpoint}
                             onChange={(e) => setCloudApiEndpoint(e.target.value)}
                             className="border-border bg-background w-64 rounded border px-2 py-1 font-mono text-xs text-emerald-300"
@@ -399,6 +408,52 @@ export const CloudConsolePage: React.FC = () => {
                     </div>
                 </div>
             </div>
+
+            {!isCloudControlPlaneActive && (
+                <div className="border-amber-500/30 bg-amber-500/5 flex flex-col justify-between gap-3 rounded-xl border px-4 py-3 sm:flex-row sm:items-center">
+                    <div className="space-y-0.5 text-xs">
+                        <div className="font-medium text-amber-200">
+                            Running in{" "}
+                            <span className="font-mono">
+                                {environmentProfile}
+                            </span>{" "}
+                            mode — local/self-hosted Studio needs no Muabase
+                            Cloud account.
+                        </div>
+                        <p className="text-muted-foreground">
+                            Checkpoint verification and{" "}
+                            <code>muabase.exit_snapshot.v1</code> export work
+                            locally right now. Switch to a Muabase Cloud profile
+                            when ready to provision hosted or Hybrid{" "}
+                            <code>3f + 1</code> nodes.
+                        </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                                selectEnvironmentProfile("cloud-anchored")
+                            }
+                            className="border-sky-500/40 bg-sky-500/10 text-xs text-sky-300 hover:bg-sky-500/20"
+                        >
+                            Switch to Muabase Cloud
+                        </Button>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                                selectEnvironmentProfile("hybrid-federated")
+                            }
+                            className="border-emerald-500/40 bg-emerald-500/10 text-xs text-emerald-300 hover:bg-emerald-500/20"
+                        >
+                            Hybrid Federated
+                        </Button>
+                    </div>
+                </div>
+            )}
 
             {/* 1. Provisioning & Custody Posture */}
             <Card className="studio-containment-panel">
@@ -419,8 +474,7 @@ export const CloudConsolePage: React.FC = () => {
                         <Button
                             onClick={() => void openIntentForProvision()}
                             disabled={
-                                topology === "hybrid-bft" &&
-                                !bftEvaluation.valid
+                                mode === "federated" && !bftEvaluation.valid
                             }
                             className="bg-emerald-600 text-white hover:bg-emerald-500 disabled:opacity-40"
                         >
@@ -447,7 +501,7 @@ export const CloudConsolePage: React.FC = () => {
                                 Trust Mode &amp; Hosting
                             </span>
                             <select
-                                aria-label="Managed Cloud Trust Mode"
+                                aria-label="Muabase Cloud Trust Mode"
                                 value={mode}
                                 onChange={(e) => {
                                     const next = e.target.value as CloudTrustMode;

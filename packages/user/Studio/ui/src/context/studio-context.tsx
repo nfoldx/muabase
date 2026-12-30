@@ -27,15 +27,7 @@ import {
 } from "../lib/studio-data";
 import { validateStudioActionInvariants } from "../lib/studio-invariants";
 import {
-    buildStudioPortableExitBundle,
-    createDefaultCloudManifest,
-    evaluateStudioHybridBftTopology,
     STUDIO_ENVIRONMENT_PROFILES,
-    verifyStudioAnchorBundle,
-    type CloudAnchorTarget,
-    type CloudManifest,
-    type CloudValidatorPeer,
-    type StudioCloudIntentPreview,
     type StudioEnvironmentProfileId,
 } from "../lib/studio-cloud";
 
@@ -56,44 +48,15 @@ export interface StudioEventLog {
 
 export type StudioConnectionStatus = "checking" | "live" | "sandbox";
 
-export interface StudioCloudAnchorEvent {
-    blockNum: number;
-    stateRoot: string;
-    targetChain: CloudAnchorTarget;
-    anchorDigest: string;
-    verified: boolean;
-    timestamp: string;
-}
-
 interface StudioContextValue {
     endpoint: string;
     setEndpoint: (url: string) => void;
     environmentProfile: StudioEnvironmentProfileId;
     selectEnvironmentProfile: (id: StudioEnvironmentProfileId) => void;
-    cloudApiEndpoint: string;
-    setCloudApiEndpoint: (url: string) => void;
-    cloudManifest: CloudManifest;
-    cloudProvisioned: boolean;
-    cloudAnchorTimeline: StudioCloudAnchorEvent[];
-    lastExitBundle: Record<string, any> | null;
-    provisionCloudEnvironment: (
-        nextManifest: CloudManifest,
-        preview: StudioCloudIntentPreview,
-    ) => Promise<{ ok: boolean; message: string }>;
-    updateCloudValidators: (
-        validators: CloudValidatorPeer[],
-        preview: StudioCloudIntentPreview,
-    ) => Promise<{ ok: boolean; message: string }>;
-    updateCloudSponsorPolicy: (
-        sponsorPolicy: CloudManifest["sponsorPolicy"],
-        preview: StudioCloudIntentPreview,
-    ) => Promise<{ ok: boolean; message: string }>;
-    verifyCloudCheckpointAnchor: (
-        targetChain?: CloudAnchorTarget,
-    ) => Promise<{ ok: boolean; valid: boolean; message: string; stateRoot?: string }>;
-    exportCloudPortableSnapshot: (
-        preview: StudioCloudIntentPreview,
-    ) => Promise<{ ok: boolean; bundle: Record<string, any>; message: string }>;
+    applyProfileEndpoint: (
+        profileId: StudioEnvironmentProfileId,
+        rpcEndpoint: string,
+    ) => void;
     transport: MuabaseTransportMode;
     setTransport: (mode: MuabaseTransportMode) => void;
     connectionStatus: StudioConnectionStatus;
@@ -107,6 +70,7 @@ interface StudioContextValue {
     client: MuabaseClient;
     tables: Record<string, Record<string, any>[]>;
     events: StudioEventLog[];
+    pushEvent: (evt: StudioEventLog) => void;
     eventStreamPaused: boolean;
     setEventStreamPaused: (paused: boolean) => void;
     clearEvents: () => void;
@@ -208,47 +172,6 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({
         "hybrid-federated": STUDIO_ENVIRONMENT_PROFILES[2].defaultEndpoint,
         sandbox: STUDIO_ENVIRONMENT_PROFILES[3].defaultEndpoint,
     });
-    const [cloudApiEndpoint, setCloudApiEndpoint] = useState<string>(
-        "https://api.cloud.muabase.dev",
-    );
-    const [cloudManifest, setCloudManifest] = useState<CloudManifest>(() =>
-        createDefaultCloudManifest({
-            projectSlug: "amanah-app",
-            mode: "anchored",
-            hosting: "managed",
-            region: "us-east",
-            custodyMode: "SHURA_CO_CUSTODY",
-        }),
-    );
-    const [cloudProvisioned, setCloudProvisioned] = useState<boolean>(false);
-    const [cloudAnchorTimeline, setCloudAnchorTimeline] = useState<
-        StudioCloudAnchorEvent[]
-    >([
-        {
-            blockNum: 128,
-            stateRoot:
-                "3e8f1a4c9d2b07163e8f1a4c9d2b07163e8f1a4c9d2b07163e8f1a4c9d2b0716",
-            targetChain: "bitcoin_op_return",
-            anchorDigest:
-                "7a1c4b2e8f9035127a1c4b2e8f9035127a1c4b2e8f9035127a1c4b2e8f903512",
-            verified: true,
-            timestamp: "2m ago",
-        },
-        {
-            blockNum: 64,
-            stateRoot:
-                "19a2b3c4d5e6f70819a2b3c4d5e6f70819a2b3c4d5e6f70819a2b3c4d5e6f708",
-            targetChain: "bitcoin_op_return",
-            anchorDigest:
-                "4c2d9e1f0a8376544c2d9e1f0a8376544c2d9e1f0a8376544c2d9e1f0a837654",
-            verified: true,
-            timestamp: "11m ago",
-        },
-    ]);
-    const [lastExitBundle, setLastExitBundle] = useState<Record<
-        string,
-        any
-    > | null>(null);
     const [transport, setTransport] = useState<MuabaseTransportMode>("gateway");
     const [connectionStatus, setConnectionStatus] =
         useState<StudioConnectionStatus>("checking");
@@ -275,15 +198,17 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({
     const selectEnvironmentProfile = useCallback(
         (id: StudioEnvironmentProfileId) => {
             setEnvironmentProfile(id);
-            if (id === "cloud-anchored") {
-                setCloudManifest((prev) => ({ ...prev, mode: "anchored", hosting: "managed" }));
-            } else if (id === "hybrid-federated") {
-                setCloudManifest((prev) => ({
-                    ...prev,
-                    mode: "federated",
-                    hosting: "hybrid",
-                }));
-            }
+        },
+        [],
+    );
+
+    const applyProfileEndpoint = useCallback(
+        (profileId: StudioEnvironmentProfileId, rpcEndpoint: string) => {
+            setEnvironmentProfile(profileId);
+            setProfileEndpoints((prev) => ({
+                ...prev,
+                [profileId]: rpcEndpoint,
+            }));
         },
         [],
     );
@@ -964,228 +889,6 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({
         [client, tables],
     );
 
-    const provisionCloudEnvironment = useCallback(
-        async (
-            nextManifest: CloudManifest,
-            preview: StudioCloudIntentPreview,
-        ): Promise<{ ok: boolean; message: string }> => {
-            const t0 = performance.now();
-            if (nextManifest.mode === "federated") {
-                const evalRes = evaluateStudioHybridBftTopology(
-                    nextManifest.validators,
-                );
-                if (!evalRes.valid) {
-                    const errMsg = `Hybrid Federated Anti-Theater Violation: ${evalRes.errors.join("; ")}`;
-                    pushEvent({
-                        id: makeEventId(),
-                        timestamp: new Date().toLocaleTimeString(),
-                        service: "muabase.cloud.v1",
-                        action: "provisionInstance",
-                        account: activeAccount.account,
-                        latencyMs: Number(Math.max(0.05, performance.now() - t0).toFixed(2)),
-                        status: "reverted",
-                        mode: "sandbox",
-                        summary: `REVERTED: ${errMsg}`,
-                        payload: { nextManifest, intentHash: preview.intentHash },
-                    });
-                    return { ok: false, message: errMsg };
-                }
-            }
-
-            setCloudManifest(nextManifest);
-            setCloudProvisioned(true);
-            const targetProfile: StudioEnvironmentProfileId =
-                nextManifest.mode === "federated"
-                    ? "hybrid-federated"
-                    : "cloud-anchored";
-            setEnvironmentProfile(targetProfile);
-            setProfileEndpoints((prev) => ({
-                ...prev,
-                [targetProfile]: nextManifest.origins.rpcEndpoint,
-            }));
-
-            const message = `Provisioned Managed Cloud (${nextManifest.mode}/${nextManifest.hosting}) at ${nextManifest.origins.rpcEndpoint} [intent ${preview.intentHash.slice(0, 14)}…]`;
-            pushEvent({
-                id: makeEventId(),
-                timestamp: new Date().toLocaleTimeString(),
-                service: "muabase.cloud.v1",
-                action: "provisionInstance",
-                account: activeAccount.account,
-                latencyMs: Number(Math.max(0.12, performance.now() - t0).toFixed(2)),
-                status: "success",
-                mode: connectionStatus === "live" ? "live" : "sandbox",
-                summary: message,
-                payload: { manifest: nextManifest, intentHash: preview.intentHash },
-            });
-            return { ok: true, message };
-        },
-        [activeAccount.account, connectionStatus, pushEvent],
-    );
-
-    const updateCloudValidators = useCallback(
-        async (
-            validators: CloudValidatorPeer[],
-            preview: StudioCloudIntentPreview,
-        ): Promise<{ ok: boolean; message: string }> => {
-            const t0 = performance.now();
-            const evalRes = evaluateStudioHybridBftTopology(validators);
-            if (!evalRes.valid) {
-                const errMsg = `Hybrid BFT Anti-Theater Violation: ${evalRes.errors.join("; ")}`;
-                pushEvent({
-                    id: makeEventId(),
-                    timestamp: new Date().toLocaleTimeString(),
-                    service: "muabase.cloud.v1",
-                    action: "configureHybridPeers",
-                    account: activeAccount.account,
-                    latencyMs: Number(Math.max(0.05, performance.now() - t0).toFixed(2)),
-                    status: "reverted",
-                    mode: "sandbox",
-                    summary: `REVERTED: ${errMsg}`,
-                    payload: { validators, intentHash: preview.intentHash },
-                });
-                return { ok: false, message: errMsg };
-            }
-            setCloudManifest((prev) => ({
-                ...prev,
-                mode: "federated",
-                hosting: "hybrid",
-                validators,
-            }));
-            const message = `Validated Hybrid 3f+1 Federated topology (${evalRes.managedCount} managed + ${evalRes.externalCount} independent external peers, quorum=${evalRes.quorumThreshold})`;
-            pushEvent({
-                id: makeEventId(),
-                timestamp: new Date().toLocaleTimeString(),
-                service: "muabase.cloud.v1",
-                action: "configureHybridPeers",
-                account: activeAccount.account,
-                latencyMs: Number(Math.max(0.1, performance.now() - t0).toFixed(2)),
-                status: "success",
-                mode: "sandbox",
-                summary: message,
-                payload: { evaluation: evalRes, intentHash: preview.intentHash },
-            });
-            return { ok: true, message };
-        },
-        [activeAccount.account, pushEvent],
-    );
-
-    const updateCloudSponsorPolicy = useCallback(
-        async (
-            sponsorPolicy: CloudManifest["sponsorPolicy"],
-            preview: StudioCloudIntentPreview,
-        ): Promise<{ ok: boolean; message: string }> => {
-            const t0 = performance.now();
-            setCloudManifest((prev) => ({ ...prev, sponsorPolicy }));
-            const message = `Configured creds::configureSponsorPolicy for @${sponsorPolicy.sponsorAccount}: ${sponsorPolicy.maxSponsoredActionsPerDay} actions/day, ${sponsorPolicy.dailyCpuBudgetUs.toLocaleString()} µs CPU`;
-            pushEvent({
-                id: makeEventId(),
-                timestamp: new Date().toLocaleTimeString(),
-                service: "creds",
-                action: "configureSponsorPolicy",
-                account: activeAccount.account,
-                latencyMs: Number(Math.max(0.1, performance.now() - t0).toFixed(2)),
-                status: "success",
-                mode: connectionStatus === "live" ? "live" : "sandbox",
-                summary: message,
-                payload: { sponsorPolicy, intentHash: preview.intentHash },
-            });
-            return { ok: true, message };
-        },
-        [activeAccount.account, connectionStatus, pushEvent],
-    );
-
-    const verifyCloudCheckpointAnchor = useCallback(
-        async (
-            targetChain?: CloudAnchorTarget,
-        ): Promise<{ ok: boolean; valid: boolean; message: string; stateRoot?: string }> => {
-            const t0 = performance.now();
-            const nextBlock =
-                (cloudAnchorTimeline[0]?.blockNum ?? 128) +
-                cloudManifest.anchoring.anchorIntervalCommits;
-            const effectiveManifest: CloudManifest = targetChain
-                ? {
-                      ...cloudManifest,
-                      anchoring: { ...cloudManifest.anchoring, targetChain },
-                  }
-                : cloudManifest;
-            const bundle = await buildStudioPortableExitBundle(
-                effectiveManifest,
-                nextBlock,
-            );
-            const verified = await verifyStudioAnchorBundle(bundle);
-            const eventItem: StudioCloudAnchorEvent = {
-                blockNum: verified.blockNum,
-                stateRoot: verified.stateRoot,
-                targetChain: effectiveManifest.anchoring.targetChain,
-                anchorDigest: verified.anchorDigest,
-                verified: verified.valid,
-                timestamp: new Date().toLocaleTimeString(),
-            };
-            setCloudAnchorTimeline((prev) => [eventItem, ...prev].slice(0, 12));
-            const message = verified.valid
-                ? `Verified veritrie.state_proof.v1 anchor #${verified.blockNum} (${effectiveManifest.anchoring.targetChain})`
-                : `Anchor verification failed: ${verified.reason}`;
-            pushEvent({
-                id: makeEventId(),
-                timestamp: new Date().toLocaleTimeString(),
-                service: "muabase.cloud.v1",
-                action: "verifyAnchor",
-                account: activeAccount.account,
-                latencyMs: Number(Math.max(0.15, performance.now() - t0).toFixed(2)),
-                status: verified.valid ? "success" : "reverted",
-                mode: "sandbox",
-                summary: message,
-                payload: {
-                    blockNum: verified.blockNum,
-                    stateRoot: verified.stateRoot,
-                    anchorDigest: verified.anchorDigest,
-                },
-            });
-            return {
-                ok: verified.valid,
-                valid: verified.valid,
-                message,
-                stateRoot: verified.stateRoot,
-            };
-        },
-        [activeAccount.account, cloudAnchorTimeline, cloudManifest, pushEvent],
-    );
-
-    const exportCloudPortableSnapshot = useCallback(
-        async (
-            preview: StudioCloudIntentPreview,
-        ): Promise<{ ok: boolean; bundle: Record<string, any>; message: string }> => {
-            const t0 = performance.now();
-            const blockNum = cloudAnchorTimeline[0]?.blockNum ?? 128;
-            const bundle = await buildStudioPortableExitBundle(
-                cloudManifest,
-                blockNum,
-            );
-            const check = await verifyStudioAnchorBundle(bundle);
-            setLastExitBundle(bundle);
-            const message = `Exported & verified portable VeriTrie exit snapshot (${bundle.projectSlug}, block #${bundle.blockNum}, stateRoot ${check.stateRoot.slice(0, 14)}…)`;
-            pushEvent({
-                id: makeEventId(),
-                timestamp: new Date().toLocaleTimeString(),
-                service: "muabase.cloud.v1",
-                action: "exportExitSnapshot",
-                account: activeAccount.account,
-                latencyMs: Number(Math.max(0.18, performance.now() - t0).toFixed(2)),
-                status: check.valid ? "success" : "reverted",
-                mode: "sandbox",
-                summary: message,
-                payload: {
-                    version: bundle.version,
-                    blockNum: bundle.blockNum,
-                    stateRoot: bundle.stateRoot,
-                    intentHash: preview.intentHash,
-                },
-            });
-            return { ok: check.valid, bundle, message };
-        },
-        [activeAccount.account, cloudAnchorTimeline, cloudManifest, pushEvent],
-    );
-
     const resetStudioState = useCallback(() => {
         setTables(INITIAL_TABLE_ROWS);
         setEvents(INITIAL_EVENTS);
@@ -1198,17 +901,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({
                 setEndpoint,
                 environmentProfile,
                 selectEnvironmentProfile,
-                cloudApiEndpoint,
-                setCloudApiEndpoint,
-                cloudManifest,
-                cloudProvisioned,
-                cloudAnchorTimeline,
-                lastExitBundle,
-                provisionCloudEnvironment,
-                updateCloudValidators,
-                updateCloudSponsorPolicy,
-                verifyCloudCheckpointAnchor,
-                exportCloudPortableSnapshot,
+                applyProfileEndpoint,
                 transport,
                 setTransport,
                 connectionStatus,
@@ -1222,6 +915,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({
                 client,
                 tables,
                 events,
+                pushEvent,
                 eventStreamPaused,
                 setEventStreamPaused,
                 clearEvents,

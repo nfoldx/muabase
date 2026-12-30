@@ -24,6 +24,7 @@ import {
     buildStudioRouteParitySpec,
     type AgentParityCommandSpec,
 } from "../lib/studio-cloud";
+import { useCloud } from "../context/cloud-context";
 import { useStudio } from "../context/studio-context";
 
 export const AgentParityPanel: React.FC<{
@@ -136,14 +137,8 @@ export const AgentParityDrawer: React.FC<{
     onOpenChange: (open: boolean) => void;
     pathname: string;
 }> = ({ open, onOpenChange, pathname }) => {
-    const {
-        endpoint,
-        transport,
-        activeAccount,
-        locale,
-        cloudApiEndpoint,
-        cloudManifest,
-    } = useStudio();
+    const { endpoint, transport, activeAccount, locale } = useStudio();
+    const { cloudApiEndpoint, cloudManifest } = useCloud();
 
     const routeSpec = buildStudioRouteParitySpec({
         pathname,
@@ -197,7 +192,7 @@ export const AgentParityDrawer: React.FC<{
 
                     <section className="space-y-2">
                         <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-300">
-                            Managed Cloud Control-Plane Commands (muabase.cloud.v1)
+                            Muabase Cloud Control-Plane Commands (muabase.cloud.v1)
                         </h3>
                         <div className="space-y-2.5">
                             {Object.entries(cloudSpecs).map(([key, spec]) => (
