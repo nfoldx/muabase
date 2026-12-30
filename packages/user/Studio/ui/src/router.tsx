@@ -1,15 +1,21 @@
+import { Suspense, lazy } from "react";
 import { createBrowserRouter } from "react-router-dom";
 
 import { StudioLayout } from "./components/studio-layout";
 import { ActionsPlaygroundPage } from "./pages/actions-playground-page";
 import { AgentsHubPage } from "./pages/agents-hub-page";
-import { CloudConsolePage } from "./pages/cloud-console-page";
 import { EdgeConsolePage } from "./pages/edge-console-page";
 import { InvariantsStudioPage } from "./pages/invariants-studio-page";
 import { OverviewPage } from "./pages/overview-page";
 import { SdkGeneratorPage } from "./pages/sdk-generator-page";
 import { SqlWorkbenchPage } from "./pages/sql-workbench-page";
 import { TableExplorerPage } from "./pages/table-explorer-page";
+
+const CloudConsolePage = lazy(() =>
+    import("./pages/cloud-console-page").then((m) => ({
+        default: m.CloudConsolePage,
+    })),
+);
 
 export const router = createBrowserRouter([
     {
@@ -46,7 +52,17 @@ export const router = createBrowserRouter([
             },
             {
                 path: "/cloud",
-                element: <CloudConsolePage />,
+                element: (
+                    <Suspense
+                        fallback={
+                            <div className="text-muted-foreground flex h-40 items-center justify-center font-mono text-xs">
+                                Loading Muabase Cloud Console…
+                            </div>
+                        }
+                    >
+                        <CloudConsolePage />
+                    </Suspense>
+                ),
             },
             {
                 path: "/agents",
