@@ -28,6 +28,7 @@ import {
 import { Badge } from "@shared/shadcn/ui/badge";
 import { Button } from "@shared/shadcn/ui/button";
 
+import { useCloud } from "../context/cloud-context";
 import { useStudio, StudioEventLog } from "../context/studio-context";
 import {
     CANONICAL_TERMINOLOGY,
@@ -124,60 +125,88 @@ export const StudioLayout: React.FC = () => {
         });
     }, [events, eventFilterStatus, eventFilterService, eventSearch]);
 
-    const navItems = [
+    const { cloudManifest, isCloudControlPlaneActive } = useCloud();
+
+    const activeProfileMeta =
+        STUDIO_ENVIRONMENT_PROFILES.find((p) => p.id === environmentProfile) ??
+        STUDIO_ENVIRONMENT_PROFILES[0];
+
+    const cloudNavBadge =
+        environmentProfile === "hybrid-federated"
+            ? "Federated"
+            : environmentProfile === "cloud-anchored"
+              ? "Anchored"
+              : "Exit-Ready";
+
+    const navGroups = [
         {
-            to: "/",
-            label: "Studio Overview",
-            icon: <Layers className="h-4 w-4" />,
-            badge: `${STUDIO_CANONICAL_SERVICES.length} Svcs`,
+            title: "Data & Runtime",
+            items: [
+                {
+                    to: "/",
+                    label: "Studio Overview",
+                    icon: <Layers className="h-4 w-4" />,
+                    badge: `${STUDIO_CANONICAL_SERVICES.length} Svcs`,
+                },
+                {
+                    to: "/tables",
+                    label: "Table Explorer",
+                    icon: <Database className="h-4 w-4" />,
+                    badge: `${STUDIO_TABLES.length} Tables`,
+                },
+                {
+                    to: "/sql",
+                    label: "Live SQL",
+                    icon: <Terminal className="h-4 w-4" />,
+                    badge: "Verifiable",
+                },
+                {
+                    to: "/actions",
+                    label: "Actions & Reducers",
+                    icon: <Play className="h-4 w-4" />,
+                    badge: "GraphQL",
+                },
+                {
+                    to: "/edge",
+                    label: "Edge & Realtime",
+                    icon: <Activity className="h-4 w-4" />,
+                    badge: "mua-edge",
+                },
+            ],
         },
         {
-            to: "/tables",
-            label: "Table Explorer",
-            icon: <Database className="h-4 w-4" />,
-            badge: `${STUDIO_TABLES.length} Tables`,
+            title: "Verify & Build",
+            items: [
+                {
+                    to: "/invariants",
+                    label: "Invariants Studio",
+                    icon: <ShieldCheck className="h-4 w-4" />,
+                    badge: "Guards",
+                },
+                {
+                    to: "/sdk",
+                    label: "SDK & Locales",
+                    icon: <Code2 className="h-4 w-4" />,
+                    badge: `${CANONICAL_TERMINOLOGY.length} Keys`,
+                },
+                {
+                    to: "/agents",
+                    label: "Agents & MCP Hub",
+                    icon: <Bot className="h-4 w-4" />,
+                    badge: "17 Tools",
+                },
+            ],
         },
         {
-            to: "/sql",
-            label: "Live SQL",
-            icon: <Terminal className="h-4 w-4" />,
-            badge: "Verifiable",
-        },
-        {
-            to: "/actions",
-            label: "Actions & Reducers",
-            icon: <Play className="h-4 w-4" />,
-            badge: "GraphQL",
-        },
-        {
-            to: "/edge",
-            label: "Edge & Realtime",
-            icon: <Activity className="h-4 w-4" />,
-            badge: "mua-edge",
-        },
-        {
-            to: "/invariants",
-            label: "Invariants Studio",
-            icon: <ShieldCheck className="h-4 w-4" />,
-            badge: "Guards",
-        },
-        {
-            to: "/sdk",
-            label: "SDK & Locales",
-            icon: <Code2 className="h-4 w-4" />,
-            badge: `${CANONICAL_TERMINOLOGY.length} Keys`,
-        },
-        {
-            to: "/cloud",
-            label: "Managed Cloud",
-            icon: <Cloud className="h-4 w-4" />,
-            badge: "Exit-Ready",
-        },
-        {
-            to: "/agents",
-            label: "Agents & MCP Hub",
-            icon: <Bot className="h-4 w-4" />,
-            badge: "17 Tools",
+            title: "Deployment & Cloud",
+            items: [
+                {
+                    to: "/cloud",
+                    label: "Muabase Cloud",
+                    icon: <Cloud className="h-4 w-4" />,
+                    badge: cloudNavBadge,
+                },
+            ],
         },
     ];
 
@@ -290,7 +319,7 @@ export const StudioLayout: React.FC = () => {
                                 type="button"
                                 onClick={() => setEditingEndpoint(true)}
                                 className="text-muted-foreground hover:text-foreground max-w-[175px] truncate font-mono text-xs transition-colors"
-                                title="Click to change muanode or Managed Cloud RPC endpoint"
+                                title="Click to change muanode or Muabase Cloud RPC endpoint"
                             >
                                 {endpoint}
                             </button>
@@ -428,47 +457,79 @@ export const StudioLayout: React.FC = () => {
                     }`}
                 >
                     <div className="space-y-4">
-                        <div className="space-y-1">
-                            {!sidebarCollapsed && (
-                                <p className="text-muted-foreground px-2.5 text-[11px] font-semibold tracking-wider uppercase">
-                                    Console Modules
-                                </p>
-                            )}
-                            <nav
-                                className="space-y-1"
-                                aria-label="Studio Navigation"
-                            >
-                                {navItems.map((item) => (
-                                    <NavLink
-                                        key={item.to}
-                                        to={item.to}
-                                        end={item.to === "/"}
-                                        title={item.label}
-                                        className={({ isActive }) =>
-                                            `flex items-center rounded-md py-2 text-xs font-medium transition-colors ${
-                                                sidebarCollapsed
-                                                    ? "justify-center px-1"
-                                                    : "justify-between px-2.5"
-                                            } ${
-                                                isActive
-                                                    ? "bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/30"
-                                                    : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-                                            }`
-                                        }
+                        {!sidebarCollapsed && (
+                            <div className="border-border bg-muted/30 space-y-1.5 rounded-lg border px-2.5 py-2">
+                                <div className="flex items-center justify-between gap-1.5">
+                                    <span className="truncate font-mono text-xs font-semibold text-zinc-100">
+                                        {cloudManifest.projectSlug}
+                                    </span>
+                                    <Badge
+                                        variant="outline"
+                                        className={`font-mono text-[9px] ${
+                                            isCloudControlPlaneActive
+                                                ? "border-sky-500/40 bg-sky-500/10 text-sky-300"
+                                                : "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                                        }`}
                                     >
-                                        <span className="flex items-center gap-2.5">
-                                            {item.icon}
-                                            {!sidebarCollapsed && item.label}
-                                        </span>
-                                        {!sidebarCollapsed && (
-                                            <span className="bg-muted text-muted-foreground rounded px-1.5 py-0.5 font-mono text-[10px]">
-                                                {item.badge}
+                                        {activeProfileMeta.executionMode}
+                                    </Badge>
+                                </div>
+                                <div className="text-muted-foreground flex items-center justify-between font-mono text-[10px]">
+                                    <span>{activeProfileMeta.hosting}</span>
+                                    <span className="truncate text-amber-300/90">
+                                        {cloudManifest.custodyMode}
+                                    </span>
+                                </div>
+                            </div>
+                        )}
+
+                        <nav
+                            className="space-y-3"
+                            aria-label="Studio Navigation"
+                        >
+                            {navGroups.map((group, groupIdx) => (
+                                <div key={group.title} className="space-y-1">
+                                    {!sidebarCollapsed ? (
+                                        <p className="text-muted-foreground px-2.5 text-[10px] font-semibold tracking-wider uppercase">
+                                            {group.title}
+                                        </p>
+                                    ) : (
+                                        groupIdx > 0 && (
+                                            <div className="bg-border mx-1 my-1.5 h-px" />
+                                        )
+                                    )}
+                                    {group.items.map((item) => (
+                                        <NavLink
+                                            key={item.to}
+                                            to={item.to}
+                                            end={item.to === "/"}
+                                            title={item.label}
+                                            className={({ isActive }) =>
+                                                `flex items-center rounded-md py-2 text-xs font-medium transition-colors ${
+                                                    sidebarCollapsed
+                                                        ? "justify-center px-1"
+                                                        : "justify-between px-2.5"
+                                                } ${
+                                                    isActive
+                                                        ? "bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/30"
+                                                        : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                                                }`
+                                            }
+                                        >
+                                            <span className="flex items-center gap-2.5">
+                                                {item.icon}
+                                                {!sidebarCollapsed && item.label}
                                             </span>
-                                        )}
-                                    </NavLink>
-                                ))}
-                            </nav>
-                        </div>
+                                            {!sidebarCollapsed && (
+                                                <span className="bg-muted text-muted-foreground rounded px-1.5 py-0.5 font-mono text-[10px]">
+                                                    {item.badge}
+                                                </span>
+                                            )}
+                                        </NavLink>
+                                    ))}
+                                </div>
+                            ))}
+                        </nav>
 
                         {!sidebarCollapsed && (
                             <div className="border-border bg-muted/25 space-y-2 rounded-lg border p-3">
