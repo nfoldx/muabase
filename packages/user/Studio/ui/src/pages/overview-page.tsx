@@ -27,7 +27,9 @@ import {
 } from "@shared/shadcn/ui/card";
 
 import { ExplicitIntentDrawer } from "../components/explicit-intent-drawer";
+import { useCloud } from "../context/cloud-context";
 import { useStudio, computeSha256Hex } from "../context/studio-context";
+import { STUDIO_ENVIRONMENT_PROFILES } from "../lib/studio-cloud";
 import { CANONICAL_TERMINOLOGY, STUDIO_TABLES } from "../lib/studio-data";
 import {
     buildStudioIntentPreview,
@@ -41,11 +43,18 @@ export const OverviewPage: React.FC = () => {
         toggleLocale,
         term,
         tables,
+        events,
+        environmentProfile,
         executeStudioAction,
         activeAccount,
         connectionStatus,
         latencyMs,
     } = useStudio();
+    const { cloudManifest, cloudAnchorTimeline } = useCloud();
+    const activeProfileMeta =
+        STUDIO_ENVIRONMENT_PROFILES.find((p) => p.id === environmentProfile) ??
+        STUDIO_ENVIRONMENT_PROFILES[0];
+    const latestAnchor = cloudAnchorTimeline[0] ?? null;
 
     const [intentOpen, setIntentOpen] = useState(false);
     const [pendingVertical, setPendingVertical] = useState<
@@ -292,6 +301,87 @@ export const OverviewPage: React.FC = () => {
                     }
                 }}
             />
+
+            {/* Deployment Identity & Telemetry Strip (Maincloud-inspired, local + cloud parity) */}
+            <div className="border-border bg-card/60 flex flex-col justify-between gap-3 rounded-xl border px-4 py-3 lg:flex-row lg:items-center">
+                <div className="flex flex-wrap items-center gap-2.5">
+                    <span
+                        className={`flex h-2.5 w-2.5 shrink-0 rounded-full ${
+                            connectionStatus === "live"
+                                ? "bg-emerald-400 shadow-[0_0_8px_#34d399]"
+                                : "bg-sky-400 shadow-[0_0_8px_#38bdf8]"
+                        }`}
+                    />
+                    <span className="font-mono text-sm font-semibold text-zinc-100">
+                        {cloudManifest.projectSlug}
+                    </span>
+                    <Badge
+                        variant="outline"
+                        className="border-emerald-500/40 bg-emerald-500/10 font-mono text-[10px] text-emerald-300"
+                    >
+                        {connectionStatus === "live"
+                            ? `Running · ${latencyMs ?? 0.2} ms`
+                            : "Sandbox"}
+                    </Badge>
+                    <Badge
+                        variant="outline"
+                        className="border-sky-500/40 bg-sky-500/10 font-mono text-[10px] text-sky-300"
+                    >
+                        {activeProfileMeta.executionMode} ({activeProfileMeta.hosting})
+                    </Badge>
+                    <Badge
+                        variant="outline"
+                        className="border-amber-500/30 bg-amber-500/10 font-mono text-[10px] text-amber-300"
+                    >
+                        {cloudManifest.custodyMode}
+                    </Badge>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-zinc-400">
+                    <span>
+                        <strong className="text-zinc-100">{STUDIO_TABLES.length}</strong>{" "}
+                        tables
+                    </span>
+                    <span>
+                        <strong className="text-zinc-100">{totalRows}</strong> rows
+                    </span>
+                    <span>
+                        <strong className="text-zinc-100">{events.length}</strong>{" "}
+                        events
+                    </span>
+                    {latestAnchor && (
+                        <button
+                            type="button"
+                            onClick={() => navigate("/cloud")}
+                            className="border-border bg-muted/40 hover:border-emerald-500/40 flex items-center gap-1.5 rounded border px-2 py-0.5 text-[10px] text-emerald-300 transition-colors"
+                            title="Inspect verified checkpoint anchor & portable exit snapshot"
+                        >
+                            <span>Anchor #{latestAnchor.blockNum}</span>
+                            <span className="text-zinc-400">
+                                {latestAnchor.stateRoot.slice(0, 10)}…
+                            </span>
+                        </button>
+                    )}
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => navigate("/sql")}
+                        className="h-7 px-2.5 text-[11px]"
+                    >
+                        Live SQL
+                    </Button>
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => navigate("/cloud")}
+                        className="h-7 px-2.5 text-[11px]"
+                    >
+                        Deploy &amp; Exit
+                    </Button>
+                </div>
+            </div>
 
             {/* Hero Banner */}
             <div className="border-border relative overflow-hidden rounded-xl border bg-gradient-to-br from-emerald-950/40 via-zinc-900/90 to-zinc-950 p-6">
