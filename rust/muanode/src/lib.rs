@@ -8,6 +8,8 @@
 //! - Trust modes: `dev`, `anchored`, `witnessed`, and `federated` behind a pluggable `ConsensusEngine` trait
 //!   (designed for `commonware-consensus` or `malachite` without hand-rolling BFT crypto).
 
+pub mod veripack_transport;
+
 use axum::{
     extract::{Query, State},
     http::{HeaderMap, StatusCode},
@@ -839,6 +841,8 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
         .route("/native/sql", post(live_sql_handler))
         .route("/native/action/authorize", post(session_action_auth_handler))
         .route("/native/exec", post(exec_wasm_handler))
+        .route("/native/veripack/rpc", post(veripack_transport::veripack_rpc_handler))
+        .route("/native/veripack/events", get(veripack_transport::veripack_diff_sse_handler))
         .with_state(state)
 }
 

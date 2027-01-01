@@ -18,6 +18,6 @@ futures-core = "0.3"
 muabase_core = { path = "../muabase_core" }
 serde = { workspace = true }
 serde_json = { workspace = true }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "sync", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "rt-multi-thread", "net", "sync", "time"] }
 veritrie = { version = "0.1.0", path = "../../../VeriTrie" }
 verivm = { version = "0.1.0", path = "../../../VeriVM" }

@@ -34,6 +34,20 @@ async fn main() {
         }
         _ => NodeState::new(mode, producer, consensus).expect("failed to initialize muanode"),
     });
+    #[cfg(unix)]
+    if let Ok(uds_path) = std::env::var("MUABASE_UDS_PATH") {
+        if !uds_path.trim().is_empty() {
+            let uds_state = Arc::clone(&state);
+            let uds_display = uds_path.clone();
+            tokio::spawn(async move {
+                if let Err(err) = muanode::veripack_transport::serve_veripack_uds(uds_state, &uds_path).await {
+                    eprintln!("muanode VeriPack UDS server error ({uds_path}): {err}");
+                }
+            });
+            println!("muanode VeriPack UDS listening on {uds_display}");
+        }
+    }
+
     let app = build_router(state);
     let addr: SocketAddr = bind.parse().expect("invalid MUABASE_BIND_ADDR");
     println!("muanode listening on http://{addr} (mode={mode:?})");
