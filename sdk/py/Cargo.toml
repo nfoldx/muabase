@@ -1,0 +1,21 @@
+[package]
+name = "nfoldx-py"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "In-process PyO3 zero-copy Python bindings for nfoldx Verifiable Core (VeriPack, VeriVM, VeriTrie)"
+
+[lib]
+name = "_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.23", features = ["extension-module"] }
+serde_json = "1.0"
+veripack = { path = "../../../VeriPack/rust/veripack", features = ["field-proofs"] }
+veritrie = { path = "../../../VeriTrie" }
+verivm = { path = "../../../VeriVM", features = ["oracle"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

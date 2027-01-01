@@ -1,0 +1,7 @@
+/target/
+/python/nfoldx_core/_native*.so
+/python/nfoldx_core/_native*.pyd
+/python/nfoldx_core/_native*.dylib
+**/__pycache__/
+*.egg-info/
+dist/

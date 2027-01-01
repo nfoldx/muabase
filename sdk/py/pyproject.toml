@@ -1,0 +1,20 @@
+[build-system]
+requires = ["maturin>=1.7,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "nfoldx-core"
+version = "0.1.0"
+description = "In-process PyO3 bindings for VeriPack, VeriVM, and VeriTrie + VeriPack-framed UDS/HTTP-SSE clients"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT OR Apache-2.0" }
+classifiers = [
+    "Programming Language :: Rust",
+    "Programming Language :: Python :: Implementation :: CPython",
+]
+
+[tool.maturin]
+python-source = "python"
+module-name = "nfoldx_core._native"
+features = []
