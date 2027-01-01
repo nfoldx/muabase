@@ -1,5 +1,8 @@
 # `@muabase/sdk`
 
+[![npm version](https://img.shields.io/npm/v/@muabase/sdk)](https://www.npmjs.com/package/@muabase/sdk)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/nfoldx/muabase)
+
 Zero-middleware TypeScript & React SDK for **[Muabase](https://github.com/nfoldx/muabase)** — the verifiable, real-time Wasm-in-Database backend powered by `VeriTrie`, `VeriVM`, and `VeriPack`.
 
 ## Install
