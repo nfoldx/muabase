@@ -233,7 +233,7 @@ pub fn dispatch_veripack_rpc(state: &NodeState, req_bytes: &[u8]) -> Vec<u8> {
 /// `[block_num_le4, pre_state_root_32, post_state_root_32, diff_json_utf8]`.
 fn encode_diff_sse_hex(block_num: u32, diff_json: &str) -> String {
     let parsed: serde_json::Value =
-        serde_json::from_str(diff_json).unwrap_or_else(|_| serde_json::Value::Null);
+        serde_json::from_str(diff_json).unwrap_or(serde_json::Value::Null);
     let pre_hex = parsed
         .pointer("/proof/preStateRoot")
         .and_then(|v| v.as_str())

@@ -364,7 +364,7 @@ impl NodeState {
         *num_guard = next_block;
 
         if self.checkpoint_policy.interval_blocks > 0
-            && next_block % self.checkpoint_policy.interval_blocks == 0
+            && next_block.is_multiple_of(self.checkpoint_policy.interval_blocks)
             && self.checkpoint_policy.target_chain != "none"
         {
             let bundle = federated::build_checkpoint_anchor_bundle(

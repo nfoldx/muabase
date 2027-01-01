@@ -5,7 +5,7 @@
  *
  * Compiles the authoritative Muabase documentation, canonical manifests,
  * specifications, benchmarks, agent skills, reference blueprints, TypeScript
- * Headless SDK, C++20 `veritrie` headers, and Rust `muabase_core` modules
+ * Headless SDK, Rust `veritrie` modules, and Rust `muabase_core` modules
  * into LLM-ready Markdown files following the llmstxt.org convention.
  *
  * Usage:
@@ -206,7 +206,7 @@ export function collectSections(repoRoot = REPO_ROOT) {
     {
       id: "part-7",
       slug: "core",
-      title: "Part 7: Core Engine Interfaces (`veritrie` C++20 Headers & `muabase_core` Rust)",
+      title: "Part 7: Core Engine Interfaces (`veritrie` Rust Core & `muabase_core` Rust)",
       files: [...veritrieRustFiles, ...rustCoreFiles],
     },
   ];

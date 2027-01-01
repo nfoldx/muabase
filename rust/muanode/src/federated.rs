@@ -229,8 +229,10 @@ pub fn verify_quorum_certificate(
                 seat.id
             ));
         }
-        if seat.public_key_hex.trim().to_ascii_lowercase()
-            != vote.public_key_hex.trim().to_ascii_lowercase()
+        if !seat
+            .public_key_hex
+            .trim()
+            .eq_ignore_ascii_case(vote.public_key_hex.trim())
         {
             return Err(format!(
                 "Vote public key mismatch for validator '{}'",
@@ -301,11 +303,11 @@ impl EquivocationGuard {
         round: u32,
         state_root_hex: &str,
         vote: &ValidatorVote,
-    ) -> Result<(), EquivocationEvidence> {
+    ) -> Result<(), Box<EquivocationEvidence>> {
         let key = (block_num, round, vote.validator_id.clone());
         if let Some((prev_root, prev_sig)) = self.seen.get(&key) {
             if prev_root != state_root_hex {
-                return Err(EquivocationEvidence {
+                return Err(Box::new(EquivocationEvidence {
                     validator_id: vote.validator_id.clone(),
                     block_num,
                     round,
@@ -313,7 +315,7 @@ impl EquivocationGuard {
                     first_signature_hex: prev_sig.clone(),
                     second_state_root: state_root_hex.to_string(),
                     second_signature_hex: vote.signature_hex.clone(),
-                });
+                }));
             }
             return Ok(());
         }

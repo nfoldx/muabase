@@ -77,7 +77,7 @@
   - `sdk/ts/src/react/useIntentAction.ts`
   - `sdk/ts/src/react/useMuabaseSql.ts`
   - `sdk/ts/src/react/useMuabaseTable.ts`
-- **Part 7: Core Engine Interfaces (`veritrie` C++20 Headers & `muabase_core` Rust)** (25 files, `--section core`)
+- **Part 7: Core Engine Interfaces (`veritrie` Rust Core & `muabase_core` Rust)** (25 files, `--section core`)
   - `../VeriTrie/src/cow_art.rs`
   - `../VeriTrie/src/dax_extent.rs`
   - `../VeriTrie/src/delta.rs`
@@ -19120,7 +19120,7 @@ export function useMuabaseTable<T = any>({
 ```
 
 ================================================================================
-## Part 7: Core Engine Interfaces (`veritrie` C++20 Headers & `muabase_core` Rust)
+## Part 7: Core Engine Interfaces (`veritrie` Rust Core & `muabase_core` Rust)
 ================================================================================
 ---
 
