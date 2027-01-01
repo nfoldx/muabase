@@ -8,7 +8,13 @@
 //! - Trust modes: `dev`, `anchored`, `witnessed`, and `federated` behind a pluggable `ConsensusEngine` trait
 //!   (designed for `commonware-consensus` or `malachite` without hand-rolling BFT crypto).
 
+pub mod federated;
 pub mod veripack_transport;
+
+pub use federated::{
+    CheckpointAnchorBundle, CheckpointAnchorPolicy, EquivocationEvidence, EquivocationGuard,
+    QuorumBounds, QuorumCertificate, ValidatorSeat, ValidatorVote,
+};
 
 use axum::{
     extract::{Query, State},
@@ -26,7 +32,7 @@ use muabase_core::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
@@ -95,13 +101,6 @@ pub fn validate_mode_and_hosting(mode: NodeMode, hosting: HostingTopology) -> Re
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ValidatorSeat {
-    pub id: String,
-    pub org: String,
-    pub provider: String,
-}
-
 /// Pluggable BFT consensus boundary (`commonware-consensus` / `malachite` adapter point).
 pub trait ConsensusEngine: Send + Sync {
     fn engine_name(&self) -> &str;
@@ -120,26 +119,16 @@ impl ConsensusEngine for QuorumBftEngine {
     }
 
     fn validate_quorum_diversity(&self) -> Result<(), String> {
-        if self.validators.len() < 4 {
-            return Err("Federated mode requires at least 4 validators (3f + 1, f >= 1)".into());
-        }
-        let orgs: BTreeSet<&str> = self.validators.iter().map(|v| v.org.as_str()).collect();
-        let providers: BTreeSet<&str> = self.validators.iter().map(|v| v.provider.as_str()).collect();
-        if orgs.len() < 3 {
-            return Err("Anti-theater federated guard: validators must span >= 3 independent orgs".into());
-        }
-        if providers.len() < 2 {
-            return Err("Anti-theater federated guard: validators must span >= 2 independent providers".into());
-        }
-        Ok(())
+        federated::validate_federated_validator_set(&self.validators).map(|_| ())
     }
 
     fn propose_block(&self, block_num: u32, state_root: Checksum256) -> Result<String, String> {
-        self.validate_quorum_diversity()?;
+        let bounds = federated::validate_federated_validator_set(&self.validators)?;
         Ok(format!(
-            "bft-qc:{}:{}:{}",
+            "bft-qc:{}:{}/{}:{}",
             block_num,
-            self.validators.len(),
+            bounds.quorum,
+            bounds.total,
             &checksum_to_hex(&state_root)[..16]
         ))
     }
@@ -175,6 +164,8 @@ pub struct NodeState {
     pub session_grants: RwLock<BTreeMap<String, SessionKeyGrant>>,
     pub diff_bus: broadcast::Sender<(u32, String)>,
     diff_history: RwLock<VecDeque<(u32, String)>>,
+    pub checkpoint_policy: CheckpointAnchorPolicy,
+    checkpoints: RwLock<VecDeque<CheckpointAnchorBundle>>,
     pub consensus: Option<Arc<dyn ConsensusEngine>>,
     signing_key: SigningKey,
     data_dir: Option<PathBuf>,
@@ -271,11 +262,21 @@ impl NodeState {
             session_grants: RwLock::new(BTreeMap::new()),
             diff_bus: tx,
             diff_history: RwLock::new(VecDeque::with_capacity(MAX_DIFF_HISTORY)),
+            checkpoint_policy: CheckpointAnchorPolicy::for_mode(mode),
+            checkpoints: RwLock::new(VecDeque::with_capacity(MAX_DIFF_HISTORY)),
             consensus,
             signing_key,
             data_dir,
             dwal: Mutex::new(dwal),
         })
+    }
+
+    pub fn set_checkpoint_policy(&mut self, policy: CheckpointAnchorPolicy) {
+        self.checkpoint_policy = policy;
+    }
+
+    pub fn checkpoints(&self) -> Vec<CheckpointAnchorBundle> {
+        self.checkpoints.read().unwrap().iter().cloned().collect()
     }
 
     pub fn dwal_stats(&self) -> Option<DwalStats> {
@@ -353,14 +354,34 @@ impl NodeState {
 
         let anchor = BlockHeaderAnchor {
             block_num: next_block,
-            block_id,
+            block_id: block_id.clone(),
             producer: self.producer.clone(),
             state_root: post_hash,
-            header_signature: header_sig,
+            header_signature: header_sig.clone(),
         };
         let diff = Merkleizer::prove_diff_roots(&pre_root, &post_root, anchor);
         *root_guard = post_root;
         *num_guard = next_block;
+
+        if self.checkpoint_policy.interval_blocks > 0
+            && next_block % self.checkpoint_policy.interval_blocks == 0
+            && self.checkpoint_policy.target_chain != "none"
+        {
+            let bundle = federated::build_checkpoint_anchor_bundle(
+                next_block,
+                &block_id,
+                &self.producer,
+                &post_hash,
+                &header_sig,
+                &self.checkpoint_policy.target_chain,
+                None,
+            )?;
+            let mut cps = self.checkpoints.write().unwrap();
+            if cps.len() >= MAX_DIFF_HISTORY {
+                cps.pop_front();
+            }
+            cps.push_back(bundle);
+        }
 
         let diff_json = anchored_diff_proof_to_json(&diff);
         {
@@ -833,11 +854,19 @@ async fn exec_wasm_handler(
     })))
 }
 
+async fn checkpoints_handler(State(state): State<Arc<NodeState>>) -> Json<Value> {
+    Json(json!({
+        "policy": state.checkpoint_policy,
+        "checkpoints": state.checkpoints(),
+    }))
+}
+
 pub fn build_router(state: Arc<NodeState>) -> Router {
     Router::new()
         .route("/native/status", get(status_handler))
         .route("/native/proof/state", get(proof_handler))
         .route("/native/events/diff", get(diff_sse_handler))
+        .route("/native/checkpoints", get(checkpoints_handler))
         .route("/native/sql", post(live_sql_handler))
         .route("/native/action/authorize", post(session_action_auth_handler))
         .route("/native/exec", post(exec_wasm_handler))
@@ -886,26 +915,33 @@ mod tests {
         // Single-org federated set rejected by anti-theater guard
         let bad_fed = Arc::new(QuorumBftEngine {
             validators: vec![
-                ValidatorSeat { id: "v1".into(), org: "same".into(), provider: "aws".into() },
-                ValidatorSeat { id: "v2".into(), org: "same".into(), provider: "aws".into() },
-                ValidatorSeat { id: "v3".into(), org: "same".into(), provider: "aws".into() },
-                ValidatorSeat { id: "v4".into(), org: "same".into(), provider: "aws".into() },
+                ValidatorSeat { id: "v1".into(), org: "same".into(), provider: "aws".into(), public_key_hex: String::new() },
+                ValidatorSeat { id: "v2".into(), org: "same".into(), provider: "aws".into(), public_key_hex: String::new() },
+                ValidatorSeat { id: "v3".into(), org: "same".into(), provider: "aws".into(), public_key_hex: String::new() },
+                ValidatorSeat { id: "v4".into(), org: "same".into(), provider: "aws".into(), public_key_hex: String::new() },
             ],
         });
         assert!(NodeState::new(NodeMode::Federated, "v1", Some(bad_fed)).is_err());
 
-        // Multi-org, multi-provider 3f+1 federated set accepted
+        // Multi-org, multi-provider 3f+1 federated set accepted (< 2f+1 per provider)
         let good_fed: Arc<dyn ConsensusEngine> = Arc::new(QuorumBftEngine {
             validators: vec![
-                ValidatorSeat { id: "v1".into(), org: "org-a".into(), provider: "hetzner".into() },
-                ValidatorSeat { id: "v2".into(), org: "org-b".into(), provider: "ovh".into() },
-                ValidatorSeat { id: "v3".into(), org: "org-c".into(), provider: "baremetal".into() },
-                ValidatorSeat { id: "v4".into(), org: "org-d".into(), provider: "hetzner".into() },
+                ValidatorSeat { id: "v1".into(), org: "org-a".into(), provider: "hetzner".into(), public_key_hex: String::new() },
+                ValidatorSeat { id: "v2".into(), org: "org-b".into(), provider: "ovh".into(), public_key_hex: String::new() },
+                ValidatorSeat { id: "v3".into(), org: "org-c".into(), provider: "baremetal".into(), public_key_hex: String::new() },
+                ValidatorSeat { id: "v4".into(), org: "org-d".into(), provider: "hetzner".into(), public_key_hex: String::new() },
             ],
         });
         let fed_node = NodeState::new(NodeMode::Federated, "v1", Some(Arc::clone(&good_fed))).unwrap();
         let d = fed_node.commit_kv(b"waqf/corpus", b"1000000").unwrap();
         assert_eq!(d.anchor.header_signature.len(), 128); // 64-byte Ed25519 hex signature
+
+        // Automated L1/L2 checkpoint anchor sealed on federated commit
+        let cps = fed_node.checkpoints();
+        assert_eq!(cps.len(), 1);
+        assert_eq!(cps[0].block_num, 1);
+        assert_eq!(cps[0].bitcoin_op_return_bytes, 56);
+        federated::verify_checkpoint_anchor_bundle(&cps[0]).unwrap();
 
         // Verify real Ed25519 header_signature cryptographically
         use ed25519_dalek::{Signature, Verifier};

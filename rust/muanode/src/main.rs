@@ -1,4 +1,7 @@
-use muanode::{build_router, ConsensusEngine, NodeMode, NodeState, QuorumBftEngine, ValidatorSeat};
+use muanode::{
+    build_router, CheckpointAnchorPolicy, ConsensusEngine, NodeMode, NodeState, QuorumBftEngine,
+    ValidatorSeat,
+};
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -15,25 +18,41 @@ async fn main() {
     let producer = std::env::var("MUABASE_PRODUCER").unwrap_or_else(|_| "muanode-local".into());
 
     let consensus: Option<Arc<dyn ConsensusEngine>> = if mode == NodeMode::Federated {
-        Some(Arc::new(QuorumBftEngine {
-            validators: vec![
-                ValidatorSeat { id: "v1".into(), org: "org-a".into(), provider: "hetzner".into() },
-                ValidatorSeat { id: "v2".into(), org: "org-b".into(), provider: "ovh".into() },
-                ValidatorSeat { id: "v3".into(), org: "org-c".into(), provider: "baremetal".into() },
-                ValidatorSeat { id: "v4".into(), org: "org-d".into(), provider: "hetzner".into() },
+        let validators: Vec<ValidatorSeat> = match std::env::var("MUABASE_VALIDATORS_JSON") {
+            Ok(raw) if !raw.trim().is_empty() => serde_json::from_str(&raw)
+                .expect("invalid MUABASE_VALIDATORS_JSON (expected JSON array of ValidatorSeat)"),
+            _ => vec![
+                ValidatorSeat { id: "v1".into(), org: "org-a".into(), provider: "hetzner".into(), public_key_hex: String::new() },
+                ValidatorSeat { id: "v2".into(), org: "org-b".into(), provider: "ovh".into(), public_key_hex: String::new() },
+                ValidatorSeat { id: "v3".into(), org: "org-c".into(), provider: "baremetal".into(), public_key_hex: String::new() },
+                ValidatorSeat { id: "v4".into(), org: "org-d".into(), provider: "hetzner".into(), public_key_hex: String::new() },
             ],
-        }))
+        };
+        Some(Arc::new(QuorumBftEngine { validators }))
     } else {
         None
     };
 
-    let state = Arc::new(match std::env::var("MUABASE_DATA_DIR") {
+    let mut state_inner = match std::env::var("MUABASE_DATA_DIR") {
         Ok(dir) if !dir.trim().is_empty() => {
             NodeState::open_with_dwal(dir, mode, producer, consensus)
                 .expect("failed to initialize muanode with DWAL")
         }
         _ => NodeState::new(mode, producer, consensus).expect("failed to initialize muanode"),
-    });
+    };
+    let mut policy = CheckpointAnchorPolicy::for_mode(mode);
+    if let Ok(interval) = std::env::var("MUABASE_CHECKPOINT_INTERVAL") {
+        if let Ok(parsed) = interval.trim().parse::<u32>() {
+            policy.interval_blocks = parsed;
+        }
+    }
+    if let Ok(chain) = std::env::var("MUABASE_ANCHOR_TARGET_CHAIN") {
+        if !chain.trim().is_empty() {
+            policy.target_chain = chain.trim().to_string();
+        }
+    }
+    state_inner.set_checkpoint_policy(policy);
+    let state = Arc::new(state_inner);
     #[cfg(unix)]
     if let Ok(uds_path) = std::env::var("MUABASE_UDS_PATH") {
         if !uds_path.trim().is_empty() {
