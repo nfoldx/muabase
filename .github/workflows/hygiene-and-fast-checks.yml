@@ -29,7 +29,7 @@ jobs:
           ref: 63d8f9ef2bb70628d8ff1bfe5ffabe5778064350
           path: libraries/veritrie
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
 
@@ -72,7 +72,7 @@ jobs:
           ref: 63d8f9ef2bb70628d8ff1bfe5ffabe5778064350
           path: libraries/veritrie
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
 
@@ -102,7 +102,7 @@ jobs:
           ref: 63d8f9ef2bb70628d8ff1bfe5ffabe5778064350
           path: libraries/veritrie
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
 
