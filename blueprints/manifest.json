@@ -122,6 +122,36 @@
       "description": "Full-reserve 7-compartment Wadi'ah custody with continuous CPA Merkle Proof of Solvency, shortfall/stale inflow circuit breakers keeping user exits open, automated Tathir float purification to 'charity', and 2-of-3 Shura/Mirath recovery."
     },
     {
+      "id": "frontier-evals",
+      "slug": "frontier-eval-registry",
+      "category": "ai-verification",
+      "trustTier": "VERIFIABLE",
+      "edgeTrustTiers": ["FALSIFIABLE", "ATTESTED", "PROBABILISTIC", "AUDITABLE"],
+      "title": "Frontier Eval & Safety Attestation Registry",
+      "users": "Frontier AI Labs, Red-Team Auditors, Safety Evaluators, Independent Watchtowers",
+      "services": ["evals", "staged-tx", "creds", "groups", "auth-delg"],
+      "invariants": ["artifact-only-ranking", "witness-quorum-2", "zero-pii", "dwal-merkle-proof", "explicit-intent-hash"],
+      "features": [],
+      "quickstartPath": "blueprints/frontier-eval-registry.md",
+      "hasActionJson": true,
+      "description": "Tamper-proof frontier AI evaluation and safety-gate registry combining artifact-only Schulze Condorcet pairwise ranking (evals), 3-7 peer evaluator Circles with recallable domain_badge credentials (groups + creds), dual-witness deployment attestations with conflict recusal (staged-tx), and zero-leak valueRedacted proofs."
+    },
+    {
+      "id": "agent-treasury",
+      "slug": "bounded-agent-treasury",
+      "category": "ai-treasury",
+      "trustTier": "VERIFIABLE",
+      "edgeTrustTiers": ["FALSIFIABLE", "ATTESTED", "ACCOUNTABLE", "PROBABILISTIC", "AUDITABLE"],
+      "title": "Bounded Agentic Treasury & Open-Safety Bounty Rail",
+      "users": "AI Agent Operators, Treasury Stewards, Guardian Circles, Open-Safety Researchers",
+      "services": ["custody", "auth-delg", "escrow", "payrails", "netting", "waqf", "evals", "creds", "groups"],
+      "invariants": ["wadiah-full-reserve", "shura-co-custody", "solvency-proof", "tathir-charity-sink", "principal-lock", "explicit-intent-hash"],
+      "features": [],
+      "quickstartPath": "blueprints/bounded-agent-treasury.md",
+      "hasActionJson": true,
+      "description": "Full-reserve 7-compartment custody and bounded delegation rail for autonomous AI agents with live Merkle Proof of Solvency, ExitCritical human override lanes, Condorcet-ranked milestone safety bounties (escrow + payrails), bilateral compute netting, and corpus-locked waqf alignment endowments."
+    },
+    {
       "id": "saas-starter",
       "slug": "saas-starter",
       "category": "starter",

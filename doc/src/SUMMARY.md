@@ -11,6 +11,8 @@
   - [Programmable Waqf & Public Square Treasury OS](blueprints/waqf-masjid-treasury.md)
   - [Commercial Milestone Escrow + 2-of-3 Tahkim Arbitration](blueprints/escrow-tahkim.md)
   - [Amanah Full-Reserve Custody & Shura Co-Custody Cooperative](blueprints/amanah-cooperative.md)
+  - [Frontier Eval & Safety Attestation Registry](blueprints/frontier-eval-registry.md)
+  - [Bounded Agentic Treasury & Open-Safety Bounty Rail](blueprints/bounded-agent-treasury.md)
 
 - [Specifications](specifications/README.md)
 

@@ -359,7 +359,7 @@ await migrateOAuthAccount(client, {
 - [Multi-Agent & MCP Setup (`doc/AGENT_SETUP.md`)](./doc/AGENT_SETUP.md): One-command setup for Claude Code, Cursor, Codex, Antigravity, VS Code, and Windsurf.
 - [Build from Source (`doc/BUILD_FROM_SOURCE.md`)](./doc/BUILD_FROM_SOURCE.md): Building the Rust-native stack (`muanode`, `mua-edge`, `veritrie`, `verivm`, `veripack`) and Wasm services from source.
 
-### Reference Blueprints (8 Guides)
+### Reference Blueprints (10 Guides)
 - [P2P Luxury / Equipment Rental (93%/4%/3% Split) (`blueprints/fashion-guild.md`)](./blueprints/fashion-guild.md)
 - [Verified Dining & Curation (Bayyinah + Condorcet) (`blueprints/beli-competitor.md`)](./blueprints/beli-competitor.md)
 - [Real Estate & Solar Co-Op + B2B Invoice Netting (`blueprints/mizanvest.md`)](./blueprints/mizanvest.md)
@@ -368,6 +368,8 @@ await migrateOAuthAccount(client, {
 - [Programmable Waqf & Public Square Treasury OS (`blueprints/waqf-masjid-treasury.md`)](./blueprints/waqf-masjid-treasury.md)
 - [Commercial Milestone Escrow + 2-of-3 Tahkim Arbitration (`blueprints/escrow-tahkim.md`)](./blueprints/escrow-tahkim.md)
 - [Amanah Full-Reserve Custody & Shura Co-Custody Cooperative (`blueprints/amanah-cooperative.md`)](./blueprints/amanah-cooperative.md)
+- [Frontier Eval & Safety Attestation Registry (`blueprints/frontier-eval-registry.md`)](./blueprints/frontier-eval-registry.md)
+- [Bounded Agentic Treasury & Open-Safety Bounty Rail (`blueprints/bounded-agent-treasury.md`)](./blueprints/bounded-agent-treasury.md)
 
 ### Sharing with Unindexed-Repo LLMs (Gemini, Claude, ChatGPT, NotebookLM)
 ```bash

@@ -19,7 +19,7 @@ function extractSdkTerminology(sdkI18nSource) {
 }
 
 test('GIVEN blueprints/manifest.json WHEN auditing all reference blueprints THEN files exist, CLI/SDK snippets use canonical slugs, and all action JSON blocks & 32-byte hashes validate', () => {
-  assert.equal(BLUEPRINTS_WITH_GUIDES.length, 8);
+  assert.equal(BLUEPRINTS_WITH_GUIDES.length, 10);
 
   for (const bp of BLUEPRINTS_WITH_GUIDES) {
     const path = bp.quickstartPath;

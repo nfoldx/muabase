@@ -240,6 +240,8 @@ Reference architectures showing how thin app-owned domain modules compose these 
 | **Programmable Waqf & Public Square Treasury OS** | `endowment` | `waqf`, `groups`, `auth-delg`, `staged-tx`, `evals`, `payrails`, `creds`, `custody` | Immutable corpus lock, period spending caps, 2-of-3 board quorum, `intent_hash`, strict-CSP `sites` Public Square UI | [waqf-masjid-treasury.md](blueprints/waqf-masjid-treasury.md) |
 | **Commercial Milestone Escrow + 2-of-3 Tahkim Arbitration** | `b2b-escrow` | `escrow`, `staged-tx`, `creds`, `custody` | Accredited template pinning (`shariah-reviewer`), zero-plaintext B2B commitments, custody choice, 2-of-3 arbitration awards | [escrow-tahkim.md](blueprints/escrow-tahkim.md) |
 | **Amanah Full-Reserve Custody & Shura Co-Custody Cooperative** | `custody` | `custody`, `creds`, `groups`, `staged-tx`, `payrails`, `waqf` | 7-compartment full-reserve custody, live CPA Merkle solvency, float purification to `"charity"`, 2-of-3 recovery & unilateral exit | [amanah-cooperative.md](blueprints/amanah-cooperative.md) |
+| **Frontier Eval & Safety Attestation Registry** | `ai-verification` | `evals`, `staged-tx`, `creds`, `groups`, `auth-delg` | Artifact-only Schulze Condorcet ranking, `3–7` evaluator Circles, `>= 2` witness safety gates, zero-leak `valueRedacted` proofs | [frontier-eval-registry.md](blueprints/frontier-eval-registry.md) |
+| **Bounded Agentic Treasury & Open-Safety Bounty Rail** | `ai-treasury` | `custody`, `auth-delg`, `escrow`, `payrails`, `netting`, `waqf`, `evals`, `creds`, `groups` | 7-compartment full-reserve agent budgets, `ExitCritical` human overrides, milestone safety bounties, bilateral compute netting, `waqf` corpus lock | [bounded-agent-treasury.md](blueprints/bounded-agent-treasury.md) |
 
 ---
 
