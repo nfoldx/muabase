@@ -3,6 +3,14 @@
   <p><strong>Verifiable, Real-Time Backend &mdash; Server, DB &amp; Consensus in One</strong></p>
   <p><em>Zero Plumbing &bull; In-Memory Speed, Consensus Truth &bull; Non-Extractive Apps Users Can Verify and Own</em></p>
   <p>
+    <a href="https://www.npmjs.com/package/@muabase/sdk"><img src="https://img.shields.io/npm/v/@muabase/sdk?label=%40muabase%2Fsdk" alt="npm @muabase/sdk" /></a>
+    <a href="https://www.npmjs.com/package/@muabase/cli"><img src="https://img.shields.io/npm/v/@muabase/cli?label=%40muabase%2Fcli" alt="npm @muabase/cli" /></a>
+    <a href="https://www.npmjs.com/package/@muabase/mcp"><img src="https://img.shields.io/npm/v/@muabase/mcp?label=%40muabase%2Fmcp" alt="npm @muabase/mcp" /></a>
+    <a href="https://crates.io/crates/veritrie"><img src="https://img.shields.io/crates/v/veritrie?label=veritrie" alt="crates.io veritrie" /></a>
+    <a href="https://crates.io/crates/verivm"><img src="https://img.shields.io/crates/v/verivm?label=verivm" alt="crates.io verivm" /></a>
+    <a href="https://crates.io/crates/veripack"><img src="https://img.shields.io/crates/v/veripack?label=veripack" alt="crates.io veripack" /></a>
+  </p>
+  <p>
     <a href="#overview">Overview</a> &bull;
     <a href="#trade-offs">Trade-offs</a> &bull;
     <a href="#execution-modes">Execution Modes</a> &bull;
@@ -22,7 +30,7 @@
 
 ```mermaid
 flowchart LR
-    Clients["Web &amp; Mobile Apps\n(@muabase/headless-sdk · IntentPreview · Live SQL · GraphQL · SSE · WS)"] --> Node
+    Clients["Web &amp; Mobile Apps\n(@muabase/sdk · IntentPreview · Live SQL · GraphQL · SSE · WS)"] --> Node
     Clients <-->|"OPAQUE Presence &amp; Presigned R2/S3"| Edge["mua-edge (Outer Async Edge)\nWebhooks · Cron · Zero-PII Email · R2 SigV4 · OPAQUE WS"]
 
     subgraph Node ["Single muanode Binary (Verifiable Core)"]

@@ -30,6 +30,10 @@
     "url": "git+https://github.com/nfoldx/muabase.git",
     "directory": "tools/muabase-cli"
   },
+  "homepage": "https://github.com/nfoldx/muabase#readme",
+  "bugs": {
+    "url": "https://github.com/nfoldx/muabase/issues"
+  },
   "keywords": [
     "muabase",
     "psibase",

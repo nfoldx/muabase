@@ -24,5 +24,9 @@
     "url": "git+https://github.com/nfoldx/muabase.git",
     "directory": "tools/create-muabase"
   },
+  "homepage": "https://github.com/nfoldx/muabase#readme",
+  "bugs": {
+    "url": "https://github.com/nfoldx/muabase/issues"
+  },
   "license": "MIT OR Apache-2.0"
 }
