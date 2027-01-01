@@ -123,19 +123,19 @@ export function collectSections(repoRoot = REPO_ROOT) {
     }));
 
   const sdkFiles = listSdkFiles(repoRoot).map((path) => ({ path, label: path }));
-  const veritrieBase = existsSync(join(repoRoot, "libraries", "veritrie", "include", "veritrie"))
-    ? "libraries/veritrie"
-    : existsSync(join(repoRoot, "..", "VeriTrie", "include", "veritrie"))
-      ? "../VeriTrie"
-      : existsSync(join(repoRoot, "..", "veritrie", "include", "veritrie"))
-        ? "../veritrie"
-        : "libraries/veritrie";
-  const cppIncludeDir = join(repoRoot, veritrieBase, "include", "veritrie");
-  const cppHeaders = existsSync(cppIncludeDir)
-    ? readdirSync(cppIncludeDir)
-        .filter((f) => f.endsWith(".hpp") && statSync(join(cppIncludeDir, f)).isFile())
+  const veritrieBase = existsSync(join(repoRoot, "..", "VeriTrie", "src", "lib.rs"))
+    ? "../VeriTrie"
+    : existsSync(join(repoRoot, "..", "veritrie", "src", "lib.rs"))
+      ? "../veritrie"
+      : existsSync(join(repoRoot, "libraries", "veritrie", "src", "lib.rs"))
+        ? "libraries/veritrie"
+        : "../VeriTrie";
+  const veritrieSrcDir = join(repoRoot, veritrieBase, "src");
+  const veritrieRustFiles = existsSync(veritrieSrcDir)
+    ? readdirSync(veritrieSrcDir)
+        .filter((f) => f.endsWith(".rs") && statSync(join(veritrieSrcDir, f)).isFile())
         .sort((a, b) => a.localeCompare(b))
-        .map((f) => `${veritrieBase}/include/veritrie/${f}`)
+        .map((f) => `${veritrieBase}/src/${f}`)
         .map((path) => ({ path, label: path }))
     : [];
   const rustCoreFiles = listFilesSorted(
@@ -207,7 +207,7 @@ export function collectSections(repoRoot = REPO_ROOT) {
       id: "part-7",
       slug: "core",
       title: "Part 7: Core Engine Interfaces (`veritrie` C++20 Headers & `muabase_core` Rust)",
-      files: [...cppHeaders, ...rustCoreFiles],
+      files: [...veritrieRustFiles, ...rustCoreFiles],
     },
   ];
 }
