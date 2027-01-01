@@ -3,7 +3,7 @@
 # Build from the workspace root (`nfoldx/`) so path dependencies (`veritrie`, `verivm`, `veripack`) resolve:
 #   docker build -f muabase/Dockerfile.muabase -t ghcr.io/nfoldx/muabase:latest .
 
-FROM rust:1.85-bookworm AS builder
+FROM rust:1-bookworm AS builder
 
 WORKDIR /workspace
 COPY VeriPack ./VeriPack
