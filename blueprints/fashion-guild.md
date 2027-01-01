@@ -5,29 +5,44 @@
 
 ---
 
-## 1. Why Passionate Lenders Outcompete Extractive Rental Apps on Muabase
+## 1. Why Passionate Lenders Outcompete Both Extractive Apps *and* Direct Venmo/Zelle
 
-Top lenders do all the real work on P2P fashion and luxury rental apps: curating coveted pieces, steaming, shipping on time, building repeat renters, and taking on wear-and-tear risk. Yet legacy platforms extract **20% from the lender** and tack another **10–15% in "service" and "protection" fees onto the renter**—all while offering slow, arbitrary damage support and zero ownership over the audience you built.
+Top lenders do all the real work on P2P fashion and luxury rental apps: curating coveted pieces, steaming, shipping on time, building repeat renters, and taking on wear-and-tear risk. Legacy platforms extract **20% from the lender** and tack another **10–15% in "service" and "protection" fees onto the renter**—which is why repeat renters naturally follow top lenders on Instagram and start DMing + Venmo/Zelle-ing them directly off-app.
+
+**The trap:** Direct Venmo/Zelle saves on fees, but it is fragile, manual, and unscalable—zero damage protection, exposed personal handles, 10 back-and-forth DMs per booking, and awkward text fights if a $600 dress comes back stained or late. **Muabase lets you keep direct-booking economics while delivering a safer, 1-tap boutique experience that scales into a full multi-lender platform.**
 
 ### The Real Dollar Math (Why Lenders & Renters Switch Immediately)
 
-| Metric | Legacy Extractive App (~20% Lender + ~10% Renter Fee) | Your App on Muabase (`93% / 4% / 3%`) |
-| :--- | :--- | :--- |
-| **On a $100 weekend rental** | Renter pays **$110** · Lender nets **$80** · Platform takes **$30** | Renter pays **$100** · Lender nets **$93** · **$4** Mutual Damage Pool · **$3** Platform Ops |
-| **Power lender ($5,000/mo gross)** | Nets **$4,000/mo** ($48,000/yr) — **$12,000+/yr lost to take rates** | Nets **$4,650/mo** ($55,800/yr) — **+$7,800/yr extra take-home** |
-| **Damage reserve** | Black-box "protection fee" kept as platform profit | **4% member-owned `riskpool`** — pays verified repairs, and unused surplus can rebate back to members |
-| **Fee-creep guarantee** | *"Trust us, we won't raise fees"* (until investors demand it) | **Hard-capped `<= 500 bps` (5%) SaaS ceiling enforced in Wasm** — physically impossible to silently hike |
+| Metric | Legacy Extractive App (~20% Lender + ~10–15% Renter) | IG DM + Venmo / Zelle | Your Platform on Muabase (`93% / 4% / 3%`) |
+| :--- | :--- | :--- | :--- |
+| **On a $100 weekend rental** | Renter pays **$110–115** · Lender nets **$80** · Platform takes **$30+** | Renter pays **$100** · Lender nets **$100** · **$0 protection** | Renter pays **$100** · Lender nets **$93** · **$4** Mutual Damage Pool · **$3** Platform Ops *(or **$0 ops / 96% net** on your own closet)* |
+| **Power lender ($5,000/mo gross)** | Nets **$4,000/mo** ($48,000/yr) — **$12,000+/yr lost to take rates** | Manual DM chaos; 1 ruined designer gown wipes out months of profit | Nets **$4,650/mo** ($55,800/yr) — **+$7,800/yr extra take-home** with automated booking & coverage |
+| **Booking UX** | Full app | 10 back-and-forth DMs, manual calendar, swapping payment handles | **1-tap checkout** via link-in-bio / DM link (Apple/Google/magic-link + Face ID / Passkey, live availability) |
+| **Damage reserve** | Black-box "protection fee" kept as platform profit | **Zero recourse** (Venmo/Zelle ban rental disputes; stained dress = awkward friend-drama) | **4% member-owned `riskpool`** — pays verified repairs via 2-of-3 peer triage, and unused surplus can rebate back to members |
+| **Late returns** | Punitive platform fees | Awkward chasing over text | Proven direct loss reimbursed; punitive surcharge routes **100% to `"charity"`** so nobody profits from distress |
+| **Fee-creep guarantee** | *"Trust us, we won't raise fees"* (until investors demand it) | N/A | **Hard-capped at 5% max (`<= 500 bps`) in Wasm** — physically impossible to silently hike |
+
+### Harvest the Algorithm, Don't Fight It (3-Phase Go-to-Market Ladder)
+
+You do **not** need to beat an incumbent app's discovery algorithm on Day 1:
+
+1. **Phase 1 — Upgrade Your IG DMs (Day 1, Solo Closet):** Keep listing on incumbent apps for first-time discovery. Whenever a repeat renter follows you on Instagram and asks to book directly, send your Muabase checkout link instead of a Venmo/Zelle handle (*"Same direct price—no 30% app markup—plus instant calendar booking, 1-tap Apple/Passkey checkout, and built-in spill/damage coverage"*). Set `protocolSaasFeeBps: 0` on your own closet if you want **0% platform fee** and only the 4% damage pool.
+2. **Phase 2 — Lock In Repeat Renters with Perks Venmo/Zelle Can't Match (Month 1):**
+   - **VIP Repeat-Renter Badges (`creds`):** Issue Circle-governed domain badges (e.g., *Founding Closet Member*) to your trusted IG regulars for priority drops and zero re-vetting—with zero PII on-chain and no creepy public numeric scores.
+   - **Rent-to-Own (`lease` with `isProgressiveBuyout`):** When a regular falls in love with a piece after renting it twice, her past rental payments automatically credit toward buying it out.
+   - **Co-Owned Designer Vaults (`tokens`):** Let loyal repeat renters or fellow lenders co-invest in high-demand designer bags/dresses (backed by verified physical assets `>= 51%` / `>= 5100 bps` and 24-hour member buyout priority / ROFR) and share the rental yield.
+3. **Phase 3 — Pool Top Local Lenders Into a Guild (Month 2+):** Recruit 5–10 other power lenders in your city who are *already* doing IG + Venmo/Zelle in their DMs. Your pitch is mathematically verifiable, not a promise: *"Keep 93%, share our 4% mutual damage pool, and the 5% max fee ceiling is hard-coded in Wasm so I can never rug-pull you."* Once 10 top closets share one catalog and `riskpool`, repeat renters get **multi-closet selection + direct pricing + real protection**—and stop opening the incumbent app altogether.
 
 ### Four Ways Muabase Takes a Lender's Business to the Next Level
 
-1. **Unbeatable Trust with Your Founding Lenders & Renters ("Anti-Rug" Guarantee):**  
-   When you invite your favorite lenders and repeat renters to leave an incumbent app, their #1 fear is *"What if this new app raises fees once we move over?"* Because the **93% / 4% / 3%** split is enforced inside deterministic Wasm transitions—and every checkout shows an exact-cent [`IntentPreview`](#3-single-signature-atomic-checkout--headless-react-hook) before a single tap—your fairness is **provable**, not a marketing slogan.
-2. **Damage Protection That Actually Protects Your Closet:**  
-   No more waiting weeks for a faceless support ticket to deny a torn hem or wine stain. Pre- and post-rental photos are timestamped with tamper-proof SHA-256 commitments (`staged-tx`), disputes are decided by **3 neutral, badged peers from your community** (`claims`), verified repair costs pay out from the **4% mutual damage pool** (`riskpool`), and punitive late fees route **100% to `"charity"`** so nobody profits from distress.
+1. **Unbeatable Trust with Founding Lenders & Renters ("Anti-Rug" Guarantee):**  
+   When you invite favorite lenders and repeat renters to switch, their #1 fear is *"What if this new app raises fees once we move over?"* Because the **93% / 4% / 3%** split and **5% (`<= 500 bps`) ceiling** are enforced inside deterministic Wasm transitions—and every checkout shows an exact-cent [`IntentPreview`](#3-single-signature-atomic-checkout--headless-react-hook) before a single tap—your fairness is **provable**, not a marketing slogan.
+2. **Damage Protection That Actually Protects Your Closet (Zero Friend-Drama):**  
+   No more waiting weeks for faceless support tickets or arguing with a repeat renter over text. Pre- and post-rental photos are timestamped with tamper-proof SHA-256 commitments (`staged-tx`), disputes are decided by **3 neutral, badged peers from your community** (`claims`), verified repair costs pay out from the **4% mutual damage pool** (`riskpool`), and punitive late fees route **100% to `"charity"`** so nobody profits from distress.
 3. **Scale Beyond Your Personal Closet (Co-Owned Vaults & Lease-to-Own Built In):**  
-   Ready to grow from a personal closet into a full rental brand? Muabase already ships **fractional co-owned luxury vaults** (`tokens`, with 24h co-owner Right of First Refusal) so top lenders can co-invest in high-demand designer pieces together, plus **progressive lease-to-own** (`lease` with `isProgressiveBuyout`) when a renter falls in love with an item—zero custom financial code required.
+   Ready to grow from a personal closet into a full rental brand? Muabase ships **fractional co-owned luxury vaults** (`tokens`, with 24-hour co-owner Right of First Refusal) and **progressive lease-to-own** (`lease` with `isProgressiveBuyout`) out of the box—zero custom financial code required.
 4. **Ship a Luxury-Grade Consumer UI in Weeks (Zero Backend Drag):**  
-   Skip raising $500k for backend engineers. Your renters sign in with Apple/Google/magic-link (zero crypto wallets, zero seed phrases, zero popups while browsing) and confirm bookings with **one Face ID / Passkey tap**. You (and your AI coding agents) obsess 100% over the brand, editorial lookbook, sizing/fit UX, and community—while **Muabase Cloud** + **`mua-edge`** run your live database, R2 photo presigning, and Stripe/courier webhooks.
+   Skip raising $500k for backend engineers. Your renters sign in with Apple/Google/magic-link (zero crypto wallets, zero seed phrases, zero popups while browsing) and confirm bookings with **one Face ID / Passkey tap**. You (and your AI coding agents) obsess 100% over the brand, editorial lookbook, sizing/fit UX, and community—while **Muabase Cloud** + **built-in Stripe & photo handling (`mua-edge`)** run your live database, R2 photo presigning, and Stripe/courier webhooks.
 
 ### Clean Division of Ownership (You Own the Brand & UX; Muabase Runs the Engine)
 
