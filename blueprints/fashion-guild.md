@@ -54,6 +54,11 @@ You do **not** need to beat an incumbent app's discovery algorithm on Day 1:
 
 **Canonical Protocol Services Used:** `tokens`, `lease`, `payrails`, `riskpool`, `claims`, `staged-tx`, `creds`, `custody`.
 
+---
+
+> **Part 2: Technical Implementation (Hand This to Your Developer or AI Coding Agent)**  
+> Everything below is the copy-paste backend, checkout hook, webhook setup, and AI-agent prompt guide. As a founder, you never need to write or maintain any of it yourself.
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -491,9 +496,9 @@ mua doctor --json
 
 ---
 
-## 7. Dual-Locale Presentation Toggle (Zero Backend Forking)
+## Appendix: Optional Dual-Locale Presentation Toggle (Zero Backend Forking)
 
-Your frontend can switch cleanly between **Institutional / Marketplace** terminology and **Fiqh al-Mu‘amalat** terminology without altering any Wasm calls, database columns, or service slugs:
+By default, your marketplace uses mainstream **Institutional / Marketplace** terminology (`locale: 'institutional'`). If you ever want to serve communities that prefer **Fiqh al-Mu‘amalat** terminology, your frontend can toggle labels without altering any Wasm calls, database columns, or service slugs:
 
 ```ts
 import { translateTerm } from '@muabase/sdk';
